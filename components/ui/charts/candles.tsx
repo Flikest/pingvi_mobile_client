@@ -1,19 +1,17 @@
 import { Group, Rect } from "@shopify/react-native-skia";
-import { CandleDataset } from "./skiaCandle";
+import { CandleDataset } from "./candlesChart";
 
-export function Candles(props: {data: CandleDataset[]}) {
-    const candleWidth = 10;
-    const shadowWidth = 1.5;
-    const spacing = 2;
-    const leftMargin = candleWidth * 2;
+export function Candles(props: {
+    data: CandleDataset[]
+    spacing: number
+    canvasHeight: number;
+    candleWidth: number;
+    leftMargin: number;
+    topPadding: number;
+    bottomPadding: number;
+}) {
     
-    // Высота канваса из styles
-    const canvasHeight = 400;
-    
-    // Отступы сверху и снизу (как в TradingView)
-    const topPadding = 20;
-    const bottomPadding = 20;
-    const availableHeight = canvasHeight - topPadding - bottomPadding;
+    const availableHeight = props.canvasHeight - props.topPadding - props.bottomPadding;
     
     const allPrices = props.data.flatMap(c => [c.high, c.low, c.open, c.close]);
     const minPrice = Math.min(...allPrices);
@@ -27,14 +25,14 @@ export function Candles(props: {data: CandleDataset[]}) {
     const fullPriceRange = paddedMax - paddedMin;
     
     return props.data.map((candle: CandleDataset, index: number) => {
-        const x = index * (candleWidth + spacing) + leftMargin;
+        const x = index * (props.candleWidth + props.spacing) + props.leftMargin;
         
         // Масштабируем цену в координаты Y
         const scaleY = (price: number) => {
             // Нормализуем цену от 0 до 1 в пределах paddedMin-paddedMax
             const normalizedPrice = (price - paddedMin) / fullPriceRange;
             // Инвертируем и применяем доступную высоту + отступ сверху
-            return topPadding + (1 - normalizedPrice) * availableHeight;
+            return props.topPadding + (1 - normalizedPrice) * availableHeight;
         };
     
         const highY = scaleY(candle.high);
@@ -51,7 +49,7 @@ export function Candles(props: {data: CandleDataset[]}) {
         const color = isBearish ? "#ef5350" : "#26a69a";
         
         // Тень свечи (wick)
-        const wickX = x + candleWidth / 2;
+        const wickX = x + props.candleWidth / 2;
         const wickWidth = 1.5;
         
         return (
@@ -76,7 +74,7 @@ export function Candles(props: {data: CandleDataset[]}) {
                 <Rect
                     x={x}
                     y={bodyTop}
-                    width={candleWidth}
+                    width={props.candleWidth}
                     height={bodyHeight}
                     color={color}
                 />

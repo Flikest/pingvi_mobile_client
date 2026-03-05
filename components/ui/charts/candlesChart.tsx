@@ -1,11 +1,12 @@
-import { Canvas, Group, Line, useCanvasSize } from '@shopify/react-native-skia';
+import { Canvas, Group, useCanvasSize } from '@shopify/react-native-skia';
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { ToolBar } from '../toolbar/toolbar';
 import { Candles } from './candles';
-import { PriceLabels } from './priceLabels';
+import { DatesBar } from './datesBar';
+import { PriceBar } from './priceBar';
 
 const styles = StyleSheet.create({
     container: {
@@ -55,7 +56,11 @@ export function CandleChart(
 ) {
     const candleWidth = 10;
     const spacing = 2;
+    const topPadding = 20;
+    const bottomPadding = 20;
     const leftMargin = candleWidth * 2;
+    const canvasHeight = useWindowDimensions().height
+    const canvasWidth = useWindowDimensions().width
 
     const { ref, size } = useCanvasSize();
     
@@ -110,21 +115,25 @@ export function CandleChart(
 
     const pan = Gesture.Pan()
         .onStart(() => {
+            "worklet"
             panStartX.value = cameraX.value;
             panStartY.value = cameraY.value;
         })
         .onUpdate((e) => {
+            "worklet"
             cameraX.value = panStartX.value + e.translationX;
             cameraY.value = panStartY.value + e.translationY;
         });
 
     const pinch = Gesture.Pinch()
-        .onStart((e) => {
+    .onStart((e) => {
+            "worklet";
             pinchStartScale.value = scale.value;
             pinchStartX.value = cameraX.value;
             pinchStartY.value = cameraY.value;
         })
         .onUpdate((e) => {
+            "worklet"
             const newScale = Math.max(0.5, Math.min(5, pinchStartScale.value * e.scale));
             const focalX = e.focalX;
             const focalY = e.focalY;
@@ -138,10 +147,18 @@ export function CandleChart(
 
     const gestures = Gesture.Simultaneous(pan, pinch, touch);
     
-    const transform = useDerivedValue(() => [
+    const transformCandles = useDerivedValue(() => [
         { translateX: cameraX.value },
         { translateY: cameraY.value },
         { scale: scale.value },
+    ]);
+
+    const transformPrice = useDerivedValue(() => [
+        { translateY: cameraY.value },
+    ]);
+
+    const transformDates = useDerivedValue(() => [
+        { translateX: cameraX.value },
     ]);
 
     return (
@@ -154,42 +171,41 @@ export function CandleChart(
                             ref={ref}
                             style={{ width: '100%', height: 400, backgroundColor: '#0B0E14' }}
                         >
-                            <Group transform={transform}>
-                                {/* Вертикальные линии сетки */}
-                                {Array.from({ length: props.data.length }).map((_, i) => (
-                                    <Line
-                                        key={`v-${i}`}
-                                        p1={{ x: i * 35, y: -10000 }}
-                                        p2={{ x: i * 35, y: 10000 }}
-                                        color="#333"
-                                        strokeWidth={0.5}
-                                    />
-                                ))}
-                                
-                                {/* Горизонтальные линии сетки */}
-                                {Array.from({ length: props.data.length }).map((_, i) => {
-                                    const y = i * 35;
-                                    return (
-                                        <Line
-                                            key={`h-${i}`}
-                                            p1={{ x: -10000, y: y }}
-                                            p2={{ x: 10000, y: y }}
-                                            color="#333"
-                                            strokeWidth={0.5}
-                                        />
-                                    );
-                                })}
-
-                                {/* Свечи */}
-                                <Candles data={props.data}/>
+                            <Group transform={transformPrice}>
+                                <PriceBar
+                                    data={props.data}
+                                    canvasHeight={canvasHeight}
+                                    cameraY={cameraY}
+                                    leftMargin={leftMargin}
+                                    chartHeight={canvasHeight}
+                                    topPadding={topPadding}
+                                    bottomPadding={bottomPadding}/>
                             </Group>
 
-                            {/* Ценовые метки */}
-                            <PriceLabels 
-                                data={props.data} 
-                                canvasHeight={350}
-                                leftMargin={leftMargin}
-                            />
+                            <Group transform={transformDates}>
+                                <DatesBar
+                                    data={props.data}
+                                    canvasWidth={canvasWidth}
+                                    candleWidth={candleWidth}
+                                    spacing={spacing}
+                                    leftMargin={leftMargin}
+                                    cameraX={cameraX}
+                                    scale={scale}
+                                    chartHeight={canvasHeight}
+                                    bottomPadding={bottomPadding} 
+                                    canvasHeight={canvasHeight}/>
+                            </Group>
+
+                            <Group transform={transformCandles}>
+                                <Candles 
+                                    data={props.data}
+                                    spacing={spacing}
+                                    canvasHeight={canvasHeight}
+                                    candleWidth={candleWidth}
+                                    leftMargin={leftMargin}
+                                    topPadding={topPadding}
+                                    bottomPadding={bottomPadding}/>
+                            </Group>
                         </Canvas>
                     </GestureDetector>
                 </View>
