@@ -8,9 +8,9 @@ const yourAssetsStyle = StyleSheet.create({
         alignSelf: "center",
         width: "95%",
         maxHeight: 200,
-        borderColor: "#1b1919",
+        borderColor: "#0a0c10",
         borderRadius: 25,
-        backgroundColor: "#1b1919",
+        backgroundColor: "#0a0c10",
         borderWidth: 5,
     },
 

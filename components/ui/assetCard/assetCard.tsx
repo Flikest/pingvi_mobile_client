@@ -9,10 +9,10 @@ const assetCardStyle = StyleSheet.create({
         justifyContent: "flex-start",
         margin: 2,
         maxHeight: "30%",
-        backgroundColor: "#221e1e",
+        backgroundColor: "#14181f",
         borderRadius: 25,
         borderWidth: 5,
-        borderColor: "#221e1e"
+        borderColor: "#14181f"
     },
 
     image: {

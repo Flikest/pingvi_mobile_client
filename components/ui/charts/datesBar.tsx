@@ -69,8 +69,8 @@ export function DatesBar(props: {
                     <Line
                         transform={[{ scale: props.scale.value }]}
                         key={`grid-${i}`}
-                        p1={{ x: x, y: 0 }}
-                        p2={{ x: x, y: props.chartHeight - props.bottomPadding }}
+                        p1={{ x: x - 10, y: 0 }}
+                        p2={{ x: x - 10, y: props.chartHeight - props.bottomPadding }}
                         color="#AAA"
                         strokeWidth={0.5}
                         opacity={0.1}

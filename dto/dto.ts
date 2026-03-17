@@ -1,3 +1,9 @@
+export enum Operation{
+  buy = "BUY",
+  sell = "SELL",
+  transfer = "TRANSFER",
+}
+
 export type Asset = {
     name: string
     logo: string
@@ -15,16 +21,25 @@ export type CandleDataset = {
 
 export type OrderBookEntry = {
   price: number;
-  volume: number;
-  total: number; // накопленная сумма
+  quantity: number;
+  total: number; 
 };
 
 export type OrderBookData = {
-  bids: OrderBookEntry[]; // покупка (обычно зеленый/слева)
-  asks: OrderBookEntry[]; // продажа (обычно красный/справа)
-  maxVolume: number; // максимальный объем для масштабирования
-  maxTotal: number; // максимальная накопленная сумма
-  spread: number; // разница между лучшей ценой покупки и продажи
-  midPrice: number; // средняя цена
+  bids: OrderBookEntry[]; 
+  asks: OrderBookEntry[];
+  maxVolume: number; 
+  maxTotal: number; 
+  spread: number;
+  midPrice: number;
 };
 
+export type History = {
+  acquired_asset: string
+  logo: string
+  price: number
+  operation: Operation
+  quantity: number
+  total: number
+  date: string
+}

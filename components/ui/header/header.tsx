@@ -1,6 +1,7 @@
-import { InvestBack } from "@/assets/svg/InvestBack"
-import { Profile } from "@/assets/svg/profile"
-import { Image, StyleSheet, Text, View } from "react-native"
+import { InvestBack } from "@/assets/svg/InvestBack";
+import { Profile } from "@/assets/svg/profile";
+import { Link } from "expo-router";
+import { Image, StyleSheet, Text, View } from "react-native";
 
 const headerStyles = StyleSheet.create({
     images: {
@@ -13,14 +14,15 @@ const headerStyles = StyleSheet.create({
     
     headerContainer: {
         display: "flex",
+        paddingTop: 30,
         justifyContent: "space-around",
-        backgroundColor: "#1b1919",
+        backgroundColor: "#0a0c10",
         borderEndEndRadius: 25,
         borderStartEndRadius: 25,
         flexDirection: "row",
         position: "sticky",
         top: 0,
-        zIndex: 1000,
+        zIndex: 1,
     },
 
     text: {
@@ -34,22 +36,26 @@ const headerStyles = StyleSheet.create({
 export function Header(){
     return(
         <View style={headerStyles.headerContainer}>
-            <View>
-                <Image 
-                    source={require("@/assets/images/PingVi.png")}
-                    style={headerStyles.images}
-                />
-                <Text style={headerStyles.text}>PingVi</Text>
-            </View>
+            <Link href={"/"}>
+                <View>
+                    <Image 
+                        source={require("@/assets/images/PingVi.png")}
+                        style={headerStyles.images}
+                    />
+                    <Text style={headerStyles.text}>PingVi</Text>
+                </View>
+            </Link>
 
-            <View>
-                <InvestBack/>
-                <Text style={headerStyles.text}>инвест портфель</Text>
-            </View>
+            <Link href={"/investment-bag"}>
+                <View>
+                    <InvestBack/>
+                    <Text style={headerStyles.text}>investment portfolio</Text>
+                </View>
+            </Link>
 
             <View>
                 <Profile />
-                <Text style={headerStyles.text}>профиль</Text>
+                <Text style={headerStyles.text}>profile</Text>
             </View>
 
         </View>

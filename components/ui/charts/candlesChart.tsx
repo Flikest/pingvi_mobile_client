@@ -1,3 +1,4 @@
+import { CandleDataset } from '@/dto/dto';
 import { Canvas, Group, useCanvasSize } from '@shopify/react-native-skia';
 import React from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -43,14 +44,6 @@ const styles = StyleSheet.create({
     },
 });
 
-export type CandleDataset = {
-    time: string,
-    open: number,
-    close: number,
-    high: number,
-    low: number
-}
-
 export function CandleChart(
     props: {data: CandleDataset[]},
 ) {
@@ -69,19 +62,24 @@ export function CandleChart(
 
     const cameraX = useSharedValue(0);
     const cameraY = useSharedValue(20);
-    const scale = useSharedValue(1);
+
+    const scaleX = useSharedValue(1);
+    const scaleY = useSharedValue(1);
     
     const panStartX = useSharedValue(0);
     const panStartY = useSharedValue(0);
     
     const pinchStartX = useSharedValue(0);
     const pinchStartY = useSharedValue(0);
-    const pinchStartScale = useSharedValue(1);
+    const pinchStartScaleX = useSharedValue(1);
+    const pinchStartScaleY = useSharedValue(1);
+
+    const prices = props.data.flatMap(data => [data.open, data.close, data.high, data.low])
 
     const screenToWorld = (screenX: number, screenY: number) => {
         'worklet';
-        const worldX = (screenX - cameraX.value) / scale.value;
-        const worldY = (screenY - cameraY.value) / scale.value;
+        const worldX = (screenX - cameraX.value) / scaleX.value;
+        const worldY = (screenY - cameraY.value) / scaleY.value;
         return { x: worldX, y: worldY };
     };
 
@@ -128,21 +126,28 @@ export function CandleChart(
     const pinch = Gesture.Pinch()
     .onStart((e) => {
             "worklet";
-            pinchStartScale.value = scale.value;
+            pinchStartScaleX.value = scaleX.value;
+            pinchStartScaleY.value = scaleY.value;
+
             pinchStartX.value = cameraX.value;
             pinchStartY.value = cameraY.value;
         })
         .onUpdate((e) => {
             "worklet"
-            const newScale = Math.max(0.5, Math.min(5, pinchStartScale.value * e.scale));
+            const newScaleX = Math.max(0.3, Math.min(5, pinchStartScaleX.value * e.scale));
+            const newScaleY = Math.max(0.3, Math.min(5, pinchStartScaleY.value * e.scale));
             const focalX = e.focalX;
             const focalY = e.focalY;
-            const worldX = (focalX - pinchStartX.value) / pinchStartScale.value;
-            const worldY = (focalY - pinchStartY.value) / pinchStartScale.value;
+            const worldX = (focalX - pinchStartX.value) / pinchStartScaleX.value;
+            const worldY = (focalY - pinchStartY.value) / pinchStartScaleY.value;
             
-            scale.value = newScale;
-            cameraX.value = focalX - worldX * newScale;
-            cameraY.value = focalY - worldY * newScale;
+            scaleX.value = newScaleX;
+            scaleY.value = newScaleY;
+            console.log(`scaleY сукаааааа: ${scaleY.value}`)
+            console.log(`scaleX сукаааааа: ${scaleX.value}`)
+
+            cameraX.value = focalX - worldX * newScaleX;
+            cameraY.value = focalY - worldY * newScaleY;
         });
 
     const gestures = Gesture.Simultaneous(pan, pinch, touch);
@@ -150,7 +155,8 @@ export function CandleChart(
     const transformCandles = useDerivedValue(() => [
         { translateX: cameraX.value },
         { translateY: cameraY.value },
-        { scale: scale.value },
+        { scaleX: scaleX.value },
+        { scaleY: scaleY.value },
     ]);
 
     const transformPrice = useDerivedValue(() => [
@@ -160,6 +166,7 @@ export function CandleChart(
     const transformDates = useDerivedValue(() => [
         { translateX: cameraX.value },
     ]);
+
 
     return (
         <View style={styles.container}>
@@ -173,13 +180,16 @@ export function CandleChart(
                         >
                             <Group transform={transformPrice}>
                                 <PriceBar
-                                    data={props.data}
+                                    data={prices}
                                     canvasHeight={canvasHeight}
+                                    canvasWidth={canvasWidth}
                                     cameraY={cameraY}
                                     leftMargin={leftMargin}
                                     chartHeight={canvasHeight}
                                     topPadding={topPadding}
-                                    bottomPadding={bottomPadding}/>
+                                    bottomPadding={bottomPadding}
+                                    scale={scaleY}
+                                />
                             </Group>
 
                             <Group transform={transformDates}>
@@ -190,7 +200,7 @@ export function CandleChart(
                                     spacing={spacing}
                                     leftMargin={leftMargin}
                                     cameraX={cameraX}
-                                    scale={scale}
+                                    scale={scaleX}
                                     chartHeight={canvasHeight}
                                     bottomPadding={bottomPadding} 
                                     canvasHeight={canvasHeight}/>

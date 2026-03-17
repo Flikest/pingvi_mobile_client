@@ -1,5 +1,5 @@
+import { CandleDataset } from "@/dto/dto";
 import { Group, Rect } from "@shopify/react-native-skia";
-import { CandleDataset } from "./candlesChart";
 
 export function Candles(props: {
     data: CandleDataset[]

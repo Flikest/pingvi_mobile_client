@@ -3,6 +3,10 @@ import { Stack } from "expo-router";
 export default function RootLayout() {
     return (
       <Stack>
+        <Stack.Screen name="investment-bag" options={{
+          headerShown: false,
+          animation: "slide_from_right"
+        }}/>
         <Stack.Screen name="coin-page" options={{
             headerShown: false,
             animation: 'slide_from_right',
