@@ -53,10 +53,12 @@ export function Header(){
                 </View>
             </Link>
 
-            <View>
-                <Profile />
-                <Text style={headerStyles.text}>profile</Text>
-            </View>
+            <Link href={"/profile"}>
+                <View>
+                    <Profile />
+                    <Text style={headerStyles.text}>profile</Text>
+                </View>
+            </Link>
 
         </View>
     )

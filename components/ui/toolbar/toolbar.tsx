@@ -9,7 +9,7 @@ const styles = StyleSheet.create({
         flexDirection: "column",
         justifyContent: "center",
         marginRight: 5,
-        backgroundColor: "#0B0E14",
+        backgroundColor: "#0a0c10",
     },
 })
 
