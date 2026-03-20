@@ -176,7 +176,7 @@ export function CandleChart(
                     <GestureDetector gesture={gestures}>
                         <Canvas 
                             ref={ref}
-                            style={{ width: '100%', height: 400, backgroundColor: '#0B0E14' }}
+                            style={{ width: '100%', height: 400, backgroundColor: '#0a0c10' }}
                         >
                             <Group transform={transformPrice}>
                                 <PriceBar

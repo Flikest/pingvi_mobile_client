@@ -11,6 +11,10 @@ export default function RootLayout() {
             headerShown: false,
             animation: 'slide_from_right',
         }}/>
+        <Stack.Screen name="user-profile" options={{
+          headerShown: false,
+          animation: "default"
+        }}/>
         <Stack.Screen name="register" options={{
           headerShown: false,
           animation: "fade",
