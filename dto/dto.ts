@@ -5,10 +5,26 @@ export enum Operation{
 }
 
 export type Asset = {
+  name: string
+  logo: string
+  price_now: number
+  api_url: string
+}
+
+export type RecomendedAsset = {
+    asset: Asset
+    forecast: number
+}
+
+export type YourAsset = {
     name: string
     logo: string
     purchase_price: number
+    price_now: number
     api_url: string
+    qty: number
+    profit_and_loss_statement: number
+    change: number
 }
 
 export type CandleDataset = {

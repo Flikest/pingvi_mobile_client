@@ -28,7 +28,7 @@ const mockUserSessionsData: Sessions = {
 
 function UserProfile () {
     return (
-        <ScrollView>
+        <ScrollView style={{backgroundColor: "#0a0c10"}}>
             <Header/>
             <ScrollView>
                 <UserInfo user={{

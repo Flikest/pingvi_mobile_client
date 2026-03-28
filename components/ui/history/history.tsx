@@ -4,7 +4,7 @@ import 'dayjs/locale/ru';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SvgUri } from 'react-native-svg';
 
-dayjs.locale('ru');
+dayjs.locale('en');
 
 const mockData: History[] = [
   {
@@ -371,6 +371,14 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     marginHorizontal: 8,
   },
+
+  title: {
+    fontFamily: "MyCustomFont",
+    textTransform: "uppercase",
+    textAlign: "center",
+    color: "#FFFF",
+    fontSize: 30
+  },
 });
 
 export function HistoryView() {
@@ -382,9 +390,9 @@ export function HistoryView() {
     const yesterday = dayjs().subtract(1, 'day');
     
     if (date.isSame(today, 'day')) {
-      return 'СЕГОДНЯ';
+      return 'TODAY';
     } else if (date.isSame(yesterday, 'day')) {
-      return 'ВЧЕРА';
+      return 'YESTERDAY';
     } else {
       return date.format('D MMMM YYYY').toUpperCase();
     }
@@ -392,6 +400,7 @@ export function HistoryView() {
 
   return (
     <View style={styles.mainContainer}>
+      <Text style={styles.title}>history</Text>
       <ScrollView 
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
@@ -515,7 +524,3 @@ function HistoryCard(props: { data: History }) {
     </View>
   );
 }
-
-
-
-

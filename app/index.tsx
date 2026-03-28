@@ -1,7 +1,49 @@
 import { Header } from "@/components/ui/header/header";
-import { YourAssets } from "@/components/ui/yourAssets/yourAssets";
+import { RecomendedAssets } from "@/components/ui/recomendedAssets/recomendedAssets";
+import { RecomendedAsset } from "@/dto/dto";
 import { useFonts } from "expo-font";
-import { View } from "react-native";
+import { ScrollView } from "react-native";
+
+
+//TODO: заменить на вызов к api
+const recomendedAssetsResponse: RecomendedAsset[] = [
+  {
+    asset: {
+      name: "hamster combat bombat huembatewrqwerqewreqwreqwrqewrqwer",
+      logo: "https://www.bybit.com/bycsi-root/app/assets/token/62942131f968981af06a885a79f864ba.svg",
+      price_now: 2001.935,
+      api_url: "апи байбита например"
+    },
+    forecast: 58
+  },
+  {
+    asset: {
+      name: "btc",
+      logo: "https://www.bybit.com/bycsi-root/app/assets/token/62942131f968981af06a885a79f864ba.svg",
+      price_now: 2001.935,
+      api_url: "апи байбита например"
+    },
+    forecast: 58
+  },
+  {
+    asset: {
+      name: "btc",
+      logo: "https://www.bybit.com/bycsi-root/app/assets/token/62942131f968981af06a885a79f864ba.svg",
+      price_now: 2001.935,
+      api_url: "апи байбита например"
+    },
+    forecast: -58
+  },
+  {
+    asset: {
+      name: "btc",
+      logo: "https://www.bybit.com/bycsi-root/app/assets/token/62942131f968981af06a885a79f864ba.svg",
+      price_now: 2001.935,
+      api_url: "апи байбита например"
+    },
+    forecast: 58
+  },
+]
 
 const App = () => {
   const [fontLoaded] = useFonts({
@@ -9,10 +51,11 @@ const App = () => {
     })
 
   return (
-      <View>
+      <ScrollView style={{backgroundColor: "#0a0c10"}}>
         <Header/>
-        <YourAssets/>
-      </View>
+
+        <RecomendedAssets data={recomendedAssetsResponse}/>
+      </ScrollView>
   )
 }
 
