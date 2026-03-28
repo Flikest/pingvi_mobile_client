@@ -1,6 +1,7 @@
 import { BezierCurve } from "@/components/ui/charts/bezierCurve";
 import { Header } from "@/components/ui/header/header";
 import { HistoryView } from "@/components/ui/history/history";
+import { YourAssets } from "@/components/ui/yourAssets/yourAssets";
 import { ScrollView, StyleSheet, Text, useWindowDimensions } from "react-native";
 
 const style = StyleSheet.create({
@@ -34,7 +35,7 @@ function InvestmentBag() {
     const height = useWindowDimensions().height
 
     return(
-        <ScrollView>
+        <ScrollView style={{backgroundColor: "#0a0c10"}}>
             <Header />
 
             <ScrollView style={style.history}>
@@ -43,8 +44,9 @@ function InvestmentBag() {
                     priceArray={mockPrices}
                     width={width} 
                     height={height/3} 
-                    backgroundColor="#0a0c10"
+                    background="#0a0c10"
                 />
+                <YourAssets/>
                 <HistoryView />
             </ScrollView>
         </ScrollView>

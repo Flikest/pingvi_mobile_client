@@ -1,65 +1,174 @@
-import { InvestBack } from "@/assets/svg/InvestBack";
-import { Profile } from "@/assets/svg/profile";
-import { Link } from "expo-router";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { Link, usePathname } from "expo-router";
+import { Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 
 const headerStyles = StyleSheet.create({
-    images: {
-        width: 80,
-        height: 80,
-        alignSelf: "center",
-        borderRadius: 0,
-    },
-
-    
     headerContainer: {
-        display: "flex",
-        paddingTop: 30,
-        justifyContent: "space-around",
-        backgroundColor: "#0a0c10",
-        borderEndEndRadius: 25,
-        borderStartEndRadius: 25,
-        flexDirection: "row",
-        position: "sticky",
+        backgroundColor: '#14181f',
+        borderBottomLeftRadius: 28,
+        borderBottomRightRadius: 28,
+        paddingTop: 48,
+        paddingBottom: 20,
+        paddingHorizontal: 24,
+        position: 'sticky',
         top: 0,
-        zIndex: 1,
+        zIndex: 100,
+        shadowColor: '#000',
+        shadowOffset: {
+            width: 0,
+            height: 4,
+        },
+        shadowOpacity: 0.2,
+        shadowRadius: 8,
+        elevation: 5,
     },
 
-    text: {
-        fontFamily: "sans",
-        fontWeight: "bold",
-        alignSelf: "center",
-        color: "white"
-    }
-})
+    headerContent: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-end',
+    },
 
-export function Header(){
-    return(
+    navButton: {
+        alignItems: 'center',
+        gap: 8,
+    },
+
+    logoIcon: {
+        width: 48,
+        height: 48,
+        borderRadius: 14,
+    },
+
+    logoText: {
+        fontSize: 12,
+        fontFamily: 'MyCustomFont',
+        color: '#8b8f9c',
+        textTransform: 'uppercase',
+        letterSpacing: 0.5,
+    },
+
+    logoTextActive: {
+        color: '#c2a521',
+    },
+
+    navIcon: {
+        width: 48,
+        height: 48,
+        borderRadius: 24,
+        backgroundColor: 'rgba(255, 255, 255, 0.03)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.08)',
+    },
+
+    navIconActive: {
+        backgroundColor: 'rgba(194, 165, 33, 0.1)',
+        borderColor: 'rgba(194, 165, 33, 0.3)',
+    },
+
+    navIconText: {
+        fontSize: 20,
+        fontFamily: 'MyCustomFont',
+        color: '#8b8f9c',
+        fontWeight: '600',
+    },
+
+    navIconTextActive: {
+        color: '#c2a521',
+    },
+
+    navLabel: {
+        fontSize: 12,
+        fontFamily: 'MyCustomFont',
+        color: '#8b8f9c',
+        textTransform: 'uppercase',
+        letterSpacing: 0.5,
+    },
+
+    navLabelActive: {
+        color: '#c2a521',
+    },
+});
+
+export function Header() {
+    const pathname = usePathname();
+
+    const isActive = (path: string) => {
+        if (path === '/' && pathname === '/') return true;
+        if (path === '/investment-bag' && pathname === '/investment-bag') return true;
+        if (path === '/profile' && pathname === '/profile') return true;
+        return false;
+    };
+
+    return (
         <View style={headerStyles.headerContainer}>
-            <Link href={"/"}>
-                <View>
-                    <Image 
-                        source={require("@/assets/images/PingVi.png")}
-                        style={headerStyles.images}
-                    />
-                    <Text style={headerStyles.text}>PingVi</Text>
-                </View>
-            </Link>
+            <View style={headerStyles.headerContent}>
+                <Link href="/" asChild>
+                    <TouchableOpacity activeOpacity={0.7}>
+                        <View style={headerStyles.navButton}>
+                            <Image 
+                                source={require("@/assets/images/PingVi.png")}
+                                style={headerStyles.logoIcon}
+                            />
+                            <Text style={[
+                                headerStyles.logoText,
+                                isActive('/') && headerStyles.logoTextActive
+                            ]}>
+                                PingVi
+                            </Text>
+                        </View>
+                    </TouchableOpacity>
+                </Link>
 
-            <Link href={"/investment-bag"}>
-                <View>
-                    <InvestBack/>
-                    <Text style={headerStyles.text}>investment portfolio</Text>
-                </View>
-            </Link>
+                <Link href="/investment-bag" asChild>
+                    <TouchableOpacity activeOpacity={0.7}>
+                        <View style={headerStyles.navButton}>
+                            <View style={[
+                                headerStyles.navIcon,
+                                isActive('/investment-bag') && headerStyles.navIconActive
+                            ]}>
+                                <Text style={[
+                                    headerStyles.navIconText,
+                                    isActive('/investment-bag') && headerStyles.navIconTextActive
+                                ]}>
+                                    P
+                                </Text>
+                            </View>
+                            <Text style={[
+                                headerStyles.navLabel,
+                                isActive('/investment-bag') && headerStyles.navLabelActive
+                            ]}>
+                                Portfolio
+                            </Text>
+                        </View>
+                    </TouchableOpacity>
+                </Link>
 
-            <Link href={"/profile"}>
-                <View>
-                    <Profile />
-                    <Text style={headerStyles.text}>profile</Text>
-                </View>
-            </Link>
-
+                <Link href="/profile" asChild>
+                    <TouchableOpacity activeOpacity={0.7}>
+                        <View style={headerStyles.navButton}>
+                            <View style={[
+                                headerStyles.navIcon,
+                                isActive('/profile') && headerStyles.navIconActive
+                            ]}>
+                                <Text style={[
+                                    headerStyles.navIconText,
+                                    isActive('/profile') && headerStyles.navIconTextActive
+                                ]}>
+                                    U
+                                </Text>
+                            </View>
+                            <Text style={[
+                                headerStyles.navLabel,
+                                isActive('/profile') && headerStyles.navLabelActive
+                            ]}>
+                                Profile
+                            </Text>
+                        </View>
+                    </TouchableOpacity>
+                </Link>
+            </View>
         </View>
-    )
+    );
 }

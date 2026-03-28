@@ -55,19 +55,22 @@ export function DatesBar(props: {
         const minutes = date.getMinutes().toString().padStart(2, '0');
         return `${hours}:${minutes}`;
     };
+
+    
     
     if (!font) return null;
+
+    
     
     return (
-        <Group>
+        <Group >
             {dates.map((_, i) => {
                 if (i % currentStep.value !== 0) return null;
                 
-                const x: number = i * ITEM_WIDTH + props.leftMargin + props.candleWidth / 2 * currentStep.value;
+                const x: number = directPositionX(props.scale, i)
 
                 return (
                     <Line
-                        transform={[{ scale: props.scale.value }]}
                         key={`grid-${i}`}
                         p1={{ x: x - 10, y: 0 }}
                         p2={{ x: x - 10, y: props.chartHeight - props.bottomPadding }}
@@ -82,15 +85,13 @@ export function DatesBar(props: {
             {dates.map((date, i) => {
                 if (i % currentStep.value !== 0) return null
                 if (i % currentStep.value === 0){
-                    const x = (i * ITEM_WIDTH + props.leftMargin + props.candleWidth / 2);
                     const displayDate = formatDate(date);
                     const textWidth = displayDate.length * 6;
                     
                     return (
                         <Text
-                            transform={[{ scale: props.scale.value }]}
                             key={`date-${i}`}
-                            x={x - textWidth / 2}
+                            x={(textPositionX(props.scale, i) - textWidth / 2)}
                             y={TEXT_Y}
                             text={displayDate}
                             font={font}
