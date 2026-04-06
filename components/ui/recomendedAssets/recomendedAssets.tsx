@@ -25,6 +25,7 @@ const styles = StyleSheet.create({
         color: "#ffffff",
         fontSize: 20,
         fontWeight: '600',
+        textAlign: "center",
         letterSpacing: 0.5,
         marginBottom: 24,
         opacity: 0.9,

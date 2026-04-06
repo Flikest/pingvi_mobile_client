@@ -19,6 +19,10 @@ export default function RootLayout() {
           headerShown: false,
           animation: "fade",
         }}/>
+        <Stack.Screen name="login" options={{
+          headerShown: false,
+          animation: "fade",
+        }}/>
     </Stack>
   );
 }

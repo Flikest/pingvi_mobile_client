@@ -1,7 +1,7 @@
 import { CandleDataset } from '@/dto/dto';
 import { Canvas, Group, useCanvasSize } from '@shopify/react-native-skia';
 import React from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { ToolBar } from '../toolbar/toolbar';
@@ -50,7 +50,6 @@ export function CandleChart(
     const topPadding = 20;
     const bottomPadding = 20;
     const leftMargin = candleWidth * 2;
-    const canvasHeight = useWindowDimensions().height
 
     const { ref, size } = useCanvasSize();
     
@@ -180,8 +179,8 @@ export function CandleChart(
                                     data={prices}
                                     scaleY={scaleY}
                                     translateY={panStartY}
-                                    canvasHeight={useCanvasSize().size.height}
-                                    canvasWidth={useCanvasSize().size.width}
+                                    canvasHeight={size.height}
+                                    canvasWidth={size.width}
                                 />
                             </Group>
 
@@ -200,15 +199,13 @@ export function CandleChart(
                             </Group>*/}
 
                             <Group transform={transformCandles}>
-                                <Candles 
-                                    data={props.data} 
-                                    spacing={spacing} 
-                                    canvasHeight={canvasHeight} 
-                                    candleWidth={candleWidth} 
-                                    leftMargin={leftMargin} 
-                                    topPadding={topPadding} 
-                                    bottomPadding={bottomPadding}
-                                    scaleY={scaleY.value}    
+                                <Candles data={props.data}
+                                    spacingBetweenCandles={spacing}
+                                    candleWidth={candleWidth}
+                                    canvasHeight={size.height}
+                                    canvasWidht={size.width}
+                                    colorBullishCandle={"#49b920"}
+                                    colorBearishCandle={'#ad2525'}
                                 />
                             </Group>
                         </Canvas>

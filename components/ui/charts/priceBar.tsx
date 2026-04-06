@@ -1,6 +1,6 @@
-import { Group, Rect, Text as SkiaText, useFont } from "@shopify/react-native-skia";
-import { Gesture } from "react-native-gesture-handler";
-import { SharedValue, useDerivedValue, withDecay } from "react-native-reanimated";
+import { Group, Line, Text as SkiaText, useFont } from "@shopify/react-native-skia";
+import { FlatList } from "react-native";
+import { SharedValue, useDerivedValue } from "react-native-reanimated";
 
 export function PriceBar(props: {
     data: number[],
@@ -9,67 +9,78 @@ export function PriceBar(props: {
     canvasHeight: number
     canvasWidth: number
 }) {
-    const ITEM_HEIGHT = 40;
-    const font = useFont(require('@/assets/fonts/Eitai.otf'), 10);
+    const padding = 10
+    const fontSize = 10
+    const ITEM_HEIGHT = padding + fontSize;
+    const font = useFont(require('@/assets/fonts/Eitai.otf'), fontSize);
 
-    const availableHeight = 380
+    const priceRightPadding = fontSize+Math.max(...props.data)
 
+    
     const visiblePrices = useDerivedValue(() => {
-        const currentItemHeight = ITEM_HEIGHT * props.scaleY.value;
+        "worklet"
+        
+        const priceRange = Math.max(...props.data) - Math.min(...props.data)
+
+        const currentItemHeight = Math.ceil(props.canvasHeight / ITEM_HEIGHT * props.scaleY.value);
         
         const visibleCount = Math.ceil(props.canvasHeight / currentItemHeight) + 2;
         
         const startIndex = Math.floor(-props.translateY.value / currentItemHeight);
         
-        const visible = [];
+        const visible = [{price: 0, y: startIndex * currentItemHeight + props.translateY.value, index: startIndex}];
         
-        for (let i = 0; i < visibleCount; i++) {
+        for (let i = 1; i < visibleCount; i++) {
             const index = startIndex + i;
             
             if (index >= 0 && index < props.data.length) {
                 visible.push({
-                    price: props.data[index],
+                    price: priceRange*index,
                     y: index * currentItemHeight + props.translateY.value,
                     index: index
                 });
+
+                visible.unshift({
+                    price: -priceRange*index,
+                    y: index * currentItemHeight + props.translateY.value,
+                    index: index
+                })
             }
         }
-        
+
+        console.log(props.canvasWidth)
         return visible;
-    }, [props.translateY, props.scaleY, props.data]);
-    
-    const panGesture = Gesture.Pan()
-        .onUpdate((event) => {
-            props.translateY.value = props.translateY.value + event.translationY;
-        })
-        .onEnd((event) => {
-            props.translateY.value = withDecay({
-                velocity: event.velocityY,
-                clamp: [
-                    -(props.data.length - 1) * ITEM_HEIGHT * props.scaleY.value,
-                    0
-                ]
-            });
-        });
-    
-    const pinchGesture = Gesture.Pinch()
-        .onUpdate((event) => {
-            const newScale = props.scaleY.value * event.scale;
-            props.scaleY.value = Math.min(Math.max(newScale, 0.5), 3);
-            
-            const center = props.canvasHeight / 2;
-            const correction = (center - props.translateY.value) * (1 - event.scale);
-            props.translateY.value = props.translateY.value + correction;
-        });
-    
-    const composedGesture = Gesture.Simultaneous(panGesture, pinchGesture);
+    }, [props.translateY.value, props.scaleY.value, props.data]);
+
+    const transformScaleY = useDerivedValue(() => [
+        {scaleY: props.scaleY.value}
+    ])
     
     return (
-        <Group>
-            <Rect x={270} y={0} width={50} height={400} color={"#14181f"}/>
-
-            {visiblePrices.value.map((price) => <SkiaText key={`visible-price-${price.index}`} text={String(price.price)} font={font} x={270} y={price.index * 10} color={"#fff"}/>)}
-
+        <Group transform={transformScaleY}>
+            <FlatList 
+                data={visiblePrices.value}
+                keyExtractor={item => `price-key-${item.index}`}
+                renderItem={({ item }) => (
+                    <Group>
+                        <SkiaText 
+                            key={`visible-price-${item.index}`}
+                            text={String(item.price.toFixed(2))} 
+                            font={font} 
+                            x={props.canvasWidth - priceRightPadding} 
+                            y={-item.index * ITEM_HEIGHT + padding} 
+                            color={"#fff"}/>
+                        <Line
+                            key={`visible-line-${item.index}`}
+                            p1={{ x: 0, y: -item.index*ITEM_HEIGHT-fontSize/2 + padding }}
+                            p2={{ x: props.canvasWidth - priceRightPadding, y: -item.index*ITEM_HEIGHT-fontSize/2 + padding }}
+                            color="#696969"
+                            style="fill"
+                            strokeWidth={0.5}
+                        />
+                    </Group>
+                )}
+            />
         </Group>
     );
 }
