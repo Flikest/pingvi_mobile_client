@@ -1,3 +1,4 @@
+import { Link } from "expo-router";
 import { useState } from "react";
 import {
     KeyboardAvoidingView,
@@ -75,7 +76,9 @@ export function RegisterForm() {
                 </View>
 
                 <TouchableOpacity>
-                    <Text style={styles.loginLink}>Already have an account? Login</Text>
+                    <Link href={"/login"}>
+                        <Text style={styles.loginLink}>Already have an account? Login</Text>
+                    </Link>
                 </TouchableOpacity>
             </View>
         </KeyboardAvoidingView>

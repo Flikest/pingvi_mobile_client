@@ -120,6 +120,7 @@ const mockData: CandleDataset[] = [
     { time: "2024-01-01 16:30", open: 115.47, close: 115.55, high: 115.89, low: 115.14 }
 ];
 
+// заменить на вызов к api
 const coinParagraph = "Bitcoin (BTC) is the first decentralized digital currency (cryptocurrency), created in 2009 by Satoshi Nakamoto, operating without a central bank or administrator. It uses blockchain technology to securely store transactions on an open ledger, enabling peer-to-peer payments without intermediaries, with a limited supply of 21 million coins."
 
 const styles = StyleSheet.create({
@@ -144,7 +145,7 @@ const styles = StyleSheet.create({
       backgroundColor: "#14181f",
       borderBottomStartRadius: 20,
       borderBottomEndRadius: 20,
-      paddingTop: 30
+      paddingTop: 60
     }
 
 

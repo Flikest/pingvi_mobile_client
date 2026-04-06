@@ -50,6 +50,7 @@ const App = () => {
         "MyCustomFont": require("@/assets/fonts/Eitai.otf") 
     })
 
+
   return (
       <ScrollView style={{backgroundColor: "#0a0c10"}}>
         <Header/>
