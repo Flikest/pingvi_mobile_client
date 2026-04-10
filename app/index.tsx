@@ -2,6 +2,7 @@ import { Header } from "@/components/ui/header/header";
 import { RecomendedAssets } from "@/components/ui/recomendedAssets/recomendedAssets";
 import { RecomendedAsset } from "@/dto/dto";
 import { useFonts } from "expo-font";
+import { useState } from "react";
 import { ScrollView } from "react-native";
 
 
@@ -47,9 +48,10 @@ const recomendedAssetsResponse: RecomendedAsset[] = [
 
 const App = () => {
   const [fontLoaded] = useFonts({
-        "MyCustomFont": require("@/assets/fonts/Eitai.otf") 
-    })
+    "MyCustomFont": require("@/assets/fonts/Eitai.otf") 
+  })
 
+  const [loaded, setLoaded] = useState(true)
 
   return (
       <ScrollView style={{backgroundColor: "#0a0c10"}}>

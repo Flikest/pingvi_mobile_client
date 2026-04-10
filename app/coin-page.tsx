@@ -1,8 +1,11 @@
+import { CandlesticChart } from "@/assets/svg/candlestickChart";
+import { Indikators } from "@/assets/svg/indicators";
+import { Settings } from "@/assets/svg/settings";
 import { CandleChart } from "@/components/ui/charts/candlesChart";
 import { OrderBookChart } from "@/components/ui/charts/orderBookChart";
 import { CandleDataset } from "@/dto/dto";
 import { useTradingPairStore } from "@/store/useTradingPairStore";
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SvgUri } from "react-native-svg";
 
@@ -146,7 +149,37 @@ const styles = StyleSheet.create({
       borderBottomStartRadius: 20,
       borderBottomEndRadius: 20,
       paddingTop: 60
-    }
+    },
+
+    settingsBar: {
+      display: "flex",
+      flexDirection: "row",
+      justifyContent: "space-between"
+    },
+
+    settingsBarInfo: {
+      display: "flex",
+      flexDirection: "row",
+      alignItems: "center",
+    },
+
+    settingsBarText: {
+      fontFamily: "MyCustomFont",
+      fontSize: 16,
+      color: "#fff",
+    },
+
+    ohlc: {
+      display: "flex",
+      flexDirection: "row",
+      alignSelf: "center",
+    },
+
+    ohlcText: {
+      color: "#fff",
+      fontFamily: "MyCustomFont",
+      fontSize: 10
+    },
 
 
 })
@@ -156,8 +189,13 @@ const CoinPage = () => {
   const widht = useWindowDimensions().width;
   const height = useWindowDimensions().height;
 
+  // заменить на вызов к апи
+  const exchange = "Binance"
+  const period = "1week"
+
   const traidingPair = useTradingPairStore().tradingPair;
   const base_quotes_currency = useTradingPairStore().traidingPairSvgUrls;
+
 
   const color = mockData[mockData.length - 1].close > mockData[mockData.length - 1].open ? "#4ebe19" : "#921f1f"
   return (
@@ -175,8 +213,57 @@ const CoinPage = () => {
             </View>
           </View>
 
+          <View style={styles.settingsBar}>
+            <View style={styles.settingsBarInfo}>
+              <Pressable onPress={() => {}} style={({ pressed }) => [
+                { backgroundColor: pressed ? 'rgba(255, 255, 255, 0.42)' : '#ffffff00' },
+                { borderRadius: 5 },
+                { padding: 10 },
+              ]}>
+                <Text style={styles.settingsBarText}>{exchange} </Text>  
+              </Pressable>
+              <Pressable onPress={() => {}} style={({ pressed }) => [
+                { backgroundColor: pressed ? 'rgba(255, 255, 255, 0.42)' : '#ffffff00' },
+                { borderRadius: 5 },
+                { padding: 10 },
+              ]}>
+                <Text style={styles.settingsBarText}>{period}</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.settingsBarInfo}>
+              <Pressable onPress={() => {}} style={({ pressed }) => [
+                { backgroundColor: pressed ? 'rgba(255, 255, 255, 0.42)' : '#ffffff00' },
+                { borderRadius: 5 },
+                { padding: 10 },
+              ]}>
+                <CandlesticChart/>
+              </Pressable>
+            </View>
+
+            <View style={styles.settingsBarInfo}>
+              <Pressable onPress={() => {}} style={({ pressed }) => [
+                { backgroundColor: pressed ? 'rgba(255, 255, 255, 0.42)' : '#ffffff00' },
+                { borderRadius: 5 },
+                { padding: 10 },
+              ]}>
+                <Indikators/>
+              </Pressable>
+            </View>
+
+            <View style={styles.settingsBarInfo}>
+              <Pressable onPress={() => {}} style={({ pressed }) => [
+                { backgroundColor: pressed ? 'rgba(255, 255, 255, 0.42)' : '#ffffff00' },
+                { borderRadius: 5 },
+                { padding: 10 },
+              ]}>
+                <Settings/>
+              </Pressable>
+            </View>
+          </View>
+
           <CandleChart data={mockData} />
-  
+    
           <OrderBookChart 
             orders={{
               bids: [

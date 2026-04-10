@@ -204,8 +204,8 @@ export function CandleChart(
                                     candleWidth={candleWidth}
                                     canvasHeight={size.height}
                                     canvasWidht={size.width}
-                                    colorBullishCandle={"#49b920"}
-                                    colorBearishCandle={'#ad2525'}
+                                    colorBullishCandle={"#9f20b9"}
+                                    colorBearishCandle={'#1bb1c5'}
                                 />
                             </Group>
                         </Canvas>
