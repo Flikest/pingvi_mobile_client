@@ -4,12 +4,13 @@
     "slug": "PingVi",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/images/PingVi.png",
     "scheme": "pingvifrontend",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.anonymous.PingVi"
     },
     "android": {
       "adaptiveIcon": {
@@ -19,7 +20,8 @@
         "monochromeImage": "./assets/images/PingVi.png"
       },
       "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.anonymous.PingVi"
     },
     "web": {
       "output": "static",
@@ -33,9 +35,9 @@
           "image": "./assets/images/PingVi.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#293133",
+          "backgroundColor": "#0a0c10",
           "dark": {
-            "backgroundColor": "#293133"
+            "backgroundColor": "#0a0c10"
           }
         }
       ],

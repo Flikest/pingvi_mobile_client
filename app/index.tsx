@@ -2,8 +2,12 @@ import { Header } from "@/components/ui/header/header";
 import { RecomendedAssets } from "@/components/ui/recomendedAssets/recomendedAssets";
 import { RecomendedAsset } from "@/dto/dto";
 import { useFonts } from "expo-font";
+import * as SplashScreen from 'expo-splash-screen';
+import { useEffect } from "react";
 import { ScrollView } from "react-native";
 
+
+SplashScreen.preventAutoHideAsync();
 
 //TODO: заменить на вызов к api
 const recomendedAssetsResponse: RecomendedAsset[] = [
@@ -46,10 +50,21 @@ const recomendedAssetsResponse: RecomendedAsset[] = [
 ]
 
 const App = () => {
-  const [fontLoaded] = useFonts({
-        "MyCustomFont": require("@/assets/fonts/Eitai.otf") 
-    })
+  const [fontsLoaded, fontError] = useFonts({
+    "MyCustomFont": require("@/assets/fonts/Eitai.otf") 
+  })
 
+  useEffect(() => {
+    if (fontsLoaded || fontError) {
+      setTimeout(() => {
+        SplashScreen.hideAsync();
+      }, 3000)
+    }
+  }, [fontsLoaded, fontError]);
+
+  if (!fontsLoaded && !fontError) {
+    return null;
+  }
 
   return (
       <ScrollView style={{backgroundColor: "#0a0c10"}}>
