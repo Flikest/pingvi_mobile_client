@@ -56,6 +56,9 @@ export function CandleChart(
     const touchX = useSharedValue(0);
     const touchY = useSharedValue(0);
 
+    const topPoint = useSharedValue(0)
+    const lowPoint = useSharedValue(-size.height)
+
     const cameraX = useSharedValue(0);
     const cameraY = useSharedValue(20);
 
@@ -71,6 +74,8 @@ export function CandleChart(
     const pinchStartScaleY = useSharedValue(1);
 
     const prices = props.data.flatMap(c => [c.high, c.low, c.open, c.close]);
+    const minPrice = Math.min(...prices)
+    const maxPrice = Math.max(...prices)
 
 
     const screenToWorld = (screenX: number, screenY: number) => {
@@ -118,6 +123,9 @@ export function CandleChart(
             "worklet"
             cameraX.value = panStartX.value + e.translationX;
             cameraY.value = panStartY.value + e.translationY;
+
+            topPoint.value += e.translationY
+            lowPoint.value += e.translationY
         });
 
     const pinch = Gesture.Pinch()
@@ -140,11 +148,10 @@ export function CandleChart(
             
         scaleX.value = newScaleX;
         scaleY.value = newScaleY;
-        console.log(`scaleY сукаааааа: ${scaleY.value}`)
-        console.log(`scaleX сукаааааа: ${scaleX.value}`)
 
         cameraX.value = focalX - worldX * newScaleX;
         cameraY.value = focalY - worldY * newScaleY;
+        console.log(size.height)
     });
 
     const gestures = Gesture.Simultaneous(pan, pinch, touch);
@@ -176,11 +183,13 @@ export function CandleChart(
                         >
                             <Group transform={transformPrice}>
                                 <PriceBar 
-                                    data={prices}
                                     scaleY={scaleY}
-                                    translateY={panStartY}
                                     canvasHeight={size.height}
                                     canvasWidth={size.width}
+                                    priceMax={maxPrice}
+                                    priceMin={minPrice}
+                                    topPoint={topPoint}
+                                    lowPoint={lowPoint}
                                 />
                             </Group>
 
@@ -203,7 +212,7 @@ export function CandleChart(
                                     spacingBetweenCandles={spacing}
                                     candleWidth={candleWidth}
                                     canvasHeight={size.height}
-                                    canvasWidht={size.width}
+                                    canvasWidth={size.width}
                                     colorBullishCandle={"#9f20b9"}
                                     colorBearishCandle={'#1bb1c5'}
                                 />
