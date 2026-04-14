@@ -46,9 +46,9 @@ export class CandlesticBuilder {
     }
     
     private priceToY(price: number): number {
-        const priceRange = this.maxPrice - this.minPrice;
+        const priceRange = this.maxPrice - this.minPrice ;
         const relativePrice = (price - this.minPrice) / priceRange;
-        return this.canvasHeight * (1 - relativePrice);
+        return this.canvasHeight * -relativePrice;
     }
     
     public abscissa(index: number, isShadow: boolean): number {

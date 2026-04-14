@@ -91,6 +91,7 @@ export function CandleChart(
         
         const lastCandleX = (props.data.length - 1) * (candleWidth + spacing) + leftMargin + candleWidth;
         cameraX.value = -lastCandleX + size.width - 50;
+        cameraY.value = props.data[props.data.length - 1].high + size.height;
     };
 
     React.useEffect(() => {
@@ -103,7 +104,6 @@ export function CandleChart(
     const touch = Gesture.Tap()
         .onEnd((e) => {
             'worklet';
-            console.log('Tap detected at:', e.x, e.y);
             
             screenTouchX.value = e.x;
             screenTouchY.value = e.y;
@@ -124,8 +124,9 @@ export function CandleChart(
             cameraX.value = panStartX.value + e.translationX;
             cameraY.value = panStartY.value + e.translationY;
 
-            topPoint.value += e.translationY
-            lowPoint.value += e.translationY
+            topPoint.value +=  -(panStartX.value + e.translationX)
+            lowPoint.value += -(panStartY.value + e.translationY)
+            console.log(topPoint.value, lowPoint.value)
         });
 
     const pinch = Gesture.Pinch()
@@ -159,11 +160,13 @@ export function CandleChart(
     const transformCandles = useDerivedValue(() => [
         { translateX: cameraX.value },
         { translateY: cameraY.value },
+        { scaleY: scaleY.value },
         { scaleX: scaleX.value },
     ]);
 
     const transformPrice = useDerivedValue(() => [
         { translateY: cameraY.value },
+        { scaleY: scaleY.value },
     ]);
 
     const transformDates = useDerivedValue(() => [
@@ -183,13 +186,15 @@ export function CandleChart(
                         >
                             <Group transform={transformPrice}>
                                 <PriceBar 
-                                    scaleY={scaleY}
-                                    canvasHeight={size.height}
-                                    canvasWidth={size.width}
-                                    priceMax={maxPrice}
-                                    priceMin={minPrice}
+                                    data={props.data}
                                     topPoint={topPoint}
                                     lowPoint={lowPoint}
+                                    canvasHeight={size.height}
+                                    canvasWidth={size.width}
+                                    priceMin={minPrice}
+                                    priceMax={maxPrice}
+                                    colorBullishCandle={"#9f20b9"}
+                                    colorBearishCandle={'#1bb1c5'}
                                 />
                             </Group>
 

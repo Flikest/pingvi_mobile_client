@@ -70,7 +70,6 @@ export function OrderBookChart(props: {
                 </View>
 
                 <Canvas style={{width: props.canvasWidth, height: props.canvasHeight, backgroundColor: '#0a0c10'}}>
-                    {/* Bid ордера (левая сторона) */}
                     <Group>
                         {props.orders.bids.map((bid: OrderBookEntry, index: number) => {
                             const barWidth = (bid.total / maxTotal) * center;
@@ -106,7 +105,6 @@ export function OrderBookChart(props: {
                         })}
                     </Group>
 
-                    {/* Ask ордера (правая сторона) - исправлено: используем asks, а не bids */}
                     <Group>
                         {props.orders.asks.map((ask: OrderBookEntry, index: number) => {
                             const barWidth = (ask.total / maxTotal) * center;
@@ -140,7 +138,6 @@ export function OrderBookChart(props: {
                         })}
                     </Group>
                     
-                    {/* Соотношение цены покупки и цены продажи */}
                     <Group>
                         <Rect 
                             x={0}
