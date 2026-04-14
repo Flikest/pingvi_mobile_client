@@ -46,9 +46,9 @@ export class CandlesticBuilder {
     }
     
     private priceToY(price: number): number {
-        const priceRange = this.maxPrice - this.minPrice;
+        const priceRange = this.maxPrice - this.minPrice ;
         const relativePrice = (price - this.minPrice) / priceRange;
-        return this.canvasHeight * (1 - relativePrice);
+        return this.canvasHeight * -relativePrice;
     }
     
     public abscissa(index: number, isShadow: boolean): number {
@@ -94,13 +94,11 @@ export function Candles(props: {
     colorBullishCandle: string;
     colorBearishCandle: string;
 }) {
-    // Находим min/max цены для масштабирования
     const allPrices = props.data.flatMap(d => [d.high, d.low]);
     const minPrice = Math.min(...allPrices);
     const maxPrice = Math.max(...allPrices);
     const priceRange = maxPrice - minPrice;
     
-    // Добавляем небольшой отступ сверху и снизу (10%)
     const padding = priceRange * 0.1;
     const adjustedMinPrice = minPrice - padding;
     const adjustedMaxPrice = maxPrice + padding;
@@ -110,7 +108,7 @@ export function Candles(props: {
         props.spacingBetweenCandles, 
         props.canvasHeight, 
         props.canvasWidth,
-        1, // coefficient больше не нужен, используем priceToY
+        1,
         adjustedMinPrice,
         adjustedMaxPrice
     );
@@ -125,7 +123,7 @@ export function Candles(props: {
         candle.push({
             bodyX: candlesticBuilder.abscissa(i, false),
             bodyY: y,
-            bodyHeight: Math.max(height, 1), // Минимальная высота 1px
+            bodyHeight: Math.max(height, 1),
             shadowX: candlesticBuilder.abscissa(i, true),
             shadowY1: y1,
             shadowY2: y2,

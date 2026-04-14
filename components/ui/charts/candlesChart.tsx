@@ -56,6 +56,9 @@ export function CandleChart(
     const touchX = useSharedValue(0);
     const touchY = useSharedValue(0);
 
+    const topPoint = useSharedValue(0)
+    const lowPoint = useSharedValue(-size.height)
+
     const cameraX = useSharedValue(0);
     const cameraY = useSharedValue(20);
 
@@ -71,6 +74,8 @@ export function CandleChart(
     const pinchStartScaleY = useSharedValue(1);
 
     const prices = props.data.flatMap(c => [c.high, c.low, c.open, c.close]);
+    const minPrice = Math.min(...prices)
+    const maxPrice = Math.max(...prices)
 
 
     const screenToWorld = (screenX: number, screenY: number) => {
@@ -86,6 +91,7 @@ export function CandleChart(
         
         const lastCandleX = (props.data.length - 1) * (candleWidth + spacing) + leftMargin + candleWidth;
         cameraX.value = -lastCandleX + size.width - 50;
+        cameraY.value = props.data[props.data.length - 1].high + size.height;
     };
 
     React.useEffect(() => {
@@ -98,7 +104,6 @@ export function CandleChart(
     const touch = Gesture.Tap()
         .onEnd((e) => {
             'worklet';
-            console.log('Tap detected at:', e.x, e.y);
             
             screenTouchX.value = e.x;
             screenTouchY.value = e.y;
@@ -118,6 +123,10 @@ export function CandleChart(
             "worklet"
             cameraX.value = panStartX.value + e.translationX;
             cameraY.value = panStartY.value + e.translationY;
+
+            topPoint.value +=  -(panStartX.value + e.translationX)
+            lowPoint.value += -(panStartY.value + e.translationY)
+            console.log(topPoint.value, lowPoint.value)
         });
 
     const pinch = Gesture.Pinch()
@@ -140,11 +149,10 @@ export function CandleChart(
             
         scaleX.value = newScaleX;
         scaleY.value = newScaleY;
-        console.log(`scaleY сукаааааа: ${scaleY.value}`)
-        console.log(`scaleX сукаааааа: ${scaleX.value}`)
 
         cameraX.value = focalX - worldX * newScaleX;
         cameraY.value = focalY - worldY * newScaleY;
+        console.log(size.height)
     });
 
     const gestures = Gesture.Simultaneous(pan, pinch, touch);
@@ -152,11 +160,13 @@ export function CandleChart(
     const transformCandles = useDerivedValue(() => [
         { translateX: cameraX.value },
         { translateY: cameraY.value },
+        { scaleY: scaleY.value },
         { scaleX: scaleX.value },
     ]);
 
     const transformPrice = useDerivedValue(() => [
         { translateY: cameraY.value },
+        { scaleY: scaleY.value },
     ]);
 
     const transformDates = useDerivedValue(() => [
@@ -176,11 +186,15 @@ export function CandleChart(
                         >
                             <Group transform={transformPrice}>
                                 <PriceBar 
-                                    data={prices}
-                                    scaleY={scaleY}
-                                    translateY={panStartY}
+                                    data={props.data}
+                                    topPoint={topPoint}
+                                    lowPoint={lowPoint}
                                     canvasHeight={size.height}
                                     canvasWidth={size.width}
+                                    priceMin={minPrice}
+                                    priceMax={maxPrice}
+                                    colorBullishCandle={"#9f20b9"}
+                                    colorBearishCandle={'#1bb1c5'}
                                 />
                             </Group>
 
@@ -203,7 +217,7 @@ export function CandleChart(
                                     spacingBetweenCandles={spacing}
                                     candleWidth={candleWidth}
                                     canvasHeight={size.height}
-                                    canvasWidht={size.width}
+                                    canvasWidth={size.width}
                                     colorBullishCandle={"#9f20b9"}
                                     colorBearishCandle={'#1bb1c5'}
                                 />

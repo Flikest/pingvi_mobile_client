@@ -69,7 +69,6 @@ const App = () => {
   return (
       <ScrollView style={{backgroundColor: "#0a0c10"}}>
         <Header/>
-
         <RecomendedAssets data={recomendedAssetsResponse}/>
       </ScrollView>
   )
