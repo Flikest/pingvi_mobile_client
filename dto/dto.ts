@@ -28,7 +28,7 @@ export type YourAsset = {
 }
 
 export type CandleDataset = {
-    time: string;
+    time: number;
     open: number;
     close: number;
     high: number;

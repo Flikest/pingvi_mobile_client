@@ -1,5 +1,5 @@
 import { CandleDataset } from "@/dto/dto";
-import { Group, Line, Rect, Text as SkiaText, useFont } from "@shopify/react-native-skia";
+import { DashPathEffect, Group, Line, Rect, Text as SkiaText, useFont } from "@shopify/react-native-skia";
 import { useEffect, useState } from "react";
 import { SharedValue } from "react-native-reanimated";
 
@@ -137,7 +137,6 @@ export function PriceBar(props: {
             data,
         );
         setVisiblePrices(newPrices);
-        console.log(props.topPoint, props.lowPoint)
     }, [props.topPoint.value, props.lowPoint]);
     
     return (
@@ -174,7 +173,10 @@ export function PriceBar(props: {
                         p2={{ x: props.canvasWidth, y: priceBarBoulder.priceToY(props.data[props.data.length - 1].close) + padding*1.2 }}
                         color={ isBearish ? props.colorBearishCandle : props.colorBullishCandle}
                         strokeWidth={ 0.5 }
-                    />
+                        strokeCap="round"
+                    >
+                        <DashPathEffect intervals={[10, 10]} />
+                    </Line>
                     <SkiaText 
                         text={ props.data[props.data.length - 1].close.toFixed(2) } 
                         font={ font } 

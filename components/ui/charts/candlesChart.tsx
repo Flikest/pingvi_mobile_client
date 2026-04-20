@@ -6,6 +6,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { ToolBar } from '../toolbar/toolbar';
 import { Candles } from './candles';
+import { DatesBar } from './datesBar';
 import { PriceBar } from './priceBar';
 
 const styles = StyleSheet.create({
@@ -126,7 +127,6 @@ export function CandleChart(
 
             topPoint.value +=  -(panStartX.value + e.translationX)
             lowPoint.value += -(panStartY.value + e.translationY)
-            console.log(topPoint.value, lowPoint.value)
         });
 
     const pinch = Gesture.Pinch()
@@ -152,7 +152,6 @@ export function CandleChart(
 
         cameraX.value = focalX - worldX * newScaleX;
         cameraY.value = focalY - worldY * newScaleY;
-        console.log(size.height)
     });
 
     const gestures = Gesture.Simultaneous(pan, pinch, touch);
@@ -171,6 +170,7 @@ export function CandleChart(
 
     const transformDates = useDerivedValue(() => [
         { translateX: cameraX.value },
+        { scaleX: scaleX.value }
     ]);
 
 
@@ -198,19 +198,18 @@ export function CandleChart(
                                 />
                             </Group>
 
-                            {/*<Group transform={transformDates}>
+                            <Group transform={transformDates}>
                                 <DatesBar
-                                    data={props.data}
-                                    canvasWidth={canvasWidth}
+                                    data={props.data} 
+                                    canvasWidth={size.width} 
+                                    canvasHeight={size.height} 
                                     candleWidth={candleWidth}
                                     spacing={spacing}
-                                    leftMargin={leftMargin}
-                                    cameraX={cameraX}
-                                    scale={scaleX}
-                                    chartHeight={canvasHeight}
+                                    chartHeight={size.height} 
                                     bottomPadding={bottomPadding} 
-                                    canvasHeight={canvasHeight}/>
-                            </Group>*/}
+                                    timeframe={'1m'}                                    
+                                />
+                            </Group>
 
                             <Group transform={transformCandles}>
                                 <Candles data={props.data}

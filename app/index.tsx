@@ -1,4 +1,5 @@
 import { Header } from "@/components/ui/header/header";
+import { InflationMap } from "@/components/ui/inflationMap/inflationMap";
 import { RecomendedAssets } from "@/components/ui/recomendedAssets/recomendedAssets";
 import { RecomendedAsset } from "@/dto/dto";
 import { useFonts } from "expo-font";
@@ -69,6 +70,7 @@ const App = () => {
   return (
       <ScrollView style={{backgroundColor: "#0a0c10"}}>
         <Header/>
+        <InflationMap />
         <RecomendedAssets data={recomendedAssetsResponse}/>
       </ScrollView>
   )

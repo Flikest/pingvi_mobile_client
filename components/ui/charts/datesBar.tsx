@@ -5,8 +5,9 @@ import {
     Text,
     useFont
 } from "@shopify/react-native-skia";
-import React, { useMemo } from "react";
-import { SharedValue, useDerivedValue, useSharedValue } from "react-native-reanimated";
+import dayjs from "dayjs";
+import React from "react";
+import { useSharedValue } from "react-native-reanimated";
 
 export function DatesBar(props: {
     data: CandleDataset[];
@@ -14,93 +15,101 @@ export function DatesBar(props: {
     canvasHeight: number;
     candleWidth: number;
     spacing: number;
-    leftMargin: number;
-    cameraX: SharedValue<number>;
-    scale: SharedValue<number>;
     chartHeight: number;
     bottomPadding: number;
+    timeframe: string
 }) {
-    const font = useFont(require('@/assets/fonts/Eitai.otf'), 10);
+    const fontSize = 10;
 
-    const currentStep = useSharedValue<number>(3);
+    const font = useFont(require('@/assets/fonts/Eitai.otf'), fontSize);
 
-    const ITEM_WIDTH = props.candleWidth + props.spacing;
+    const currentStep = useSharedValue<number>(6);
 
+    const datesUnix = props.data.map(d => d.time);
+
+    const visibleItems: { text: string; candleIndex: number }[] = [];
+
+    let year = 0;
+    let month = 0;
+    let day = 0;
+    let hour = 0;
+    let minute = 0;
     
-    
-    const dates = useMemo(() => {
-        return props.data.map(item => new Date(item.time));
-    }, [props.data]);
-    
-    
-    const TEXT_Y = 390;
-    
-    useDerivedValue(() => {
-        'worklet';
-        console.log(currentStep.value)
-        if (props.scale.value < 0.5) {
-            currentStep.value = 10;
-        } else if (props.scale.value < 0.8) {
-            currentStep.value = 5;
-        } else if (props.scale.value < 1.2) {
-            currentStep.value = 3;
-        } else {
-            currentStep.value = 1;
+    for (let i = 0; i < datesUnix.length; i++) {
+        const mDate = dayjs.unix(datesUnix[i]);
+        const y = mDate.year();
+        const m = mDate.month();
+        const d = mDate.date();
+        const h = mDate.hour();
+        const min = mDate.minute();
+
+        if (year !== y) {
+            visibleItems.push({ text: String(y), candleIndex: i });
+            year = y;
         }
-    }, []);
-    
-    const formatDate = (date: Date): string => {
-        'worklet';
-        const hours = date.getHours().toString().padStart(2, '0');
-        const minutes = date.getMinutes().toString().padStart(2, '0');
-        return `${hours}:${minutes}`;
-    };
+        if (month !== m) {
+            visibleItems.push({ text: dayjs().month(m).format("MMM"), candleIndex: i });
+            month = m;
+        }
+        if (day !== d) {
+            visibleItems.push({ text: String(d), candleIndex: i });
+            day = d;
+        }
+        if (hour !== h) {
+            visibleItems.push({ text: String(h), candleIndex: i });
+            hour = h;
+        }
+        if (minute !== min) {
+            visibleItems.push({ text: String(min), candleIndex: i });
+            minute = min;
+        }
+    }
 
-    
+    const indexToPositionX = (index: number) => {
+        return ((props.candleWidth + props.spacing) * index) + props.candleWidth/2
+    }
+
+    const prepareDateItems = () => {
+        const items = []
+
+        for (let i = 0; i < visibleItems.length; i++) {
+            const item = visibleItems[i];
+            const date = item.text;
+            const textWidth = date.length * 6;
+            const x = indexToPositionX(visibleItems[i].candleIndex);
+
+            if (i % currentStep.value !== 0){
+                continue;
+            };
+
+            items.push(
+                <Group key={`group-${i}`}>
+                <Text
+                    x={x - textWidth / 2}
+                    y={props.canvasHeight - fontSize}
+                    text={date}
+                    font={font}
+                    color="#fff"
+                />
+                <Line
+                    p1={{ x: x, y: 0 }}
+                    p2={{ x: x, y: props.chartHeight - props.bottomPadding }}
+                    color="#fff"
+                    strokeWidth={0.5}
+                    opacity={0.5}
+                />
+            </Group>
+            );
+        };
+
+        return items
+    }
     
     if (!font) return null;
-
-    
     
     return (
-        <Group >
-            {dates.map((_, i) => {
-                if (i % currentStep.value !== 0) return null;
-                
-                const x: number = directPositionX(props.scale, i)
-
-                return (
-                    <Line
-                        key={`grid-${i}`}
-                        p1={{ x: x - 10, y: 0 }}
-                        p2={{ x: x - 10, y: props.chartHeight - props.bottomPadding }}
-                        color="#AAA"
-                        strokeWidth={0.5}
-                        opacity={0.1}
-                        
-                    />
-                );
-            })}
-
-            {dates.map((date, i) => {
-                if (i % currentStep.value !== 0) return null
-                if (i % currentStep.value === 0){
-                    const displayDate = formatDate(date);
-                    const textWidth = displayDate.length * 6;
-                    
-                    return (
-                        <Text
-                            key={`date-${i}`}
-                            x={(textPositionX(props.scale, i) - textWidth / 2)}
-                            y={TEXT_Y}
-                            text={displayDate}
-                            font={font}
-                            color="#AAA"
-                            origin={{ x: 0, y: 0 }}
-                        />
-                    );
-                }
-            })}
+        <Group>
+            {prepareDateItems()}
         </Group>
-    );
+    )
 }
