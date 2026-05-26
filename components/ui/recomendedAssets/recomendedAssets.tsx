@@ -8,10 +8,11 @@ const { width: screenWidth } = Dimensions.get('window');
 
 const styles = StyleSheet.create({
     container: {
-        flex: 1,
         backgroundColor: '#0a0c10',
         paddingHorizontal: 16,
         paddingTop: 16,
+        paddingBottom: 16,
+        marginBottom: 100
     },
 
     scrollContent: {
@@ -146,7 +147,47 @@ const styles = StyleSheet.create({
 
 const randomArray = Array.from({ length: 30 }, () => Math.floor(Math.random() * 100) + 1);
 
-export function RecomendedAssets({ data }: { data: RecomendedAsset[] }) {
+export function RecomendedAssets() {
+    //заменить на вызов к api 
+    const data: RecomendedAsset[] = [
+        {
+            asset: {
+              name: "hamster combat bombat huembatewrqwerqewreqwreqwrqewrqwer",
+              logo: "https://www.bybit.com/bycsi-root/app/assets/token/62942131f968981af06a885a79f864ba.svg",
+              price_now: 2001.935,
+              api_url: "апи байбита например"
+            },
+            forecast: 58
+        },
+        {
+          asset: {
+            name: "btc",
+            logo: "https://www.bybit.com/bycsi-root/app/assets/token/62942131f968981af06a885a79f864ba.svg",
+            price_now: 2001.935,
+            api_url: "апи байбита например"
+          },
+          forecast: 58
+        },
+        {
+          asset: {
+            name: "btc",
+            logo: "https://www.bybit.com/bycsi-root/app/assets/token/62942131f968981af06a885a79f864ba.svg",
+            price_now: 2001.935,
+            api_url: "апи байбита например"
+          },
+          forecast: -58
+        },
+        {
+          asset: {
+            name: "btc",
+            logo: "https://www.bybit.com/bycsi-root/app/assets/token/62942131f968981af06a885a79f864ba.svg",
+            price_now: 2001.935,
+            api_url: "апи байбита например"
+          },
+          forecast: 58
+        },
+    ]
+
     return (
         <View style={styles.container}>
             <Text style={styles.title}>Recommended assets</Text>

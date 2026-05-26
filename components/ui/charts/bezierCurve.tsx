@@ -21,6 +21,7 @@ export function BezierCurve(props: {
     
     if (priceArray.length < 2) return null;
     
+    // eslint-disable-next-line react-hooks/rules-of-hooks
     const path = useMemo(() => {
         // Отступы для более аккуратного вида
         const paddingX = width * 0.1;

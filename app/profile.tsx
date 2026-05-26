@@ -30,7 +30,7 @@ function UserProfile () {
     return (
         <ScrollView style={{backgroundColor: "#0a0c10"}}>
             <Header/>
-            <ScrollView>
+            <ScrollView style={{marginTop: 145}}>
                 <UserInfo user={{
                     id: "306560d4-1311-4a0e-a84e-d669bb604e79",
                     name: "Viktor Grechman",

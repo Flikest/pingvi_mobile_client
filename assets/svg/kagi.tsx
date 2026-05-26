@@ -1,0 +1,5 @@
+import Svg, { Path } from "react-native-svg"
+
+export const Kagi = () => (
+    <Svg viewBox="0 0 28 28" width="28" height="28"><Path fill="#ffffff" d="M11 5h3v12h5V8h3v13h1V7h-5v9h-3V4h-5v18H7v-5H6v6h5z"></Path></Svg>
+)

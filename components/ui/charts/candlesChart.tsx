@@ -41,6 +41,13 @@ const styles = StyleSheet.create({
         fontSize: 10,
         fontWeight: "500",
     },
+    hitSlop: {
+        position: 'absolute',
+        right: 0,
+        backgroundColor: 'rgba(255, 0, 0, 0.64)',
+        borderWidth: 1,
+        borderColor: 'red',
+    },
 });
 
 export function CandleChart(
@@ -91,8 +98,8 @@ export function CandleChart(
         if (props.data.length === 0 || size.width === 0) return;
         
         const lastCandleX = (props.data.length - 1) * (candleWidth + spacing) + leftMargin + candleWidth;
-        cameraX.value = -lastCandleX + size.width - 50;
-        cameraY.value = props.data[props.data.length - 1].high + size.height;
+        cameraX.value = -lastCandleX + size.width - size.width/2;
+        cameraY.value = props.data[props.data.length - 1].high + size.height/2;
     };
 
     React.useEffect(() => {
@@ -113,6 +120,27 @@ export function CandleChart(
             touchX.value = worldPos.x;
             touchY.value = worldPos.y;
         });
+
+
+    const panPriceBar = Gesture.Pan()
+        .onStart(() => {
+            "worklet";
+            scaleY.value = scaleY.value;
+        })
+        .onUpdate((event) => {
+            "worklet";
+            scaleY.value = scaleY.value + event.translationY;
+        });
+
+    const panDatesBar = Gesture.Pan()
+        .onStart(() => {
+            "worklet";
+            scaleX.value = scaleX.value;
+        })
+        .onUpdate((event) => {
+            "worklet";
+            scaleX.value = scaleX.value + event.translationX
+        })
 
     const pan = Gesture.Pan()
         .onStart(() => {
@@ -154,7 +182,9 @@ export function CandleChart(
         cameraY.value = focalY - worldY * newScaleY;
     });
 
-    const gestures = Gesture.Simultaneous(pan, pinch, touch);
+    const gesturesChart = Gesture.Simultaneous(pan, pinch, touch);
+    const gesturesPriceBar = Gesture.Simultaneous(panPriceBar);
+    const gestureDatesBar = Gesture.Simultaneous(panDatesBar);
     
     const transformCandles = useDerivedValue(() => [
         { translateX: cameraX.value },
@@ -179,11 +209,24 @@ export function CandleChart(
             <ToolBar/>
             <View style={styles.chartContainer}>
                 <View style={styles.canvasContainer}>
-                    <GestureDetector gesture={gestures}>
+                    <GestureDetector gesture={gesturesChart}>
                         <Canvas 
                             ref={ref}
                             style={{ width: '100%', height: 400, backgroundColor: '#0a0c10' }}
                         >
+
+                            <Group transform={transformDates}>
+                                <DatesBar data={props.data} 
+                                    canvasWidth={size.width} 
+                                    canvasHeight={size.height} 
+                                    candleWidth={candleWidth} 
+                                    spacing={spacing} 
+                                    chartHeight={size.height} 
+                                    bottomPadding={bottomPadding} 
+                                    timeframe={'1s'}                                    
+                            />
+                            </Group>
+
                             <Group transform={transformPrice}>
                                 <PriceBar 
                                     data={props.data}
@@ -193,21 +236,9 @@ export function CandleChart(
                                     canvasWidth={size.width}
                                     priceMin={minPrice}
                                     priceMax={maxPrice}
+                                    scaleY={scaleY}
                                     colorBullishCandle={"#9f20b9"}
                                     colorBearishCandle={'#1bb1c5'}
-                                />
-                            </Group>
-
-                            <Group transform={transformDates}>
-                                <DatesBar
-                                    data={props.data} 
-                                    canvasWidth={size.width} 
-                                    canvasHeight={size.height} 
-                                    candleWidth={candleWidth}
-                                    spacing={spacing}
-                                    chartHeight={size.height} 
-                                    bottomPadding={bottomPadding} 
-                                    timeframe={'1m'}                                    
                                 />
                             </Group>
 
@@ -228,3 +259,4 @@ export function CandleChart(
         </View>
     );
 }
+

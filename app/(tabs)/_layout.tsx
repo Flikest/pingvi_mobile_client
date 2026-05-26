@@ -23,6 +23,14 @@ export default function RootLayout() {
           headerShown: false,
           animation: "fade",
         }}/>
+        <Stack.Screen name="quiz-page" options={{
+          headerShown: false,
+          animation: "fade",
+        }}/>
+        <Stack.Screen name="messenger" options={{
+          headerShown: false,
+          animation: "fade",
+        }}/>
     </Stack>
   );
 }
