@@ -1,35 +1,32 @@
+import { Group, PersonalChat } from '@/dto/messenger';
 import dayjs from 'dayjs';
 import 'dayjs/locale/ru';
+import { Channel } from 'node:diagnostics_channel';
 import { useRef, useState } from 'react';
 import {
-    Alert,
-    Animated,
-    Image,
-    Modal,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View
+  Alert,
+  Animated,
+  Image,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View
 } from 'react-native';
 import { SvgUri } from 'react-native-svg';
 
 dayjs.locale('en');
 
 // Типы данных
-export type Chat = {
-  id: string;
-  avatar: string;
-  username: string;
-  lastMessage: string;
-  lastMessageTime: string;
-  isOnline: boolean;
-  unreadCount?: number;
+export type communities = {
+  type: string
+  comunity: PersonalChat | Group | Channel
 }
 
 interface ChatListProps {
-  chats: Chat[];
+  chats: PersonalChat[];
   onChatPress?: (chatId: string) => void;
   onCreateChat?: (username: string) => void;
   onSearch?: (query: string) => void;
@@ -67,6 +64,7 @@ export function ChatList({
   const [isAtTop, setIsAtTop] = useState(true);
   
   const buttonAnim = useRef(new Animated.Value(1)).current;
+  const searchAnim = useRef(new Animated.Value(1)).current; // Добавляем анимацию для поиска
   
   const handleSearch = (query: string) => {
     setSearchQuery(query);
@@ -99,7 +97,16 @@ export function ChatList({
     if (isTop !== isAtTop) {
       setIsAtTop(isTop);
       
+      // Анимация для кнопки
       Animated.spring(buttonAnim, {
+        toValue: isTop ? 1 : 0,
+        useNativeDriver: true,
+        tension: 80,
+        friction: 8,
+      }).start();
+      
+      // Анимация для поля поиска
+      Animated.spring(searchAnim, {
         toValue: isTop ? 1 : 0,
         useNativeDriver: true,
         tension: 80,
@@ -114,31 +121,51 @@ export function ChatList({
 
   return (
     <View style={styles.mainContainer}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Ping<Text style={{color: "#2ab8fa"}}>Vi</Text></Text>
-        <TouchableOpacity 
-          style={styles.menuButton} 
-          onPress={onMenuPress}
-          activeOpacity={0.7}
-        >
-          <View style={styles.burgerIcon}>
-            <View style={styles.burgerLine} />
-            <View style={styles.burgerLine} />
-            <View style={styles.burgerLine} />
-          </View>
-        </TouchableOpacity>
-      </View>
 
-      {/* Поиск */}
-      <View style={styles.searchContainer}>
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search chats..."
-          placeholderTextColor="#6b7280"
-          value={searchQuery}
-          onChangeText={handleSearch}
-        />
-      </View>
+      {/* Анимированный поиск */}
+      <Animated.View 
+        style={[
+          styles.searchWrapper,
+          {
+            transform: [
+              {
+                translateY: searchAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [-100, 0],
+                }),
+              },
+              {
+                scale: searchAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0.8, 1],
+                }),
+              },
+            ],
+            opacity: searchAnim,
+          },
+        ]}
+      >
+        <View style={styles.searchContainer}>
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search pingvi"
+            placeholderTextColor="#6b7280"
+            value={searchQuery}
+            onChangeText={handleSearch}
+          />
+          <TouchableOpacity 
+            style={styles.menuButton} 
+            onPress={onMenuPress}
+            activeOpacity={0.7}
+          >
+            <View style={styles.burgerIcon}>
+              <View style={styles.burgerLine} />
+              <View style={styles.burgerLine} />
+              <View style={styles.burgerLine} />
+            </View>
+          </TouchableOpacity>
+        </View>
+      </Animated.View>
 
       <ScrollView 
         showsVerticalScrollIndicator={false}
@@ -229,6 +256,7 @@ export function ChatList({
   );
 }
 
+
 function ChatCard({ chat, onPress }: { chat: Chat; onPress: () => void }) {
   const isUnread = (chat.unreadCount || 0) > 0;
 
@@ -297,49 +325,28 @@ function ChatCard({ chat, onPress }: { chat: Chat; onPress: () => void }) {
 const styles = StyleSheet.create({
   mainContainer: {
     flex: 1,
-    paddingTop: 30,
+    paddingTop: 150,
     backgroundColor: '#0a0c10',
   },
 
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    marginBottom: 16,
-  },
-
-  menuButton: {
-    padding: 8,
-  },
-
-  burgerIcon: {
-    width: 24,
-    height: 16,
-    justifyContent: 'space-between',
-  },
-
-  burgerLine: {
-    width: 24,
-    height: 2,
-    backgroundColor: '#ffffff',
-    borderRadius: 1,
-  },
-
-  title: {
-    fontFamily: "MyCustomFont",
-    textTransform: "uppercase",
-    color: "#FFFF",
-    fontSize: 30,
+  searchWrapper: {
+    position: 'absolute',
+    top: 150,
+    left: 0,
+    right: 0,
+    zIndex: 10,
+    backgroundColor: '#0a0c10',
   },
 
   searchContainer: {
+    display: "flex",
+    flexDirection: "row",
     paddingHorizontal: 16,
-    marginBottom: 16,
+    marginBottom: 0,
   },
 
   searchInput: {
+    flex: 1,
     backgroundColor: '#14181f',
     borderRadius: 12,
     paddingHorizontal: 16,
@@ -351,9 +358,36 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.05)',
   },
 
+  menuButton: {
+    padding: 8,
+    marginLeft: 12,
+    backgroundColor: '#14181f',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+    width: 44,
+    height: 44,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  burgerIcon: {
+    width: 20,
+    height: 14,
+    justifyContent: 'space-between',
+  },
+
+  burgerLine: {
+    width: 20,
+    height: 2,
+    backgroundColor: '#ffffff',
+    borderRadius: 1,
+  },
+
   scrollContent: {
     paddingHorizontal: 16,
     paddingBottom: 100,
+    paddingTop: 55,
   },
 
   cardWrapper: {

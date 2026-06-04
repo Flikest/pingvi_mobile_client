@@ -1,0 +1,60 @@
+
+export type Channel = {
+    id: string
+    name: string
+    description: string
+    owner_id: string
+    icon_url: string
+    is_public: boolean
+    created_at: string
+    updated_at: string
+}
+
+export type Topic = {
+    id: string
+    channel_id: string
+    name: string
+    topic_type: 'voice' | 'text';
+    position: string
+    is_private: boolean
+    created_at: string
+    updated_at: string
+}
+
+export type Group = {
+    id: string
+    name: string
+    avatar_links: string
+    owner_id: string
+    invitation_link: string
+    is_public: boolean
+    created_at: string
+    updated_at: string
+}
+
+export type PersonalChat = {
+    id: string
+    user1_id: string
+    user2_id: string
+    created_at: string
+    updated_at: string
+};
+
+export type Message = {
+    id: string
+    chat_id: string
+    sender_id: string
+    message: string
+    message_type: string
+    is_edited: string
+    reply_to_id: string
+    attachments: string[]
+    reactions: string[]
+    created_at: string
+    updated_at: string
+};
+
+export type Block = {
+    message: string
+    type: string
+}

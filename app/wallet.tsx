@@ -9,8 +9,8 @@ import { YourAssets } from "@/components/ui/yourAssets/yourAssets";
 import { YourAsset } from "@/dto/dto";
 import { useHasSeedPhrase } from "@/utils/seed/usehasSeedPhrase";
 import { useCanvasSize } from "@shopify/react-native-skia";
-import React, { useEffect, useState } from "react";
-import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { Image, NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 const style = StyleSheet.create({
@@ -95,7 +95,6 @@ const style = StyleSheet.create({
     }
 })
 
-
 // TODO: заменить на вызов к api
 const assets: YourAsset[] = [
     {
@@ -155,7 +154,6 @@ const PREDEFINED_COLORS = [
     "#DDA0DD", "#98D8C8", "#F7B731", "#5D9BEC", "#FF9F4A"
 ];
 
-
 function Wallet() {
     const width = useWindowDimensions().width
     const height = useWindowDimensions().height
@@ -163,6 +161,8 @@ function Wallet() {
     const seedPhrase = useHasSeedPhrase()
     const [chapter, setChapter] = useState(0)
     const [isLoading, setIsLoading] = useState(true)
+    const [isTapBarVisible, setIsTapBarVisible] = useState(true);
+    const lastScrollY = useRef(0);
 
     const {ref, size} = useCanvasSize()
     const sectorColors: string[] = randomColors(assets.length)
@@ -173,6 +173,29 @@ function Wallet() {
             setIsLoading(false)
         }
     }, [seedPhrase])
+
+    const handleBarLongPress = (index: number, label: string, value: number, totalPrice: number) => {
+    console.log(`Длительное нажатие на ${label}`);
+    console.log(`Индекс: ${index}`);
+    console.log(`Количество: ${value}`);
+    console.log(`Общая стоимость: ${totalPrice}`);
+    
+    // TODO добавить запрос к серверу
+  };
+
+
+    // Обработчик скролла с правильной типизацией
+    const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+        const currentOffsetY = event.nativeEvent.contentOffset.y;
+        // Определяем направление скролла
+        const isDown = currentOffsetY > lastScrollY.current && currentOffsetY > 50;
+        
+        if (isDown !== !isTapBarVisible) {
+            setIsTapBarVisible(!isDown);
+        }
+        
+        lastScrollY.current = currentOffsetY;
+    };
 
     if (isLoading) {
         return (
@@ -190,63 +213,78 @@ function Wallet() {
                 <View style={style.overlayContent}>
                     <ProposalToCreateWallet />
                 </View>
-            )} : {(
-                <ScrollView style={{opacity: seedPhrase === true ? 0.3 : 1}}>
-                    <ScrollView style={style.history}>
-                        <View style={{marginTop: 140}}>
-                            <View style={style.InfoGraphikTypeBar}>
-                                <TouchableOpacity onPress={() => setInfoGraphikType(InfoGraphikTypeEnum.bezier)}>
-                                    <View style={ infoGraphikType === InfoGraphikTypeEnum.bezier ? style.infoGraphikTypeCardSelected : style.infoGraphikTypeCard }>
-                                        <Text style={style.sigma}>{'\u2211'}</Text>
-                                    </View>
-                                    <Text style={style.indexText}>index</Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity onPress={() => setInfoGraphikType(InfoGraphikTypeEnum.ring)}>
-                                    <View style={infoGraphikType === InfoGraphikTypeEnum.ring ? style.infoGraphikTypeCardSelected : style.infoGraphikTypeCard }>
-                                        <Image style={style.donat} source={{uri: "https://www.cat-in-web.ru/wp-content/uploads/image-9.png"}} />
-                                    </View>
-                                    <Text style={style.indexText}>donut</Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity onPress={() => setInfoGraphikType(InfoGraphikTypeEnum.bars)}>
-                                    <View style={ infoGraphikType === InfoGraphikTypeEnum.bars ? style.infoGraphikTypeCardSelected : style.infoGraphikTypeCard }>
-                                        <Image style={style.donat} source={{uri: "https://previews.123rf.com/images/asmati/asmati1706/asmati170605842/80929904-growing-graph-sign-vector-white-icon-with-soft-shadow-on-transparent-background.jpg"}} />
-                                    </View>
-                                    <Text style={style.indexText}>Bars</Text>
-                                </TouchableOpacity>
-                            </View>
-                            <GestureHandlerRootView style={{flex: 1}}>
-                                {
-                                    infoGraphikType === InfoGraphikTypeEnum.bezier ? (
-                                        <View>
-                                            <Text style={style.text}>{`$${String(mockPrices.at(-1)).replace(".", ",")}`}</Text>
-                                            <BezierCurve 
-                                                priceArray={mockPrices}
-                                                width={width} 
-                                                height={height/3}
-                                                background="#0a0c10" />
-                                        </View>
-                                    ) : ( infoGraphikType === InfoGraphikTypeEnum.ring ? (
-                                        <View style={{margin: "auto"}}>
-                                            <RingDiagram 
-                                                data={assets} 
-                                                diameter={width/1.5}
-                                                height={height/3}
-                                                colors={PREDEFINED_COLORS}
-                                                backgroundColor="#0a0c10" />
-                                        </View>
-                                    ) : (
-                                        <View style={{margin: "auto", flex: 1}}>
-                                            <Histograms columns={["ham"]} values={[80, 80]} canvasWidth={300} canvasHeight={300}/>
-                                        </View>
-                                    ))
-                                }
-                            </GestureHandlerRootView>
-                        </View>
-                        <TapBarInInvestingBagPage setState={setChapter}/>
-                        {chapter === 0 ? <YourAssets assets={assets}/> : <HistoryView />}
-                    </ScrollView>
-                </ScrollView>
             )}
+            
+            <ScrollView 
+                style={{opacity: seedPhrase === true ? 0.3 : 1}}
+                onScroll={handleScroll}
+                scrollEventThrottle={16}
+                showsVerticalScrollIndicator={false}
+            >
+                <View style={{marginTop: 140, paddingBottom: 15}}>
+                    <View style={style.InfoGraphikTypeBar}>
+                        <TouchableOpacity onPress={() => setInfoGraphikType(InfoGraphikTypeEnum.bezier)}>
+                            <View style={ infoGraphikType === InfoGraphikTypeEnum.bezier ? style.infoGraphikTypeCardSelected : style.infoGraphikTypeCard }>
+                                <Image style={style.donat} source={{uri: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQOZCJTDcEduc2vr-fJnoVEEwrykDxuibXdrQ&s"}} />
+                            </View>
+                            <Text style={style.indexText}>index</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity onPress={() => setInfoGraphikType(InfoGraphikTypeEnum.ring)}>
+                            <View style={infoGraphikType === InfoGraphikTypeEnum.ring ? style.infoGraphikTypeCardSelected : style.infoGraphikTypeCard }>
+                                <Image style={style.donat} source={{uri: "https://i.etsystatic.com/21185388/r/il/d2cf47/2345419617/il_570xN.2345419617_cscj.jpg"}} />
+                            </View>
+                            <Text style={style.indexText}>donut</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity onPress={() => setInfoGraphikType(InfoGraphikTypeEnum.bars)}>
+                            <View style={ infoGraphikType === InfoGraphikTypeEnum.bars ? style.infoGraphikTypeCardSelected : style.infoGraphikTypeCard }>
+                                <Image style={style.donat} source={{uri: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTtCSR8S__oFUf4LGsqYOrE4YL2SzvinWMLnQ&s"}} />
+                            </View>
+                            <Text style={style.indexText}>Bars</Text>
+                        </TouchableOpacity>
+                    </View>
+                    <GestureHandlerRootView style={{flex: 1}}>
+                        {
+                            infoGraphikType === InfoGraphikTypeEnum.bezier ? (
+                                <View>
+                                    <Text style={style.text}>{`$${String(mockPrices.at(-1)).replace(".", ",")}`}</Text>
+                                    <BezierCurve 
+                                        priceArray={mockPrices}
+                                        width={width} 
+                                        height={height/4.2}
+                                        background="#0a0c10" />
+                                </View>
+                            ) : ( infoGraphikType === InfoGraphikTypeEnum.ring ? (
+                                <View style={{margin: "auto"}}>
+                                    <RingDiagram 
+                                        data={assets} 
+                                        diameter={width/1.5}
+                                        height={height/3}
+                                        colors={PREDEFINED_COLORS}
+                                        backgroundColor="#0a0c10" />
+                                </View>
+                            ) : (
+                                <View style={{margin: "auto", flex: 1}}>
+                                    <Histograms
+                                      columns={['btc', 'eth', 'sol', 'car', 'pol', 'ril', 'doge', 'light']}
+                                      values={[0.001, 4.2, 25.0, 100.0, 500.0, 1000.0, 5000.0, 10000.0]}
+                                      prices={[6000000000, 250000, 15000, 50, 8, 0.5, 0.1, 0.05]}
+                                      canvasWidth={width}
+                                      canvasHeight={height/3}
+                                      onBarLongPress={handleBarLongPress}
+                                    />
+                                </View>
+                            ))
+                        }
+                    </GestureHandlerRootView>
+                    
+                    {chapter === 0 ? <YourAssets assets={assets}/> : <HistoryView />}
+                </View>
+            </ScrollView>
+            
+            <TapBarInInvestingBagPage 
+                setState={setChapter} 
+                isVisible={isTapBarVisible} 
+            />
         </View>
     )
 }

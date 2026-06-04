@@ -6,7 +6,8 @@ export function Header() {
 
     const isActive = (path: string) => {
         if (path === '/' && pathname === '/') return true;
-        if (path === '/investment-bag' && pathname === '/investment-bag') return true;
+        if (path === '/wallet' && pathname === '/wallet') return true;
+        if (path === '/market' && pathname === '/merket') return true;
         if (path === '/profile' && pathname === '/profile') return true;
         return false;
     };
@@ -42,7 +43,7 @@ export function Header() {
                                     headerStyles.navIconText,
                                     isActive('/wallet') && headerStyles.navIconTextActive
                                 ]}>
-                                    w
+                                    <Image style={headerStyles.navImg} source={{uri: "https://static.vecteezy.com/system/resources/previews/026/187/850/non_2x/wallet-icon-simple-vector.jpg"}}></Image>
                                 </Text>
                             </View>
                             <Text style={[
@@ -55,25 +56,25 @@ export function Header() {
                     </TouchableOpacity>
                 </Link>
 
-                <Link href="/messenger" asChild>
+                <Link href="/market" asChild>
                     <TouchableOpacity activeOpacity={0.7}>
                         <View style={headerStyles.navButton}>
                             <View style={[
                                 headerStyles.navIcon,
-                                isActive('/messenger') && headerStyles.navIconActive
+                                isActive('/market') && headerStyles.navIconActive
                             ]}>
                                 <Text style={[
                                     headerStyles.navIconText,
-                                    isActive('/messenger') && headerStyles.navIconTextActive
+                                    isActive('/market') && headerStyles.navIconTextActive
                                 ]}>
-                                    M
+                                    <Image style={headerStyles.navImg} source={{uri: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ-JNYXMeic55CSrzwfabbJxQ4wWPu7kgD7mQ&s"}}></Image>
                                 </Text>
                             </View>
                             <Text style={[
                                 headerStyles.navLabel,
-                                isActive('/messenger') && headerStyles.navLabelActive
+                                isActive('/market') && headerStyles.navLabelActive
                             ]}>
-                                Messenger
+                                market
                             </Text>
                         </View>
                     </TouchableOpacity>
@@ -90,7 +91,7 @@ export function Header() {
                                     headerStyles.navIconText,
                                     isActive('/profile') && headerStyles.navIconTextActive
                                 ]}>
-                                    U
+                                    <Image style={headerStyles.navImg} source={{uri: "https://static.vecteezy.com/system/resources/previews/046/905/841/non_2x/penguin-silhouette-art-illustration-vector.jpg"}}></Image>
                                 </Text>
                             </View>
                             <Text style={[
@@ -127,6 +128,15 @@ const headerStyles = StyleSheet.create({
         shadowOpacity: 0.2,
         shadowRadius: 8,
         elevation: 5,
+    },
+
+    navImg: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: 'rgba(255, 255, 255, 0.05)',
     },
 
     headerContent: {

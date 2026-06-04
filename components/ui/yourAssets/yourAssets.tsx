@@ -7,7 +7,6 @@ const yourAssetsStyle = StyleSheet.create({
     mainContainer: {
         flex: 1,
         backgroundColor: '#0a0c10',
-        marginBottom: 90
     },
 
     scrollContent: {
