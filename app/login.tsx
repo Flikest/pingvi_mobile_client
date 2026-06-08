@@ -7,7 +7,7 @@ import { StyleSheet, View } from "react-native";
 const BackgroundVideo = (props: { children?: ReactNode }) => {
   const player = useVideoPlayer(require("../assets/videos/login_video.mp4"), player => {
     player.loop = true;
-    player.muted = false;
+    player.muted = true;
     player.play();
   });
 

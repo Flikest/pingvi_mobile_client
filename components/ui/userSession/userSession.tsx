@@ -9,6 +9,7 @@ const styles = StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: "#0a0c10",
+        paddingBottom: 16,
     },
 
     scrollContent: {
@@ -47,7 +48,6 @@ const styles = StyleSheet.create({
         padding: 16,
     },
 
-    // Верхняя часть карточки с флагом и устройством
     cardHeader: {
         flexDirection: "row",
         alignItems: "center",

@@ -1,25 +1,126 @@
 import { Link, usePathname } from "expo-router";
 import { Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 
+export function Header() {
+    const pathname = usePathname();
+
+    const isActive = (path: string) => {
+        if (path === '/' && pathname === '/') return true;
+        if (path === '/wallet' && pathname === '/wallet') return true;
+        if (path === '/market' && pathname === '/market') return true;
+        if (path === '/profile' && pathname === '/profile') return true;
+        return false;
+    };
+
+    return (
+        <View style={headerStyles.headerContainer}>
+            <View style={headerStyles.headerContent}>
+                <Link href="/" asChild>
+                    <TouchableOpacity activeOpacity={0.7}>
+                        <View style={headerStyles.navButton}>
+                            <Image 
+                                source={require("@/assets/images/PingVi.png")}
+                                style={headerStyles.logoIcon}
+                            />
+                            <Text style={[
+                                headerStyles.logoText,
+                                isActive('/') && headerStyles.logoTextActive
+                            ]}>
+                                PingVi
+                            </Text>
+                        </View>
+                    </TouchableOpacity>
+                </Link>
+
+                <Link href="/wallet" asChild>
+                    <TouchableOpacity activeOpacity={0.7}>
+                        <View style={headerStyles.navButton}>
+                            <View style={[
+                                headerStyles.navIcon,
+                                isActive('/wallet') && headerStyles.navIconActive
+                            ]}>
+                                <Image 
+                                    style={headerStyles.navImg} 
+                                    source={{uri: "https://static.vecteezy.com/system/resources/previews/026/187/850/non_2x/wallet-icon-simple-vector.jpg"}}
+                                />
+                            </View>
+                            <Text style={[
+                                headerStyles.navLabel,
+                                isActive('/wallet') && headerStyles.navLabelActive
+                            ]}>
+                                Wallet
+                            </Text>
+                        </View>
+                    </TouchableOpacity>
+                </Link>
+
+                <Link href="/market" asChild>
+                    <TouchableOpacity activeOpacity={0.7}>
+                        <View style={headerStyles.navButton}>
+                            <View style={[
+                                headerStyles.navIcon,
+                                isActive('/market') && headerStyles.navIconActive
+                            ]}>
+                                <Image 
+                                    style={headerStyles.navImg} 
+                                    source={{uri: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ-JNYXMeic55CSrzwfabbJxQ4wWPu7kgD7mQ&s"}}
+                                />
+                            </View>
+                            <Text style={[
+                                headerStyles.navLabel,
+                                isActive('/market') && headerStyles.navLabelActive
+                            ]}>
+                                market
+                            </Text>
+                        </View>
+                    </TouchableOpacity>
+                </Link>
+
+                <Link href="/profile" asChild>
+                    <TouchableOpacity activeOpacity={0.7}>
+                        <View style={headerStyles.navButton}>
+                            <View style={[
+                                headerStyles.navIcon,
+                                isActive('/profile') && headerStyles.navIconActive
+                            ]}>
+                                <Image 
+                                    style={headerStyles.navImg} 
+                                    source={{uri: "https://static.vecteezy.com/system/resources/previews/046/905/841/non_2x/penguin-silhouette-art-illustration-vector.jpg"}}
+                                />
+                            </View>
+                            <Text style={[
+                                headerStyles.navLabel,
+                                isActive('/profile') && headerStyles.navLabelActive
+                            ]}>
+                                Profile
+                            </Text>
+                        </View>
+                    </TouchableOpacity>
+                </Link>
+            </View>
+        </View>
+    );
+}
+
 const headerStyles = StyleSheet.create({
     headerContainer: {
-        backgroundColor: '#14181f',
-        borderBottomLeftRadius: 28,
-        borderBottomRightRadius: 28,
+        backgroundColor: '#0a0a0b',
         paddingTop: 48,
         paddingBottom: 20,
         paddingHorizontal: 24,
-        position: 'sticky',
+        position: 'absolute',
+        width: "100%",
         top: 0,
         zIndex: 100,
-        shadowColor: '#000',
-        shadowOffset: {
-            width: 0,
-            height: 4,
-        },
-        shadowOpacity: 0.2,
-        shadowRadius: 8,
-        elevation: 5,
+    },
+
+    navImg: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: 'rgba(255, 255, 255, 0.05)',
     },
 
     headerContent: {
@@ -90,85 +191,3 @@ const headerStyles = StyleSheet.create({
         color: '#c2a521',
     },
 });
-
-export function Header() {
-    const pathname = usePathname();
-
-    const isActive = (path: string) => {
-        if (path === '/' && pathname === '/') return true;
-        if (path === '/investment-bag' && pathname === '/investment-bag') return true;
-        if (path === '/profile' && pathname === '/profile') return true;
-        return false;
-    };
-
-    return (
-        <View style={headerStyles.headerContainer}>
-            <View style={headerStyles.headerContent}>
-                <Link href="/" asChild>
-                    <TouchableOpacity activeOpacity={0.7}>
-                        <View style={headerStyles.navButton}>
-                            <Image 
-                                source={require("@/assets/images/PingVi.png")}
-                                style={headerStyles.logoIcon}
-                            />
-                            <Text style={[
-                                headerStyles.logoText,
-                                isActive('/') && headerStyles.logoTextActive
-                            ]}>
-                                PingVi
-                            </Text>
-                        </View>
-                    </TouchableOpacity>
-                </Link>
-
-                <Link href="/investment-bag" asChild>
-                    <TouchableOpacity activeOpacity={0.7}>
-                        <View style={headerStyles.navButton}>
-                            <View style={[
-                                headerStyles.navIcon,
-                                isActive('/investment-bag') && headerStyles.navIconActive
-                            ]}>
-                                <Text style={[
-                                    headerStyles.navIconText,
-                                    isActive('/investment-bag') && headerStyles.navIconTextActive
-                                ]}>
-                                    P
-                                </Text>
-                            </View>
-                            <Text style={[
-                                headerStyles.navLabel,
-                                isActive('/investment-bag') && headerStyles.navLabelActive
-                            ]}>
-                                Portfolio
-                            </Text>
-                        </View>
-                    </TouchableOpacity>
-                </Link>
-
-                <Link href="/profile" asChild>
-                    <TouchableOpacity activeOpacity={0.7}>
-                        <View style={headerStyles.navButton}>
-                            <View style={[
-                                headerStyles.navIcon,
-                                isActive('/profile') && headerStyles.navIconActive
-                            ]}>
-                                <Text style={[
-                                    headerStyles.navIconText,
-                                    isActive('/profile') && headerStyles.navIconTextActive
-                                ]}>
-                                    U
-                                </Text>
-                            </View>
-                            <Text style={[
-                                headerStyles.navLabel,
-                                isActive('/profile') && headerStyles.navLabelActive
-                            ]}>
-                                Profile
-                            </Text>
-                        </View>
-                    </TouchableOpacity>
-                </Link>
-            </View>
-        </View>
-    );
-}

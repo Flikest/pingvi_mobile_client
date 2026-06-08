@@ -1,0 +1,5 @@
+import Svg, { Path } from "react-native-svg"
+
+export const LinearBreakthrough = () => (
+    <Svg viewBox="0 0 28 28" width="28" height="28"><Path fill="#ffffff" d="M18 24h3V12h-3v12zm-1-13h5v14h-5V11zm-4-8v7h3V3h-3zm-1-1h5v9h-5V2zM8 19h3v-7H8v7zm-1-8h5v9H7v-9z"></Path></Svg>
+)

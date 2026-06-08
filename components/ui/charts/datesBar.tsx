@@ -5,8 +5,166 @@ import {
     Text,
     useFont
 } from "@shopify/react-native-skia";
+import dayjs from "dayjs";
 import React, { useMemo } from "react";
-import { SharedValue, useDerivedValue, useSharedValue } from "react-native-reanimated";
+
+const getTimeFormat = (timeframe: string): string => {
+    switch(timeframe) {
+        case "1s": case "5s": case "10s": case "15s": case "30s": case "45s":
+            return "HH:mm:ss";
+        case "1m": case "2m": case "3m": case "5m": case "10m": case "15m": 
+        case "30m": case "45m":
+            return "HH:mm";
+        case "1h": case "2h": case "3h": case "4h":
+            return "HH:00";
+        case "1D": case "1W":
+            return "DD MMM";
+        case "1M": case "3M": case "6M": case "12M":
+            return "MMM YYYY";
+        default:
+            return "DD MMM";
+    }
+};
+
+type FormatTier = "major" | "minor";
+
+const getDateTier = (timestamp: number, timeframe: string): FormatTier => {
+    const date = dayjs(timestamp);
+    
+    if (!date.isValid()) return "minor";
+    
+    const hour = date.hour();
+    const minute = date.minute();
+    const second = date.second();
+
+    if (timeframe === "1s" || timeframe === "5s" || timeframe === "10s" || 
+        timeframe === "15s" || timeframe === "30s" || timeframe === "45s") {
+        if (second % 15 === 0) return "major";
+        return "minor";
+    }
+
+    if (timeframe === "1m" || timeframe === "2m" || timeframe === "3m" || 
+        timeframe === "5m" || timeframe === "10m" || timeframe === "15m" || 
+        timeframe === "30m" || timeframe === "45m") {
+        if (minute === 0) return "major";
+        if (minute % 15 === 0) return "major";
+        return "minor";
+    }
+
+    if (timeframe === "1h" || timeframe === "2h" || timeframe === "3h" || timeframe === "4h") {
+        if (hour === 0 && minute === 0) return "major";
+        if (hour === 12 && minute === 0) return "major";
+        if (hour === 13 && minute === 0) return "major";
+        if (hour % 6 === 0 && minute === 0) return "major";
+        return "minor";
+    }
+
+    if (timeframe === "1D") {
+        if (date.month() === 0 && date.date() === 1) return "major";
+        if ((date.month() === 0 || date.month() === 3 || date.month() === 6 || date.month() === 9) && date.date() === 1) return "major";
+        if (date.date() === 1) return "major";
+        if (date.day() === 1) return "major";
+        if (date.date() === 15) return "major";
+        return "minor";
+    }
+
+    if (timeframe === "1W") {
+        if (date.date() <= 7) return "major";
+        const month = date.month();
+        if ((month === 0 || month === 3 || month === 6 || month === 9) && date.date() <= 7) return "major";
+        return "minor";
+    }
+
+    if (timeframe === "1M") {
+        const month = date.month();
+        if (month === 0 || month === 3 || month === 6 || month === 9) return "major";
+        return "minor";
+    }
+
+    if (timeframe === "3M") {
+        const month = date.month();
+        if (month === 0) return "major";
+        return "minor";
+    }
+
+    if (timeframe === "6M") {
+        const month = date.month();
+        if (month === 0 || month === 6) return "major";
+        return "minor";
+    }
+
+    if (timeframe === "12M") {
+        return "major";
+    }
+    
+    return "minor";
+};
+
+const formatLabelText = (
+    timeValue: dayjs.Dayjs, 
+    timeframe: string, 
+    tier: FormatTier
+): string => {
+    const format = getTimeFormat(timeframe);
+    let text = timeValue.format(format);
+    
+    if (tier === "major") {
+        switch(timeframe) {
+            case "1D":
+                if (timeValue.month() === 0 && timeValue.date() === 1) {
+                    return timeValue.format("YYYY");
+                }
+                if (timeValue.date() === 1) {
+                    return timeValue.format("MMM YYYY");
+                }
+                break;
+            case "1W":
+                if (timeValue.date() <= 7) {
+                    return timeValue.format("MMM YYYY");
+                }
+                break;
+            case "1M":
+                const month = timeValue.month();
+                if (month === 0) return "Q1";
+                if (month === 3) return "Q2";
+                if (month === 6) return "Q3";
+                if (month === 9) return "Q4";
+                break;
+            case "3M":
+                return timeValue.format("YYYY");
+            case "6M":
+                const half = timeValue.month() < 6 ? "H1" : "H2";
+                return `${half} ${timeValue.format("YYYY")}`;
+            case "12M":
+                return timeValue.format("YYYY");
+        }
+    }
+    
+    return text;
+};
+
+const getOptimalInterval = (barWidth: number, timeframe: string): number => {
+    const width = barWidth;
+
+    if (timeframe.includes("s")) {
+        if (width < 15) return 20;
+        if (width < 25) return 15;
+        if (width < 40) return 10;
+        if (width < 60) return 6;
+        return 3;
+    }
+
+    if (timeframe.includes("m")) {
+        if (width < 20) return 12;
+        if (width < 35) return 8;
+        if (width < 50) return 4;
+        return 2;
+    }
+    
+    if (width < 30) return 6;
+    if (width < 50) return 3;
+    return 1;
+};
 
 export function DatesBar(props: {
     data: CandleDataset[];
@@ -14,92 +172,130 @@ export function DatesBar(props: {
     canvasHeight: number;
     candleWidth: number;
     spacing: number;
-    leftMargin: number;
-    cameraX: SharedValue<number>;
-    scale: SharedValue<number>;
     chartHeight: number;
     bottomPadding: number;
+    timeframe: string;
 }) {
-    const font = useFont(require('@/assets/fonts/Eitai.otf'), 10);
-
-    const currentStep = useSharedValue<number>(3);
-
-    const ITEM_WIDTH = props.candleWidth + props.spacing;
-
+    const fontSize = 10;
+    const font = useFont(require('@/assets/fonts/Eitai.otf'), fontSize);
     
+    const allLabels = useMemo(() => {
+        return props.data.map((bar, index) => {
+            let timeValue: dayjs.Dayjs;
+            let timestamp = bar.time;
+            
+            if (typeof timestamp === 'number') {
+                const isSeconds = timestamp < 10000000000;
+                const ms = isSeconds ? timestamp * 1000 : timestamp;
+                timeValue = dayjs(ms);
+            } else {
+                timeValue = dayjs(timestamp);
+            }
+            
+            if (!timeValue.isValid()) {
+                return null;
+            }
+            
+            const tier = getDateTier(timeValue.valueOf(), props.timeframe);
+            const text = formatLabelText(timeValue, props.timeframe, tier);
+            
+            return {
+                text,
+                tier,
+                index,
+                timestamp: String(timestamp),
+                timeValue,
+            };
+        }).filter(Boolean);
+    }, [props.data, props.timeframe]);
     
-    const dates = useMemo(() => {
-        return props.data.map(item => new Date(item.time));
-    }, [props.data]);
-    
-    
-    const TEXT_Y = 390;
-    
-    useDerivedValue(() => {
-        'worklet';
-        console.log(currentStep.value)
-        if (props.scale.value < 0.5) {
-            currentStep.value = 10;
-        } else if (props.scale.value < 0.8) {
-            currentStep.value = 5;
-        } else if (props.scale.value < 1.2) {
-            currentStep.value = 3;
-        } else {
-            currentStep.value = 1;
-        }
-    }, []);
-    
-    const formatDate = (date: Date): string => {
-        'worklet';
-        const hours = date.getHours().toString().padStart(2, '0');
-        const minutes = date.getMinutes().toString().padStart(2, '0');
-        return `${hours}:${minutes}`;
+    const indexToPositionX = (index: number) => {
+        return ((props.candleWidth + props.spacing) * index) + props.candleWidth/2;
     };
-
     
+    const visibleItems = useMemo(() => {
+        const barWidth = props.candleWidth + props.spacing;
+        const interval = getOptimalInterval(barWidth, props.timeframe);
+        
+        const majorItems = [];
+        const minorItems = [];
+        
+        for (let i = 0; i < allLabels.length; i++) {
+            const item = allLabels[i];
+            if (!item) continue;
+            
+            const x = indexToPositionX(item.index);
+            
+            if (item.tier === "major") {
+                majorItems.push({
+                    ...item,
+                    x,
+                    textWidth: item.text.length * 6,
+                });
+            } else if (i % interval === 0) {
+                minorItems.push({
+                    ...item,
+                    x,
+                    textWidth: item.text.length * 6,
+                });
+            }
+        }
+        
+        let allCandidates = [...majorItems, ...minorItems];
+        allCandidates.sort((a, b) => a.x - b.x);
+        
+        const minDistance = barWidth < 30 ? 40 : 55;
+        const result = [];
+        
+        for (const item of allCandidates) {
+            if (result.length === 0) {
+                result.push(item);
+                continue;
+            }
+            
+            const lastItem = result[result.length - 1];
+            const distance = item.x - lastItem.x;
+            
+            if (distance >= minDistance) {
+                result.push(item);
+            } else if (item.tier === "major" && lastItem.tier === "minor") {
+                result[result.length - 1] = item;
+            }
+        }
+        
+        return result;
+    }, [allLabels, props.candleWidth, props.spacing, props.timeframe]);
     
-    if (!font) return null;
-
-    
+    if (!font) {
+        return null;
+    }
     
     return (
-        <Group >
-            {dates.map((_, i) => {
-                if (i % currentStep.value !== 0) return null;
+        <Group>
+            {visibleItems.map((item, i) => {
+                const barWidth = props.candleWidth + props.spacing;
+                const isNarrow = barWidth < 35 && props.timeframe.includes("s");
+                const finalFontSize = isNarrow ? 8 : (item.tier === "major" ? 11 : 9);
                 
-                const x: number = directPositionX(props.scale, i)
-
                 return (
-                    <Line
-                        key={`grid-${i}`}
-                        p1={{ x: x - 10, y: 0 }}
-                        p2={{ x: x - 10, y: props.chartHeight - props.bottomPadding }}
-                        color="#AAA"
-                        strokeWidth={0.5}
-                        opacity={0.1}
-                        
-                    />
-                );
-            })}
-
-            {dates.map((date, i) => {
-                if (i % currentStep.value !== 0) return null
-                if (i % currentStep.value === 0){
-                    const displayDate = formatDate(date);
-                    const textWidth = displayDate.length * 6;
-                    
-                    return (
+                    <Group key={`group-${item.index}-${i}`}>
                         <Text
-                            key={`date-${i}`}
-                            x={(textPositionX(props.scale, i) - textWidth / 2)}
-                            y={TEXT_Y}
-                            text={displayDate}
+                            x={item.x - item.textWidth / 2}
+                            y={props.canvasHeight - finalFontSize}
+                            text={item.text}
                             font={font}
-                            color="#AAA"
-                            origin={{ x: 0, y: 0 }}
+                            color={item.tier === "major" ? "#ffffff" : "#9CA3AF"}
+                            size={finalFontSize}
                         />
-                    );
-                }
+                        <Line
+                            p1={{ x: item.x, y: 0 }}
+                            p2={{ x: item.x, y: props.chartHeight - props.bottomPadding }}
+                            color="#9CA3AF"
+                            strokeWidth={item.tier === "major" ? 0.5 : 0.3}
+                            opacity={item.tier === "major" ? 0.4 : 0.2}
+                        />
+                    </Group>
+                );
             })}
         </Group>
     );

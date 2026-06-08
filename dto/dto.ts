@@ -8,7 +8,7 @@ export type Asset = {
   name: string
   logo: string
   price_now: number
-  api_url: string
+  exchange: string
 }
 
 export type RecomendedAsset = {
@@ -28,7 +28,7 @@ export type YourAsset = {
 }
 
 export type CandleDataset = {
-    time: string;
+    time: number;
     open: number;
     close: number;
     high: number;
