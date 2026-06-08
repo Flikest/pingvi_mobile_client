@@ -12,7 +12,6 @@ const styles = StyleSheet.create({
         paddingHorizontal: 16,
         paddingTop: 16,
         paddingBottom: 16,
-        marginBottom: 100
     },
 
     scrollContent: {
@@ -155,7 +154,7 @@ export function RecomendedAssets() {
               name: "hamster combat bombat huembatewrqwerqewreqwreqwrqewrqwer",
               logo: "https://www.bybit.com/bycsi-root/app/assets/token/62942131f968981af06a885a79f864ba.svg",
               price_now: 2001.935,
-              api_url: "апи байбита например"
+              exchange: "OKX"
             },
             forecast: 58
         },
@@ -164,7 +163,7 @@ export function RecomendedAssets() {
             name: "btc",
             logo: "https://www.bybit.com/bycsi-root/app/assets/token/62942131f968981af06a885a79f864ba.svg",
             price_now: 2001.935,
-            api_url: "апи байбита например"
+            exchange: "bybit"
           },
           forecast: 58
         },
@@ -173,7 +172,7 @@ export function RecomendedAssets() {
             name: "btc",
             logo: "https://www.bybit.com/bycsi-root/app/assets/token/62942131f968981af06a885a79f864ba.svg",
             price_now: 2001.935,
-            api_url: "апи байбита например"
+            exchange: "bybit"
           },
           forecast: -58
         },
@@ -182,7 +181,7 @@ export function RecomendedAssets() {
             name: "btc",
             logo: "https://www.bybit.com/bycsi-root/app/assets/token/62942131f968981af06a885a79f864ba.svg",
             price_now: 2001.935,
-            api_url: "апи байбита например"
+            exchange: "Binance"
           },
           forecast: 58
         },

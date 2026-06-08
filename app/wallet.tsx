@@ -4,7 +4,9 @@ import { Histograms } from "@/components/ui/charts/histogram";
 import { RingDiagram } from "@/components/ui/charts/ringDiagram";
 import { Header } from "@/components/ui/header/header";
 import { HistoryView } from "@/components/ui/history/history";
+import { RecomendedAssets } from "@/components/ui/recomendedAssets/recomendedAssets";
 import { TapBarInInvestingBagPage } from "@/components/ui/tabBars/tabBarInInvestingBagPage";
+import { Trade } from "@/components/ui/trade/trade";
 import { YourAssets } from "@/components/ui/yourAssets/yourAssets";
 import { YourAsset } from "@/dto/dto";
 import { useHasSeedPhrase } from "@/utils/seed/usehasSeedPhrase";
@@ -277,7 +279,7 @@ function Wallet() {
                         }
                     </GestureHandlerRootView>
                     
-                    {chapter === 0 ? <YourAssets assets={assets}/> : <HistoryView />}
+                    {chapter === 0 ? <YourAssets assets={assets}/> : chapter === 1 ? <HistoryView /> : chapter === 2 ? <Trade/> : <RecomendedAssets/>}
                 </View>
             </ScrollView>
             

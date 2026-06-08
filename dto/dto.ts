@@ -8,7 +8,7 @@ export type Asset = {
   name: string
   logo: string
   price_now: number
-  api_url: string
+  exchange: string
 }
 
 export type RecomendedAsset = {

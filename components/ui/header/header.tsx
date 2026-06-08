@@ -7,7 +7,7 @@ export function Header() {
     const isActive = (path: string) => {
         if (path === '/' && pathname === '/') return true;
         if (path === '/wallet' && pathname === '/wallet') return true;
-        if (path === '/market' && pathname === '/merket') return true;
+        if (path === '/market' && pathname === '/market') return true;
         if (path === '/profile' && pathname === '/profile') return true;
         return false;
     };
@@ -39,12 +39,10 @@ export function Header() {
                                 headerStyles.navIcon,
                                 isActive('/wallet') && headerStyles.navIconActive
                             ]}>
-                                <Text style={[
-                                    headerStyles.navIconText,
-                                    isActive('/wallet') && headerStyles.navIconTextActive
-                                ]}>
-                                    <Image style={headerStyles.navImg} source={{uri: "https://static.vecteezy.com/system/resources/previews/026/187/850/non_2x/wallet-icon-simple-vector.jpg"}}></Image>
-                                </Text>
+                                <Image 
+                                    style={headerStyles.navImg} 
+                                    source={{uri: "https://static.vecteezy.com/system/resources/previews/026/187/850/non_2x/wallet-icon-simple-vector.jpg"}}
+                                />
                             </View>
                             <Text style={[
                                 headerStyles.navLabel,
@@ -63,12 +61,10 @@ export function Header() {
                                 headerStyles.navIcon,
                                 isActive('/market') && headerStyles.navIconActive
                             ]}>
-                                <Text style={[
-                                    headerStyles.navIconText,
-                                    isActive('/market') && headerStyles.navIconTextActive
-                                ]}>
-                                    <Image style={headerStyles.navImg} source={{uri: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ-JNYXMeic55CSrzwfabbJxQ4wWPu7kgD7mQ&s"}}></Image>
-                                </Text>
+                                <Image 
+                                    style={headerStyles.navImg} 
+                                    source={{uri: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ-JNYXMeic55CSrzwfabbJxQ4wWPu7kgD7mQ&s"}}
+                                />
                             </View>
                             <Text style={[
                                 headerStyles.navLabel,
@@ -87,12 +83,10 @@ export function Header() {
                                 headerStyles.navIcon,
                                 isActive('/profile') && headerStyles.navIconActive
                             ]}>
-                                <Text style={[
-                                    headerStyles.navIconText,
-                                    isActive('/profile') && headerStyles.navIconTextActive
-                                ]}>
-                                    <Image style={headerStyles.navImg} source={{uri: "https://static.vecteezy.com/system/resources/previews/046/905/841/non_2x/penguin-silhouette-art-illustration-vector.jpg"}}></Image>
-                                </Text>
+                                <Image 
+                                    style={headerStyles.navImg} 
+                                    source={{uri: "https://static.vecteezy.com/system/resources/previews/046/905/841/non_2x/penguin-silhouette-art-illustration-vector.jpg"}}
+                                />
                             </View>
                             <Text style={[
                                 headerStyles.navLabel,
@@ -110,9 +104,7 @@ export function Header() {
 
 const headerStyles = StyleSheet.create({
     headerContainer: {
-        backgroundColor: '#14181f',
-        borderBottomLeftRadius: 28,
-        borderBottomRightRadius: 28,
+        backgroundColor: '#0a0a0b',
         paddingTop: 48,
         paddingBottom: 20,
         paddingHorizontal: 24,
@@ -120,14 +112,6 @@ const headerStyles = StyleSheet.create({
         width: "100%",
         top: 0,
         zIndex: 100,
-        shadowColor: '#000',
-        shadowOffset: {
-            width: 0,
-            height: 4,
-        },
-        shadowOpacity: 0.2,
-        shadowRadius: 8,
-        elevation: 5,
     },
 
     navImg: {
