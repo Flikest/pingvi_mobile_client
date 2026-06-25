@@ -51,7 +51,7 @@ const styles = StyleSheet.create({
 });
 
 export function CandleChart(
-    props: {data: CandleDataset[]},
+    props: {data: CandleDataset[], timeframe?: string},
 ) {
     const candleWidth = 10;
     const spacing = 2;
@@ -63,9 +63,6 @@ export function CandleChart(
     
     const touchX = useSharedValue(0);
     const touchY = useSharedValue(0);
-
-    const topPoint = useSharedValue(0)
-    const lowPoint = useSharedValue(-size.height)
 
     const cameraX = useSharedValue(0);
     const cameraY = useSharedValue(20);
@@ -84,6 +81,9 @@ export function CandleChart(
     const prices = props.data.flatMap(c => [c.high, c.low, c.open, c.close]);
     const minPrice = Math.min(...prices)
     const maxPrice = Math.max(...prices)
+
+    // Определяем timeframe автоматически, если не передан
+    const timeframe = props.timeframe ?? '1m';
 
 
     const screenToWorld = (screenX: number, screenY: number) => {
@@ -152,9 +152,6 @@ export function CandleChart(
             "worklet"
             cameraX.value = panStartX.value + e.translationX;
             cameraY.value = panStartY.value + e.translationY;
-
-            topPoint.value +=  -(panStartX.value + e.translationX)
-            lowPoint.value += -(panStartY.value + e.translationY)
         });
 
     const pinch = Gesture.Pinch()
@@ -216,22 +213,22 @@ export function CandleChart(
                         >
 
                             <Group transform={transformDates}>
-                                <DatesBar data={props.data} 
+                                <DatesBar 
+                                    data={props.data} 
                                     canvasWidth={size.width} 
                                     canvasHeight={size.height} 
                                     candleWidth={candleWidth} 
                                     spacing={spacing} 
                                     chartHeight={size.height} 
                                     bottomPadding={bottomPadding} 
-                                    timeframe={'1s'}                                    
-                            />
+                                    timeframe={timeframe}
+                                    scaleX={scaleX}
+                                />
                             </Group>
 
                             <Group transform={transformPrice}>
                                 <PriceBar 
                                     data={props.data}
-                                    topPoint={topPoint}
-                                    lowPoint={lowPoint}
                                     canvasHeight={size.height}
                                     canvasWidth={size.width}
                                     priceMin={minPrice}

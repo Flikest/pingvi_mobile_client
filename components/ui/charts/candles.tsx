@@ -1,5 +1,6 @@
 import { CandleDataset } from "@/dto/dto";
 import { Group, Line, Rect } from "@shopify/react-native-skia";
+import { PriceCoordinateTransform } from "./priceCoordinateTransform";
 
 type OHLC = {
     open: number
@@ -24,8 +25,7 @@ export class CandlesticBuilder {
     public canvasHeight: number;
     public canvasWidth: number;
     public coefficient: number;
-    public minPrice: number;
-    public maxPrice: number;
+    private priceTransform: PriceCoordinateTransform;
 
     constructor(
         candleWidth: number,
@@ -41,14 +41,11 @@ export class CandlesticBuilder {
         this.canvasHeight = canvasHeight;
         this.canvasWidth = canvasWidth;
         this.coefficient = coefficient;
-        this.minPrice = minPrice;
-        this.maxPrice = maxPrice;
+        this.priceTransform = new PriceCoordinateTransform(minPrice, maxPrice, canvasHeight);
     }
     
     private priceToY(price: number): number {
-        const priceRange = this.maxPrice - this.minPrice ;
-        const relativePrice = (price - this.minPrice) / priceRange;
-        return this.canvasHeight * -relativePrice;
+        return this.priceTransform.priceToY(price);
     }
     
     public abscissa(index: number, isShadow: boolean): number {
@@ -97,11 +94,6 @@ export function Candles(props: {
     const allPrices = props.data.flatMap(d => [d.high, d.low]);
     const minPrice = Math.min(...allPrices);
     const maxPrice = Math.max(...allPrices);
-    const priceRange = maxPrice - minPrice;
-    
-    const padding = priceRange * 0.1;
-    const adjustedMinPrice = minPrice - padding;
-    const adjustedMaxPrice = maxPrice + padding;
 
     const candlesticBuilder = new CandlesticBuilder(
         props.candleWidth, 
@@ -109,8 +101,8 @@ export function Candles(props: {
         props.canvasHeight, 
         props.canvasWidth,
         1,
-        adjustedMinPrice,
-        adjustedMaxPrice
+        minPrice,
+        maxPrice
     );
 
     const candle: Candle[] = [];

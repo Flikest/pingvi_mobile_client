@@ -1,5 +1,5 @@
 import { ChatView } from "@/components/ui/chatView/chatView";
-import { СommunitiesList } from "@/components/ui/communities/communities";
+import { CommunitiesList } from "@/components/ui/communities/communities";
 import { mockCommunitiesData } from "@/components/ui/communities/mockData";
 import { Header } from "@/components/ui/header/header";
 import { Home } from "@/components/ui/home/home";
@@ -10,6 +10,8 @@ import { useFonts } from "expo-font";
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from "react";
 import { Alert, Text, View } from "react-native";
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -32,9 +34,8 @@ const App = () => {
 
   const [communities, setСommunities] = useState<StartСommunitiesData[]>([]);
   const [loading, setLoading] = useState(true);
-  const [chapter, setChapter] = useState(TapBarType.HOME); 
   const [currentChatId, setCurrentChatId] = useState<string>("main");
-
+  const [currentChatData, setCurrentChatData] = useState<StartСommunitiesData | null>(null);
 
   useEffect(() => {
     fetchChats();
@@ -60,11 +61,21 @@ const App = () => {
     }
   };
 
+  const handleCommunityClick = (community: StartСommunitiesData) => {
+    setCurrentChatData(community);
+    setCurrentChatId(community.id);
+  };
+
+  const handleBack = () => {
+    setCurrentChatId("main");
+    setCurrentChatData(null);
+  };
+
   if (loading) {
     return (
-      <View style={{ flex: 1, backgroundColor: '#0a0c10', justifyContent: 'center', alignItems: 'center' }}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: '#0a0c10', justifyContent: 'center', alignItems: 'center' }}>
         <Text style={{ color: '#ffffff', fontFamily: 'MyCustomFont' }}>Loading chats...</Text>
-      </View>
+      </SafeAreaView>
     );
   }
 
@@ -73,31 +84,25 @@ const App = () => {
   }
   
   return (
-  <View style={{ flex: 1, backgroundColor: "#0a0c10", position: "relative" }}>
-    {currentChatId === "main" && <Header />}
+    <GestureHandlerRootView style={{ flex: 1 }}>
+          {currentChatId === "main" && <Header />}
 
-    <View style={{ flex: 1 }}>
-      {currentChatId !== "main" ? (
-        <ChatView 
-          
-        />
-      ) : (
-        <СommunitiesList 
-          communities={communities}
-          onClick={(community: StartСommunitiesData) => {
-            console.log('Selected community:', {
-              type: community.type,
-              id: community.communities.id,
-              last_message: community.last_message
-            });
-          }}
-        />
-      )}
-    </View>
-  </View>
-)
-
+          <View style={{ flex: 1 }}>
+            {currentChatId !== "main" && currentChatData ? (
+              <ChatView 
+                type={currentChatData.type}
+                community={currentChatData.communities}
+                onBack={handleBack}
+              />
+            ) : (
+              <CommunitiesList 
+                communities={communities}
+                onClick={handleCommunityClick}
+              />
+            )}
+          </View>
+    </GestureHandlerRootView>
+  )
 }
-
 
 export default App;

@@ -164,7 +164,7 @@ const CoinPage = () => {
             </View>
           </View>
 
-          <CandleChart data={mockData1s} />
+          <CandleChart data={mockData1} timeframe="1d" />
 
     
           <OrderBookChart 

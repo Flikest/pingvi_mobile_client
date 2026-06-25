@@ -7,6 +7,7 @@ import {
 } from "@shopify/react-native-skia";
 import dayjs from "dayjs";
 import React, { useMemo } from "react";
+import { SharedValue } from "react-native-reanimated";
 
 const getTimeFormat = (timeframe: string): string => {
     switch(timeframe) {
@@ -175,10 +176,12 @@ export function DatesBar(props: {
     chartHeight: number;
     bottomPadding: number;
     timeframe: string;
+    scaleX?: SharedValue<number>;
 }) {
     const fontSize = 10;
     const font = useFont(require('@/assets/fonts/Eitai.otf'), fontSize);
     
+    // Все метки с их базовой информацией (не зависит от scale)
     const allLabels = useMemo(() => {
         return props.data.map((bar, index) => {
             let timeValue: dayjs.Dayjs;
@@ -213,68 +216,80 @@ export function DatesBar(props: {
         return ((props.candleWidth + props.spacing) * index) + props.candleWidth/2;
     };
     
-    const visibleItems = useMemo(() => {
-        const barWidth = props.candleWidth + props.spacing;
-        const interval = getOptimalInterval(barWidth, props.timeframe);
-        
-        const majorItems = [];
-        const minorItems = [];
-        
-        for (let i = 0; i < allLabels.length; i++) {
-            const item = allLabels[i];
-            if (!item) continue;
-            
-            const x = indexToPositionX(item.index);
-            
-            if (item.tier === "major") {
-                majorItems.push({
-                    ...item,
-                    x,
-                    textWidth: item.text.length * 6,
-                });
-            } else if (i % interval === 0) {
-                minorItems.push({
-                    ...item,
-                    x,
-                    textWidth: item.text.length * 6,
-                });
-            }
-        }
-        
-        let allCandidates = [...majorItems, ...minorItems];
-        allCandidates.sort((a, b) => a.x - b.x);
-        
-        const minDistance = barWidth < 30 ? 40 : 55;
-        const result = [];
-        
-        for (const item of allCandidates) {
-            if (result.length === 0) {
-                result.push(item);
-                continue;
-            }
-            
-            const lastItem = result[result.length - 1];
-            const distance = item.x - lastItem.x;
-            
-            if (distance >= minDistance) {
-                result.push(item);
-            } else if (item.tier === "major" && lastItem.tier === "minor") {
-                result[result.length - 1] = item;
-            }
-        }
-        
-        return result;
-    }, [allLabels, props.candleWidth, props.spacing, props.timeframe]);
-    
     if (!font) {
         return null;
     }
+
+    // КЛЮЧЕВОЕ ИЗМЕНЕНИЕ: вычисляем видимые элементы в рендере, используя текущий scale
+    const currentScale = props.scaleX?.value ?? 1;
+    const effectiveBarWidth = (props.candleWidth + props.spacing) * currentScale;
+    const interval = getOptimalInterval(effectiveBarWidth, props.timeframe);
+    
+    const majorItems: any[] = [];
+    const minorItems: any[] = [];
+    
+    // ОБЯЗАТЕЛЬНО добавляем первый и последний элемент
+    const firstItem = allLabels[0];
+    const lastItem = allLabels[allLabels.length - 1];
+    
+    for (let i = 0; i < allLabels.length; i++) {
+        const item = allLabels[i];
+        if (!item) continue;
+        
+        const x = indexToPositionX(item.index);
+        const isMandatory = (firstItem && item.index === firstItem.index) || 
+                           (lastItem && item.index === lastItem.index);
+        
+        if (item.tier === "major" || isMandatory) {
+            majorItems.push({
+                ...item,
+                x,
+                textWidth: item.text.length * 6,
+                isMandatory,
+            });
+        } else if (i % interval === 0) {
+            minorItems.push({
+                ...item,
+                x,
+                textWidth: item.text.length * 6,
+            });
+        }
+    }
+    
+    let allCandidates = [...majorItems, ...minorItems];
+    allCandidates.sort((a, b) => a.x - b.x);
+    
+    // Динамическая минимальная дистанция
+    const minDistance = effectiveBarWidth < 30 ? 40 : effectiveBarWidth < 50 ? 55 : 70;
+    const visibleItems: any[] = [];
+    
+    for (const item of allCandidates) {
+        // Первый и последний всегда показываем
+        if (item.isMandatory) {
+            visibleItems.push(item);
+            continue;
+        }
+        
+        if (visibleItems.length === 0) {
+            visibleItems.push(item);
+            continue;
+        }
+        
+        const lastItem = visibleItems[visibleItems.length - 1];
+        const distance = item.x - lastItem.x;
+        
+        if (distance >= minDistance) {
+            visibleItems.push(item);
+        } else if (item.tier === "major" && lastItem.tier === "minor" && !lastItem.isMandatory) {
+            visibleItems[visibleItems.length - 1] = item;
+        }
+    }
+    
+    const isNarrow = effectiveBarWidth < 35 && props.timeframe.includes("s");
     
     return (
         <Group>
             {visibleItems.map((item, i) => {
-                const barWidth = props.candleWidth + props.spacing;
-                const isNarrow = barWidth < 35 && props.timeframe.includes("s");
                 const finalFontSize = isNarrow ? 8 : (item.tier === "major" ? 11 : 9);
                 
                 return (

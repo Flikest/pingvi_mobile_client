@@ -11,8 +11,9 @@ import { YourAssets } from "@/components/ui/yourAssets/yourAssets";
 import { YourAsset } from "@/dto/dto";
 import { useHasSeedPhrase } from "@/utils/seed/usehasSeedPhrase";
 import { useCanvasSize } from "@shopify/react-native-skia";
+import { linkTo } from "expo-router/build/global-state/routing";
 import React, { useEffect, useRef, useState } from "react";
-import { Image, NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
+import { BackHandler, Image, NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 const style = StyleSheet.create({
@@ -169,6 +170,18 @@ function Wallet() {
     const {ref, size} = useCanvasSize()
     const sectorColors: string[] = randomColors(assets.length)
     const [infoGraphikType, setInfoGraphikType] = useState(InfoGraphikTypeEnum.bezier)
+
+    useEffect(() => {
+        const backAction = () => {
+            linkTo("/")
+            return true
+        }
+
+        BackHandler.addEventListener(
+            "hardwareBackPress",
+            backAction,
+        )
+    }, [])
 
     useEffect(() => {
         if (seedPhrase !== undefined) {

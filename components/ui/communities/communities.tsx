@@ -1,9 +1,9 @@
-// communities.tsx
 import { Channel, Group, PersonalChat, StartСommunitiesData } from "@/dto/messenger";
 import dayjs from "dayjs";
 import 'dayjs/locale/ru';
 import { useRef, useState } from "react";
-import { Alert, Animated, Image, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Animated, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { CreateCommunity } from "../modals/createCommunity";
 
 dayjs.locale('en');
 
@@ -26,16 +26,13 @@ const truncateMessage = (message: string, maxLength: number = 45) => {
   return message.substring(0, maxLength) + '...';
 };
 
-export function СommunitiesList(props: {
+export function CommunitiesList(props: {
   communities: StartСommunitiesData[];
   onClick: (community: StartСommunitiesData) => void;
-  onBack?: () => void;
-  onCreateCommunity?: (type: 'personal_chat' | 'group' | 'channel', name: string) => void;
+  onCreateCommunity?: (type: 'group' | 'channel', name: string) => void;
 }) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [modalVisible, setModalVisible] = useState(false);
-  const [newCommunityType, setNewCommunityType] = useState<'personal_chat' | 'group' | 'channel'>('personal_chat');
-  const [newCommunityName, setNewCommunityName] = useState('');
+  const [isModalVisible, setIsModalVisible] = useState<boolean>(false);
   const [isAtTop, setIsAtTop] = useState(true);
   
   const buttonAnim = useRef(new Animated.Value(1)).current;
@@ -60,18 +57,6 @@ export function СommunitiesList(props: {
     dayjs(b.sended_at).unix() - dayjs(a.sended_at).unix()
   );
 
-  const handleCreateCommunity = () => {
-    if (!newCommunityName.trim()) {
-      Alert.alert('Error', 'Please enter a name');
-      return;
-    }
-    
-    props.onCreateCommunity?.(newCommunityType, newCommunityName);
-    setModalVisible(false);
-    setNewCommunityName('');
-    setNewCommunityType('personal_chat');
-  };
-
   const handleScroll = (event: any) => {
     const offsetY = event.nativeEvent.contentOffset.y;
     const isTop = offsetY <= 50;
@@ -79,7 +64,6 @@ export function СommunitiesList(props: {
     if (isTop !== isAtTop) {
       setIsAtTop(isTop);
       
-      // Анимация для кнопки создания
       Animated.spring(buttonAnim, {
         toValue: isTop ? 1 : 0,
         useNativeDriver: true,
@@ -87,7 +71,6 @@ export function СommunitiesList(props: {
         friction: 8,
       }).start();
       
-      // Анимация для поля поиска
       Animated.spring(searchAnim, {
         toValue: isTop ? 1 : 0,
         useNativeDriver: true,
@@ -97,9 +80,16 @@ export function СommunitiesList(props: {
     }
   };
 
+  const handleCreateCommunity = (type: 'group' | 'channel', data: any) => {
+    // Здесь вы можете обновить список сообществ
+    console.log('Created:', type, data);
+    if (props.onCreateCommunity) {
+      props.onCreateCommunity(type, data.name);
+    }
+  };
+
   return (
     <View style={styles.container}>
-      {/* Анимированный поиск */}
       <Animated.View 
         style={[
           styles.searchWrapper,
@@ -142,7 +132,7 @@ export function СommunitiesList(props: {
         {sortedCommunities.length === 0 ? (
           <View style={styles.emptyContainer}>
             <Text style={styles.emptyText}>No communities found</Text>
-            <Text style={styles.emptySubText}>Scroll up and tap + to create a new chat or channel</Text>
+            <Text style={styles.emptySubText}>Tap + to create a new chat or channel</Text>
           </View>
         ) : (
           sortedCommunities.map((community, index) => (
@@ -157,7 +147,6 @@ export function СommunitiesList(props: {
         )}
       </ScrollView>
 
-      {/* Анимированная плавающая кнопка создания */}
       <Animated.View 
         style={[
           styles.floatingButton,
@@ -176,92 +165,22 @@ export function СommunitiesList(props: {
       >
         <TouchableOpacity 
           style={styles.floatingButtonTouch}
-          onPress={() => setModalVisible(true)}
           activeOpacity={0.8}
+          onPress={() => setIsModalVisible(true)} // Добавлен обработчик
         >
           <Text style={styles.floatingButtonText}>+</Text>
         </TouchableOpacity>
       </Animated.View>
 
-      {/* Модальное окно создания сообщества */}
-      <Modal
-        animationType="slide"
-        transparent={true}
-        visible={modalVisible}
-        onRequestClose={() => setModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Create New Community</Text>
-            
-            <View style={styles.typeSelector}>
-              <TouchableOpacity 
-                style={[
-                  styles.typeButton,
-                  newCommunityType === 'personal_chat' && styles.typeButtonActive
-                ]}
-                onPress={() => setNewCommunityType('personal_chat')}
-              >
-                <Text style={styles.typeButtonText}>👤 Personal</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity 
-                style={[
-                  styles.typeButton,
-                  newCommunityType === 'group' && styles.typeButtonActive
-                ]}
-                onPress={() => setNewCommunityType('group')}
-              >
-                <Text style={styles.typeButtonText}>👥 Group</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity 
-                style={[
-                  styles.typeButton,
-                  newCommunityType === 'channel' && styles.typeButtonActive
-                ]}
-                onPress={() => setNewCommunityType('channel')}
-              >
-                <Text style={styles.typeButtonText}>📢 Channel</Text>
-              </TouchableOpacity>
-            </View>
-            
-            <TextInput
-              style={styles.modalInput}
-              placeholder={
-                newCommunityType === 'personal_chat' 
-                  ? "Enter username" 
-                  : newCommunityType === 'group' 
-                  ? "Enter group name" 
-                  : "Enter channel name"
-              }
-              placeholderTextColor="#6b7280"
-              value={newCommunityName}
-              onChangeText={setNewCommunityName}
-              autoCapitalize="none"
-            />
-            
-            <View style={styles.modalButtons}>
-              <TouchableOpacity 
-                style={[styles.modalButton, styles.cancelButton]}
-                onPress={() => setModalVisible(false)}
-              >
-                <Text style={styles.cancelButtonText}>Cancel</Text>
-              </TouchableOpacity>
-              
-              <TouchableOpacity 
-                style={[styles.modalButton, styles.createButtonModal]}
-                onPress={handleCreateCommunity}
-              >
-                <Text style={styles.createButtonModalText}>Create</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      <CreateCommunity
+        visible={isModalVisible}
+        onClose={() => setIsModalVisible(false)}
+        onCreate={handleCreateCommunity}
+      />
     </View>
   );
 }
+
 
 function СommunitiesCard(props: {communities: StartСommunitiesData}) {
   const { type, communities, last_message, sended_at } = props.communities;
@@ -302,8 +221,8 @@ function СommunitiesCard(props: {communities: StartСommunitiesData}) {
         <View style={styles.cardContainer}>
           <View style={styles.groupContainer}>
             <View style={styles.avatarContainer}>
-              {group.avatar_links && group.avatar_links.startsWith('http') ? (
-                <Image source={{ uri: group.avatar_links }} style={styles.avatar} />
+              {group.avatar_links && group.avatar_links[0].startsWith('http') ? (
+                <Image source={{ uri: group.avatar_links[0] }} style={styles.avatar} />
               ) : (
                 <View style={styles.avatarPlaceholder}>
                   <Text style={styles.avatarPlaceholderText}>
