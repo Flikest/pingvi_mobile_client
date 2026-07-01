@@ -1,14 +1,15 @@
 import { Group, PersonalChat, Topic } from "@/dto/messenger";
 import { Channel } from "diagnostics_channel";
 import { useState } from "react";
-import { Image, Pressable, Settings, StyleSheet, TouchableOpacity, View } from "react-native";
+import { Image, Pressable, Settings, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { ImageView } from "../imageView/imageView";
 
-function HeaderFormation(props: {
+export function HeaderFormation(props: {
     type: "channel" | "group" | "personal_chat";
     community: PersonalChat | Channel | Group;
     topic?: Topic | null;
     permission?: string;
+    CURRENT_USER_ID: string;
     onBack?: () => void;
 }) {
     const [imageViewerVisible, setImageViewerVisible] = useState<boolean>(false);
@@ -24,7 +25,7 @@ function HeaderFormation(props: {
         }
         if (props.type === "personal_chat") {
             const personalChat = props.community as PersonalChat;
-            return CURRENT_USER_ID === personalChat.user1_id ? personalChat.user2_id : personalChat.user1_id;
+            return props.CURRENT_USER_ID === personalChat.user1_id ? personalChat.user2_id : personalChat.user1_id;
         }
         return "Чат";
     };

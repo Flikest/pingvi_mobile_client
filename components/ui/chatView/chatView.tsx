@@ -3,6 +3,7 @@ import { encodingMarkdown } from "@/markdownParser/markdownParser";
 import dayjs from "dayjs";
 import React, { useEffect, useRef, useState } from "react";
 import { Animated, BackHandler, Dimensions, FlatList, Image, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { HeaderFormation } from "./HeaderFormation";
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const DRAWER_WIDTH = SCREEN_WIDTH * 0.8;
@@ -196,8 +197,8 @@ export function ChatView(props: {
             {
                 id: "000001",
                 chat_id: selectedTopicId || props.community.id,
-                sender_id: "123-123-124",
-                message: JSON.stringify([{ type: MessageType.Message, message: "писюн писюн писюн писюн писюн писюн писюн 😀😃😄😁😆😅🤣😂🙂🙃🫠😉😊😇🥰😍🤩😘😗☺️"}]),
+                sender_id: CURRENT_USER_ID,
+                message: JSON.stringify([{ type: MessageType.Message, message: "писюн **писюн** __писюн__ ~~писюн~~ писюн ```писюн``` ||писюн|| 😀😃😄😁😆😅🤣😂🙂🙃🫠😉😊😇🥰😍🤩😘😗☺️"}]),
                 message_type: "text",
                 is_edited: "",
                 reply_to_id: "",
@@ -489,6 +490,7 @@ export function ChatView(props: {
             <HeaderFormation 
                 type={props.type}
                 community={props.community}
+                CURRENT_USER_ID={CURRENT_USER_ID}
                 topic={currentTopic}
                 onBack={props.onBack}
             />

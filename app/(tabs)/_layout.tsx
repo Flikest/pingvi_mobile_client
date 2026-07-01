@@ -31,6 +31,10 @@ export default function RootLayout() {
           headerShown: false,
           animation: "fade",
         }}/>
+        <Stack.Screen name="settings" options={{
+          headerShown: false,
+          animation: "fade",
+        }}/>
     </Stack>
   );
 }

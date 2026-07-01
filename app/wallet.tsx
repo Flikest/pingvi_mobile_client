@@ -13,7 +13,7 @@ import { useHasSeedPhrase } from "@/utils/seed/usehasSeedPhrase";
 import { useCanvasSize } from "@shopify/react-native-skia";
 import { linkTo } from "expo-router/build/global-state/routing";
 import React, { useEffect, useRef, useState } from "react";
-import { BackHandler, Image, NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
+import { BackHandler, Image, NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
 const style = StyleSheet.create({
@@ -95,6 +95,17 @@ const style = StyleSheet.create({
         alignItems: 'center',
         backgroundColor: 'rgba(10, 12, 16, 0.95)',
         zIndex: 10,
+    },
+
+    searchAssets: {
+        alignSelf: "center",
+        backgroundColor: "#8b8f9c",
+        width: "90%",
+        paddingLeft: "5%",
+        borderRadius: 25,
+        fontFamily: "MyCustomFont",
+        borderBottomWidth: 0,
+        marginTop: 10,
     }
 })
 
@@ -237,6 +248,14 @@ function Wallet() {
                 showsVerticalScrollIndicator={false}
             >
                 <View style={{marginTop: 140, paddingBottom: 15}}>
+                    <TextInput 
+                        placeholder="search assets" 
+                        style={style.searchAssets}
+                        underlineColorAndroid="transparent"
+                        autoCorrect={false}
+                        keyboardType="visible-password"
+                    >
+                    </TextInput>
                     <View style={style.InfoGraphikTypeBar}>
                         <TouchableOpacity onPress={() => setInfoGraphikType(InfoGraphikTypeEnum.bezier)}>
                             <View style={ infoGraphikType === InfoGraphikTypeEnum.bezier ? style.infoGraphikTypeCardSelected : style.infoGraphikTypeCard }>
