@@ -99,14 +99,26 @@ const style = StyleSheet.create({
 
     searchAssets: {
         alignSelf: "center",
-        backgroundColor: "#8b8f9c",
-        width: "90%",
-        paddingLeft: "5%",
+        backgroundColor: "rgba(255, 255, 255, 0.10)", // Увеличил прозрачность с 0.05 до 0.10
+        width: "80%",
+        paddingHorizontal: 20,
+        paddingVertical: 14,
         borderRadius: 25,
         fontFamily: "MyCustomFont",
-        borderBottomWidth: 0,
-        marginTop: 10,
-    }
+        fontSize: 14,
+        color: "#FFFFFF",
+        marginTop: 5,
+        marginBottom: 5,
+        borderWidth: 1.5, // Увеличил с 1 до 1.5 для лучшей видимости
+        borderColor: "rgba(255, 255, 255, 0.15)", // Увеличил с 0.08 до 0.15
+        shadowColor: "rgba(78, 205, 197, 0)",
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0.5,
+        shadowRadius: 15,
+        elevation: 2,
+    },
+
+
 })
 
 // TODO: заменить на вызов к api
