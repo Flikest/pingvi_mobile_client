@@ -207,6 +207,61 @@ export function ChatView(props: {
                 created_at: Date.now().toString(),
                 updated_at: "",
             },
+
+            {
+                id: "000002",
+                chat_id: selectedTopicId || props.community.id,
+                sender_id: "1245230941273",
+                message: JSON.stringify([
+                    { 
+                        type: "text", 
+                        message: "писюн чмо залупа, пенис, хер, давалка, хуй, блядина **писюн** __писюн__ ~~писюн~~ писюн ||писюн|| 😀😃😄😁😆😅🤣😂🙂🙃🫠😉😊😇🥰😍🤩😘😗☺️" 
+                    },
+                    { 
+                        type: "code", 
+                        message: "```javascript\nconst hello = 'world';\nconsole.log(hello);\n```" 
+                    },
+                    { 
+                        type: "text", 
+                        message: "А это текст после блока кода" 
+                    }
+                ]),
+                message_type: "voice",
+                is_edited: "",
+                reply_to_id: "",
+                attachments: [],
+                reactions: [],
+                created_at: new Date(2001, 8, 11, 13, 15).getTime().toString(),
+                updated_at: "",
+            },
+
+            {
+                id: "000003",
+                chat_id: selectedTopicId || props.community.id,
+                sender_id: "4982134929412970",
+                message: JSON.stringify([{ type: MessageType.Message, message: "писюн чмо залупа, пенис, хер, давалка, хуй, блядина **писюн** __писюн__ ~~писюн~~ писюн ```писюн``` ||писюн|| 😀😃😄😁😆😅🤣😂🙂🙃🫠😉😊😇🥰😍🤩😘😗☺️"}]),
+                message_type: "text",
+                is_edited: "",
+                reply_to_id: "",
+                attachments: [],
+                reactions: [],
+                created_at: new Date(2001, 8, 11, 13, 23).getTime().toString(),
+                updated_at: "",
+            },
+
+            {
+                id: "000004",
+                chat_id: selectedTopicId || props.community.id,
+                sender_id: "29421099821349827",
+                message: JSON.stringify([{ type: MessageType.Message, message: "писюн **писюн** __писюн__ ~~писюн~~ писюн ```писюн``` ||писюн|| 😀😃😄😁😆😅🤣😂🙂🙃🫠😉😊😇🥰😍🤩😘😗☺️"}]),
+                message_type: "text",
+                is_edited: "",
+                reply_to_id: "",
+                attachments: [],
+                reactions: [],
+                created_at: new Date(2001, 8, 11, 13, 25).getTime().toString(),
+                updated_at: "",
+            },
         ]);
     };
 
@@ -279,76 +334,151 @@ export function ChatView(props: {
         return directories;
     };
 
+    const DateSeparator = ({ date }: { date: string }) => {
+        const formattedDate = dayjs(date).format('D MMMM YYYY');
+        const today = dayjs().format('D MMMM YYYY');
+        const yesterday = dayjs().subtract(1, 'day').format('D MMMM YYYY');
+        
+        let displayDate = formattedDate;
+        if (formattedDate === today) {
+            displayDate = 'Today';
+        } else if (formattedDate === yesterday) {
+            displayDate = 'Yesterday';
+        }
+
+        return (
+            <View style={styles.dateSeparatorContainer}>
+                <View style={styles.dateSeparatorLine} />
+                <Text style={styles.dateSeparatorText}>{displayDate}</Text>
+                <View style={styles.dateSeparatorLine} />
+            </View>
+        );
+    };
+
+
     const MessageFormation = ({ item }: { item: Message }) => {    
         const messageBlocks: any[] = JSON.parse(item.message);
         const isMyMessage = CURRENT_USER_ID === item.sender_id;
         const messageTime = dayjs(Number(item.created_at)).format('HH:mm');
 
         return (
-            <View style={styles.messageWrapper}>
+            <View style={[
+                styles.messageWrapper,
+                isMyMessage ? styles.myMessageWrapper : styles.otherMessageWrapper
+            ]}>
                 {isMyMessage ? (
                     <View style={styles.myMessageContainer}>
-                        {messageBlocks.map((block: Block, index: number) => {
-                            if (block.type === "text") {
-                                return (
-                                    <Text key={index} style={styles.myMessageText}>
-                                        {encodingMarkdown(block.message)}
-                                    </Text>
-                                );
-                            }
-                            if (block.type === MessageType.Voice) {
-                                return (
-                                    <View key={index} style={styles.mediaMessage}>
-                                        <Text style={styles.myMessageText}>🎤 Голосовое сообщение</Text>
-                                    </View>
-                                );
-                            }
-                            if (block.type === MessageType.Video) {
-                                return (
-                                    <View key={index} style={styles.mediaMessage}>
-                                        <Text style={styles.myMessageText}>📹 Видеосообщение</Text>
-                                    </View>
-                                );
-                            }
-                            return null;
-                        })}
-                        <View style={styles.messageFooter}>
-                            <Text style={styles.myMessageTime}>{messageTime}</Text>
-                            <Text style={styles.messageStatus}>✓✓</Text>
+                        <View style={styles.myMessageBubble}>
+                            {messageBlocks.map((block: Block, index: number) => {
+                                if (block.type === "text") {
+                                    // ✅ ПРАВИЛЬНО: оборачиваем результат в View, чтобы блоки кода были блочными
+                                    return (
+                                        <View key={index} style={styles.textBlockContainer}>
+                                            {encodingMarkdown(block.message)}
+                                        </View>
+                                    );
+                                }
+                                if (block.type === MessageType.Voice) {
+                                    return (
+                                        <View key={index} style={styles.voiceMessageMy}>
+                                            <View style={styles.waveContainer}>
+                                                <View style={[styles.waveBar, styles.waveBarMy, { height: 8 }]} />
+                                                <View style={[styles.waveBar, styles.waveBarMy, { height: 14 }]} />
+                                                <View style={[styles.waveBar, styles.waveBarMy, { height: 20 }]} />
+                                                <View style={[styles.waveBar, styles.waveBarMy, { height: 14 }]} />
+                                                <View style={[styles.waveBar, styles.waveBarMy, { height: 8 }]} />
+                                            </View>
+                                            <Text style={styles.myMessageText}>🎤 Голосовое</Text>
+                                        </View>
+                                    );
+                                }
+                                if (block.type === MessageType.Video) {
+                                    return (
+                                        <View key={index} style={styles.videoMessageMy}>
+                                            <View style={styles.videoIconMy}>
+                                                <Text style={styles.playIcon}>▶</Text>
+                                            </View>
+                                            <Text style={styles.myMessageText}>📹 Видео</Text>
+                                        </View>
+                                    );
+                                }
+                                return null;
+                            })}
+                        </View>
+                        <View style={styles.myFooter}>
+                            <Text style={styles.myTimeText}>{messageTime}</Text>
+                            <View style={styles.statusRow}>
+                                <Text style={styles.checkMark}>✓</Text>
+                                <Text style={[styles.checkMark, styles.checkMarkSecond]}>✓</Text>
+                            </View>
                         </View>
                     </View>
                 ) : (
-                    <View style={styles.anotherMessageContainer}>
-                        {messageBlocks.map((block: Block, index: number) => {
-                            if (block.type === "text") {
-                                return (
-                                    <Text key={index} style={styles.anotherMessageText}>
-                                        {encodingMarkdown(block.message)}
-                                    </Text>
-                                );
-                            }
-                            if (block.type === MessageType.Voice) {
-                                return (
-                                    <View key={index} style={styles.mediaMessage}>
-                                        <Text style={styles.anotherMessageText}>🎤 Голосовое сообщение</Text>
-                                    </View>
-                                );
-                            }
-                            if (block.type === MessageType.Video) {
-                                return (
-                                    <View key={index} style={styles.mediaMessage}>
-                                        <Text style={styles.anotherMessageText}>📹 Видеосообщение</Text>
-                                    </View>
-                                );
-                            }
-                            return null;
-                        })}
-                        <Text style={styles.otherMessageTime}>{messageTime}</Text>
+                    <View style={styles.otherMessageContainer}>
+                        <View style={styles.otherMessageBubble}>
+                            {messageBlocks.map((block: Block, index: number) => {
+                                if (block.type === "text") {
+                                    // ✅ ПРАВИЛЬНО: оборачиваем результат в View
+                                    return (
+                                        <View key={index} style={styles.textBlockContainer}>
+                                            {encodingMarkdown(block.message)}
+                                        </View>
+                                    );
+                                }
+                                if (block.type === MessageType.Voice) {
+                                    return (
+                                        <View key={index} style={styles.voiceMessageOther}>
+                                            <View style={styles.waveContainer}>
+                                                <View style={[styles.waveBar, styles.waveBarOther, { height: 8 }]} />
+                                                <View style={[styles.waveBar, styles.waveBarOther, { height: 14 }]} />
+                                                <View style={[styles.waveBar, styles.waveBarOther, { height: 20 }]} />
+                                                <View style={[styles.waveBar, styles.waveBarOther, { height: 14 }]} />
+                                                <View style={[styles.waveBar, styles.waveBarOther, { height: 8 }]} />
+                                            </View>
+                                            <Text style={styles.otherMessageText}>🎤 Голосовое</Text>
+                                        </View>
+                                    );
+                                }
+                                if (block.type === MessageType.Video) {
+                                    return (
+                                        <View key={index} style={styles.videoMessageOther}>
+                                            <View style={styles.videoIconOther}>
+                                                <Text style={[styles.playIcon, styles.playIconOther]}>▶</Text>
+                                            </View>
+                                            <Text style={styles.otherMessageText}>📹 Видео</Text>
+                                        </View>
+                                    );
+                                }
+                                return null;
+                            })}
+                        </View>
+                        <View style={styles.otherFooter}>
+                            <Text style={styles.otherTimeText}>{messageTime}</Text>
+                        </View>
                     </View>
                 )}
             </View>
         );
     };
+
+
+
+    const groupMessagesByDate = (messages: Message[]) => {
+    const groups: { [key: string]: Message[] } = {};
+    
+    messages.forEach(message => {
+        const date = dayjs(Number(message.created_at)).format('YYYY-MM-DD');
+        if (!groups[date]) {
+            groups[date] = [];
+        }
+        groups[date].push(message);
+    });
+    
+    return Object.entries(groups).sort((a, b) => a[0].localeCompare(b[0]));
+};
+
+
+
 
     const InputFormation = () => {
         return (
@@ -476,9 +606,6 @@ export function ChatView(props: {
                     topic={currentTopic}
                     onBack={props.onBack}
                 />
-                <View style={styles.swipeHintContainer}>
-                    <Text style={styles.swipeHintText}>👉 Свайпните вправо, чтобы выбрать топик</Text>
-                </View>
                 {renderTopicsDrawer()}
             </View>
         );
@@ -496,9 +623,16 @@ export function ChatView(props: {
             />
 
             <FlatList
-                data={messages}
-                renderItem={MessageFormation}
-                keyExtractor={item => item.id}
+                data={groupMessagesByDate(messages)}
+                renderItem={({ item: [date, dateMessages] }) => (
+                    <>
+                        <DateSeparator date={date} />
+                        {dateMessages.map((msg) => (
+                            <MessageFormation key={msg.id} item={msg} />
+                        ))}
+                    </>
+                )}
+                keyExtractor={([date]) => date}
                 contentContainerStyle={styles.listContent}
                 scrollEnabled={true}
                 nestedScrollEnabled={true}
@@ -523,112 +657,226 @@ const styles = StyleSheet.create({
         backgroundColor: '#0a0c10',
     },
     
-    swipeHintContainer: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    
-    swipeHintText: {
-        fontSize: 16,
-        fontFamily: 'MyCustomFont',
-        color: '#6b7280',
-        textAlign: 'center',
-    },
-    
     listContent: {
         paddingHorizontal: 12,
-        paddingVertical: 20,
-        paddingTop: 16,
+        paddingVertical: 16,
+        paddingBottom: 20,
+    },
+    
+    // Разделитель даты
+    dateSeparatorContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginVertical: 16,
+        paddingHorizontal: 8,
+    },
+    
+    dateSeparatorLine: {
+        flex: 1,
+        height: 1,
+        backgroundColor: 'rgba(148, 163, 184, 0.15)',
+    },
+    
+    dateSeparatorText: {
+        fontSize: 12,
+        fontFamily: 'MyCustomFont',
+        color: 'rgba(148, 163, 184, 0.7)',
+        paddingHorizontal: 16,
+        fontWeight: '500',
+        letterSpacing: 0.5,
+        textTransform: 'uppercase',
     },
     
     messageWrapper: {
-        marginVertical: 4,
+        marginVertical: 2,
+        paddingHorizontal: 4,
     },
     
+    myMessageWrapper: {
+        alignItems: 'flex-end',
+    },
+    
+    otherMessageWrapper: {
+        alignItems: 'flex-start',
+    },
+    
+    // Мои сообщения
     myMessageContainer: {
+        maxWidth: '78%',
+    },
+    
+    myMessageBubble: {
         backgroundColor: '#4ecdc4',
         paddingHorizontal: 16,
-        paddingVertical: 12,
-        borderRadius: 20,
-        marginLeft: '25%',
-        alignSelf: 'flex-end',
-        maxWidth: '75%',
-        borderBottomRightRadius: 6,
-        shadowColor: '#4ecdc4',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 12,
-        elevation: 5,
-    },
-    
-    anotherMessageContainer: {
-        backgroundColor: '#1a2332',
-        paddingHorizontal: 16,
-        paddingVertical: 12,
-        borderRadius: 20,
-        marginRight: '25%',
-        alignSelf: 'flex-start',
-        maxWidth: '75%',
-        borderBottomLeftRadius: 6,
-        borderWidth: 1,
-        borderColor: 'rgba(78, 205, 196, 0.2)',
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.2,
-        shadowRadius: 6,
-        elevation: 3,
+        paddingVertical: 10,
+        borderRadius: 18,
+        borderBottomRightRadius: 4,
     },
     
     myMessageText: {
         fontFamily: "MyCustomFont",
         fontSize: 15,
         color: '#0a0c10',
-        fontWeight: '500',
-        letterSpacing: 0.3,
-        lineHeight: 20,
+        lineHeight: 22,
+        letterSpacing: 0.2,
+        flexWrap: 'wrap',
     },
+
     
-    messageFooter: {
+    myFooter: {
         flexDirection: 'row',
-        justifyContent: 'flex-end',
         alignItems: 'center',
-        marginTop: 4,
-        gap: 4,
+        justifyContent: 'flex-end',
+        marginTop: 3,
+        paddingRight: 4,
+        gap: 5,
     },
     
-    myMessageTime: {
+    myTimeText: {
         fontSize: 11,
-        color: 'rgba(10, 12, 16, 0.7)',
+        color: 'rgba(148, 163, 184, 0.85)',
         fontFamily: 'MyCustomFont',
+        fontWeight: '400',
+        letterSpacing: 0.3,
     },
     
-    messageStatus: {
+    statusRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    
+    checkMark: {
         fontSize: 12,
-        color: 'rgba(10, 12, 16, 0.7)',
+        color: 'rgba(148, 163, 184, 0.85)',
+        fontWeight: '400',
     },
     
-    anotherMessageText: {
-        color: "#e8edf3",
+    checkMarkSecond: {
+        marginLeft: -3,
+    },
+    
+    // Чужие сообщения
+    otherMessageContainer: {
+        maxWidth: '78%',
+    },
+    
+    otherMessageBubble: {
+        backgroundColor: '#1e293b',
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        borderRadius: 18,
+        borderBottomLeftRadius: 4,
+        borderWidth: 1,
+        borderColor: 'rgba(78, 205, 196, 0.06)',
+    },
+    
+    otherMessageText: {
         fontFamily: "MyCustomFont",
         fontSize: 15,
-        fontWeight: '500',
-        letterSpacing: 0.3,
-        lineHeight: 20,
+        color: '#f1f5f9',
+        lineHeight: 22,
+        letterSpacing: 0.2,
+        flexWrap: 'wrap',
     },
     
-    otherMessageTime: {
-        fontSize: 10,
-        color: '#6b7280',
+    otherFooter: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'flex-end',
+        marginTop: 3,
+        paddingRight: 4,
+    },
+    
+    otherTimeText: {
+        fontSize: 11,
+        color: 'rgba(148, 163, 184, 0.65)',
         fontFamily: 'MyCustomFont',
-        marginTop: 4,
-        alignSelf: 'flex-end',
+        fontWeight: '400',
+        letterSpacing: 0.3,
     },
     
-    mediaMessage: {
-        marginVertical: 2,
+    // Голосовые сообщения
+    voiceMessageMy: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        paddingVertical: 2,
     },
     
+    voiceMessageOther: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        paddingVertical: 2,
+    },
+    
+    waveContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 3,
+    },
+    
+    waveBar: {
+        width: 3,
+        borderRadius: 2,
+    },
+    
+    waveBarMy: {
+        backgroundColor: '#0a0c10',
+    },
+    
+    waveBarOther: {
+        backgroundColor: '#f1f5f9',
+    },
+    
+    // Видео сообщения
+    videoMessageMy: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        paddingVertical: 2,
+    },
+    
+    videoMessageOther: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        paddingVertical: 2,
+    },
+    
+    videoIconMy: {
+        width: 28,
+        height: 28,
+        borderRadius: 14,
+        backgroundColor: 'rgba(10, 12, 16, 0.1)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: 'rgba(10, 12, 16, 0.06)',
+    },
+    
+    videoIconOther: {
+        width: 28,
+        height: 28,
+        borderRadius: 14,
+        backgroundColor: 'rgba(255, 255, 255, 0.05)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.03)',
+    },
+    
+    playIcon: {
+        fontSize: 10,
+        color: '#0a0c10',
+        marginLeft: 2,
+    },
+    
+    playIconOther: {
+        color: '#f1f5f9',
+    },
+    
+    // Остальные стили...
     input: {
         flexDirection: "row",
         paddingBottom: 40,
@@ -639,11 +887,6 @@ const styles = StyleSheet.create({
         paddingHorizontal: 12,
         paddingVertical: 14,
         gap: 10,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: -2 },
-        shadowOpacity: 0.2,
-        shadowRadius: 8,
-        elevation: 10,
     },
     
     inputBody: {
@@ -657,10 +900,6 @@ const styles = StyleSheet.create({
         fontFamily: 'MyCustomFont',
         borderWidth: 1,
         borderColor: 'rgba(78, 205, 196, 0.3)',
-        shadowColor: '#4ecdc4',
-        shadowOffset: { width: 0, height: 0 },
-        shadowOpacity: 0.1,
-        shadowRadius: 4,
     },
     
     sendImage: {
@@ -785,6 +1024,34 @@ const styles = StyleSheet.create({
     drawerTopicNameActive: {
         color: '#4ecdc4',
     },
+
+    textBlockContainer: {
+        width: '100%', // Важно: чтобы блок кода занимал всю ширину
+        // Не добавляйте margin, чтобы текст не сдвигался
+    },
+    
+    // Убедитесь, что в стилях сообщений нет проблем с шириной
+    myMessageBubble: {
+        backgroundColor: '#4ecdc4',
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        borderRadius: 18,
+        borderBottomRightRadius: 4,
+        // Уберите maxWidth, если он есть, или оставьте для красоты
+        maxWidth: '100%', // Важно для корректного отображения блоков кода
+    },
+    
+    otherMessageBubble: {
+        backgroundColor: '#1e293b',
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        borderRadius: 18,
+        borderBottomLeftRadius: 4,
+        borderWidth: 1,
+        borderColor: 'rgba(78, 205, 196, 0.06)',
+        maxWidth: '100%',
+    },
+
     
     checkMark: {
         color: '#4ecdc4',

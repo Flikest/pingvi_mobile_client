@@ -81,12 +81,24 @@ export function HeaderFormation(props: {
             </View>
 
             <View style={styles.headerRight}>
-                <TouchableOpacity style={styles.headerIconButton}>
-                    <Image source={require("@/assets/images/call.png")} style={styles.headerIcon} />
-                </TouchableOpacity>
-                <TouchableOpacity style={styles.headerIconButton}>
-                    <Image source={require("@/assets/images/video-call.jpg")} style={styles.headerIcon} />
-                </TouchableOpacity>
+                {
+                    props.type !== "channel" ? (
+                        <TouchableOpacity style={styles.headerIconButton}>
+                            <Image source={require("@/assets/images/call.png")} style={styles.headerIcon} />
+                        </TouchableOpacity>
+                    ) : (
+                        <TouchableOpacity></TouchableOpacity>
+                    )
+                }
+                {
+                    props.type !== "channel" ? (
+                        <TouchableOpacity style={styles.headerIconButton}>
+                                <Image source={require("@/assets/images/video-call.jpg")} style={styles.headerIcon} />
+                            </TouchableOpacity>
+                    ) : (
+                        <TouchableOpacity></TouchableOpacity>
+                    )
+                }
                 <TouchableOpacity style={styles.headerIconButton}>
                     <Image source={require("@/assets/images/hamburger-menu.png")} style={styles.headerIcon} />
                     {props.permission?.slice(0, 3).includes("1") || props.permission?.at(-1) === "1" ? <Settings /> : null}

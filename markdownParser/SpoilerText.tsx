@@ -23,7 +23,7 @@ export const SpoilerText: React.FC<SpoilerTextProps> = ({ children }) => {
 
 const styles = StyleSheet.create({
   spoilerText: {
-    color: '#000',
+    
   },
   hiddenText: {
     backgroundColor: 'rgba(0, 0, 0, 0.1)',
