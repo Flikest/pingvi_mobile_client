@@ -8,7 +8,6 @@ interface SpoilerTextProps {
 export const SpoilerText: React.FC<SpoilerTextProps> = ({ children }) => {
   const [isRevealed, setIsRevealed] = useState(false);
 
-  // Скрываем символы, если спойлер не кликнут
   const hiddenText = children.replace(/[^\s]/g, '░');
 
   return (

@@ -1,4 +1,4 @@
-import { ChatView } from "@/components/ui/chatView/chatView";
+import { ChatView } from "@/components/ui/chatView/ChatView";
 import { CommunitiesList } from "@/components/ui/communities/communities";
 import { mockCommunitiesData } from "@/components/ui/communities/mockData";
 import { Header } from "@/components/ui/header/header";
@@ -11,7 +11,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from "react";
 import { Alert, Text, View } from "react-native";
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -84,24 +84,26 @@ const App = () => {
   }
   
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-          {currentChatId === "main" && <Header />}
+    <SafeAreaProvider>
+      <GestureHandlerRootView style={{ flex: 1 }}>
+            {currentChatId === "main" && <Header />}
 
-          <View style={{ flex: 1 }}>
-            {currentChatId !== "main" && currentChatData ? (
-              <ChatView 
-                type={currentChatData.type}
-                community={currentChatData.communities}
-                onBack={handleBack}
-              />
-            ) : (
-              <CommunitiesList 
-                communities={communities}
-                onClick={handleCommunityClick}
-              />
-            )}
-          </View>
-    </GestureHandlerRootView>
+            <View style={{ flex: 1 }}>
+              {currentChatId !== "main" && currentChatData ? (
+                <ChatView 
+                  type={currentChatData.type}
+                  community={currentChatData.communities}
+                  onBack={handleBack}
+                />
+              ) : (
+                <CommunitiesList 
+                  communities={communities}
+                  onClick={handleCommunityClick}
+                />
+              )}
+            </View>
+      </GestureHandlerRootView>
+    </SafeAreaProvider>
   )
 }
 

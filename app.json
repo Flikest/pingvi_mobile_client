@@ -43,7 +43,7 @@
       ],
       "expo-font",
       "expo-web-browser",
-      "expo-video"
+      "expo-video",
     ],
     "experiments": {
       "typedRoutes": true,

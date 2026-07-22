@@ -60,14 +60,18 @@ export type History = {
   date: string
 }
 
-
 export type UserProfile = {
   id: string
 	name: string
-  avatar: string
+  is_my: boolean
+  avatar: string[]
 	email: string
-	password: string
-  user_since: string
+  phone_number: string
+  profile_status: string
+  risk_profile: string
+  is_private: boolean
+  created_at: string
+  updated_at: string
 }
 
 export type UserSettings = {

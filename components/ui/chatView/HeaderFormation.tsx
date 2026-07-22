@@ -1,12 +1,11 @@
-import { Group, PersonalChat, Topic } from "@/dto/messenger";
-import { Channel } from "diagnostics_channel";
+import { Channel, Group, PersonalChat, Topic } from "@/dto/messenger";
 import { useState } from "react";
 import { Image, Pressable, Settings, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { ImageView } from "../imageView/imageView";
 
 export function HeaderFormation(props: {
     type: "channel" | "group" | "personal_chat";
-    community: PersonalChat | Channel | Group;
+    community: PersonalChat | Group | Channel;
     topic?: Topic | null;
     permission?: string;
     CURRENT_USER_ID: string;
@@ -120,10 +119,10 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        paddingTop: 50,
+        paddingTop: 40,
         paddingHorizontal: 16,
         paddingVertical: 12,
-        backgroundColor: '#1a1f2e',
+        backgroundColor: '#181b22',
         borderBottomWidth: 1,
         borderBottomColor: 'rgba(78, 205, 196, 0.1)',
         shadowColor: '#000',

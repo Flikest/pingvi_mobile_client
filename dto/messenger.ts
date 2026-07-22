@@ -54,14 +54,32 @@ export type Message = {
     chat_id: string
     sender_id: string
     message: string
-    message_type: string
-    is_edited: string
+    is_my: boolean
     reply_to_id: string
-    attachments: string[]
-    reactions: string[]
     created_at: string
     updated_at: string
 };
+
+export type Reaction = {
+    id: string
+    ChatID: string
+	UserID: string
+	MessageID: string
+	Reaction: string
+	SendedAt: string
+}
+
+export type UserReadPosition = {
+    user_id: string 
+    chat_id: string 
+    last_read_message_id: string 
+    last_read_time: string 
+}
+
+export type ReactionOnMessage = {
+    UserID: string
+    Reaction: string
+}
 
 export type Block = {
     message: string
