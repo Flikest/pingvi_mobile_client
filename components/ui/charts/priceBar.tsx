@@ -1,6 +1,6 @@
-import { CandleDataset } from "@/dto/dto";
 import { DashPathEffect, Group, Line, Rect, Text as SkiaText, useFont } from "@shopify/react-native-skia";
 import { SharedValue } from "react-native-reanimated";
+import { CandleDataset } from "../../../dto/dto";
 import { PriceCoordinateTransform } from "./priceCoordinateTransform";
 
 // Тип для одной ценовой метки

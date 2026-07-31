@@ -1,10 +1,11 @@
-
 export type StartСommunitiesData = {
-    id(id: any): unknown
     type: "channel" | "group" | "personal_chat" 
     communities: Channel | Group | PersonalChat
-    last_message: string,
-    sended_at: string,
+    is_bot: boolean
+    is_muted: boolean
+    unread_messages: number
+    last_message: string
+    sended_at: string
 }
 
 export type Channel = {
@@ -89,6 +90,7 @@ export type Block = {
 export type ChannelMember = {
     channel_id: string
     user_id: string
+    is_bot: boolean
     is_muted: boolean
     role_id: string
     nickname: string
@@ -98,6 +100,7 @@ export type ChannelMember = {
 export type GroupMember = {
     group_id: string
     user_id: string
+    is_bot: boolean
     is_muted: boolean
     is_admin: boolean
     joined_at: string

@@ -1,11 +1,13 @@
-import { CandleDataset } from '@/dto/dto';
 import { Canvas, Group, useCanvasSize } from '@shopify/react-native-skia';
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
+import { CandleDataset } from '../../../dto/dto';
+import { ChartType } from '../dropdown/dropdownChartType';
 import { ToolBar } from '../toolbar/toolbar';
-import { Candles } from './candles';
+import { Bars } from './chartType/Bars';
+import { Candles } from './chartType/Candles';
 import { DatesBar } from './datesBar';
 import { PriceBar } from './priceBar';
 
@@ -50,12 +52,11 @@ const styles = StyleSheet.create({
     },
 });
 
-export function CandleChart(
-    props: {data: CandleDataset[], timeframe?: string},
+export function Chart(
+    props: {data: CandleDataset[], timeframe?: string, chartType: ChartType},
 ) {
     const candleWidth = 10;
     const spacing = 2;
-    const topPadding = 20;
     const bottomPadding = 20;
     const leftMargin = candleWidth * 2;
 
@@ -82,7 +83,6 @@ export function CandleChart(
     const minPrice = Math.min(...prices)
     const maxPrice = Math.max(...prices)
 
-    // Определяем timeframe автоматически, если не передан
     const timeframe = props.timeframe ?? '1m';
 
 
@@ -90,6 +90,7 @@ export function CandleChart(
         'worklet';
         const worldX = (screenX - cameraX.value) / scaleX.value;
         const worldY = (screenY - cameraY.value) / scaleY.value;
+        console.log(cameraX.value)
         return { x: worldX, y: worldY };
     };
 
@@ -120,27 +121,6 @@ export function CandleChart(
             touchX.value = worldPos.x;
             touchY.value = worldPos.y;
         });
-
-
-    const panPriceBar = Gesture.Pan()
-        .onStart(() => {
-            "worklet";
-            scaleY.value = scaleY.value;
-        })
-        .onUpdate((event) => {
-            "worklet";
-            scaleY.value = scaleY.value + event.translationY;
-        });
-
-    const panDatesBar = Gesture.Pan()
-        .onStart(() => {
-            "worklet";
-            scaleX.value = scaleX.value;
-        })
-        .onUpdate((event) => {
-            "worklet";
-            scaleX.value = scaleX.value + event.translationX
-        })
 
     const pan = Gesture.Pan()
         .onStart(() => {
@@ -180,8 +160,6 @@ export function CandleChart(
     });
 
     const gesturesChart = Gesture.Simultaneous(pan, pinch, touch);
-    const gesturesPriceBar = Gesture.Simultaneous(panPriceBar);
-    const gestureDatesBar = Gesture.Simultaneous(panDatesBar);
     
     const transformCandles = useDerivedValue(() => [
         { translateX: cameraX.value },
@@ -200,6 +178,33 @@ export function CandleChart(
         { scaleX: scaleX.value }
     ]);
 
+    function renderChart(type: ChartType) {
+        switch (type) {
+            case ChartType.JAPANESE_CANDLES:
+                return (
+                    <Candles data={props.data}
+                        spacingBetweenCandles={spacing}
+                        candleWidth={candleWidth}
+                        canvasHeight={size.height}
+                        canvasWidth={size.width}
+                        colorBullishCandle={"#9f20b9"}
+                        colorBearishCandle={'#1bb1c5'}
+                    />
+                )
+            case ChartType.BARS:
+                return (
+                    <Bars 
+                        data={props.data} 
+                        spacingBetweenBars={spacing} 
+                        barWidth={candleWidth} 
+                        canvasHeight={size.height} 
+                        canvasWidth={size.width} 
+                        colorPositive={'#9f20b9'} 
+                        colorNegative={'#1bb1c5'}
+                    />
+                )
+        }
+    }
 
     return (
         <View style={styles.container}>
@@ -240,14 +245,7 @@ export function CandleChart(
                             </Group>
 
                             <Group transform={transformCandles}>
-                                <Candles data={props.data}
-                                    spacingBetweenCandles={spacing}
-                                    candleWidth={candleWidth}
-                                    canvasHeight={size.height}
-                                    canvasWidth={size.width}
-                                    colorBullishCandle={"#9f20b9"}
-                                    colorBearishCandle={'#1bb1c5'}
-                                />
+                                {renderChart(props.chartType)}
                             </Group>
                         </Canvas>
                     </GestureDetector>

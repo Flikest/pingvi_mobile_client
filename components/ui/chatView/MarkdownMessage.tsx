@@ -1,7 +1,6 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
-import Markdown from 'react-native-markdown-display';
-import { MessageType } from "./types";
+import { Linking, StyleSheet, Text } from "react-native";
+import { EnrichedMarkdownText } from 'react-native-enriched-markdown';
 
 export const MarkdownMessage = ({ text, isMyMessage }: { text: string, isMyMessage: boolean }) => {
     if (!text || text.trim() === '') {
@@ -10,44 +9,54 @@ export const MarkdownMessage = ({ text, isMyMessage }: { text: string, isMyMessa
 
     const markdownStyles = {
         body: {
+            fontFamily: "MyCustomFont",
             color: isMyMessage ? '#0a0c10' : '#f1f5f9',
             fontSize: 15,
-            margin: 0,
-            padding: 0,
             lineHeight: 35,
-            fontFamily: 'MyCustomFont',
+        },
+        heading1: {
+            fontFamily: "MyCustomFont",
+            fontSize: 24,
+            fontWeight: 'bold' as const,
+            color: isMyMessage ? '#0a0c10' : '#f1f5f9',
+            marginBottom: 8,
+        },
+        heading2: {
+            fontFamily: "MyCustomFont",
+            fontSize: 20,
+            fontWeight: 'bold' as const,
+            color: isMyMessage ? '#0a0c10' : '#f1f5f9',
+            marginBottom: 6,
+        },
+        heading3: {
+            fontFamily: "MyCustomFont",
+            fontSize: 18,
+            fontWeight: 'bold' as const,
+            color: isMyMessage ? '#0a0c10' : '#f1f5f9',
+            marginBottom: 4,
         },
         paragraph: {
-          marginTop: 0,
-          marginBottom: 4,
+            fontFamily: "MyCustomFont",
+            marginTop: 0,
+            marginBottom: 4,
+            color: isMyMessage ? '#0a0c10' : '#f1f5f9',
         },
         strong: {
+            fontFamily: "MyCustomFont",
             color: isMyMessage ? '#0a0c10' : '#f1f5f9',
-            fontWeight: '600' as const,
-        },
-        textgroup: {
-          marginTop: 0,
-          marginBottom: 0,
-        },
-        bullet_list: {
-          marginTop: 0,
-          marginBottom: 0,
-          color: isMyMessage ? '#0a0c10' : '#f1f5f9',
-        },
-        ordered_list: {
-          marginTop: 0,
-          marginBottom: 0,
-          color: isMyMessage ? '#0a0c10' : '#f1f5f9',
+            fontWeight: 'bold' as const,
         },
         em: {
+            fontFamily: "MyCustomFont",
             color: isMyMessage ? '#0a0c10' : '#f1f5f9',
             fontStyle: 'italic' as const,
         },
         s: {
+            fontFamily: "MyCustomFont",
             color: isMyMessage ? '#0a0c10' : '#f1f5f9',
             textDecorationLine: 'line-through' as const,
         },
-        code_inline: {
+        inlineCode: {
             backgroundColor: isMyMessage ? 'rgba(10, 12, 16, 0.1)' : 'rgba(255, 255, 255, 0.1)',
             paddingHorizontal: 4,
             paddingVertical: 2,
@@ -56,49 +65,32 @@ export const MarkdownMessage = ({ text, isMyMessage }: { text: string, isMyMessa
             fontSize: 13,
             color: isMyMessage ? '#0a0c10' : '#f1f5f9',
         },
-        code_block: {
-            backgroundColor: isMyMessage ? 'rgba(10, 12, 16, 0.1)' : 'rgba(255, 255, 255, 0.05)',
-            padding: 8,
-            borderRadius: 6,
-            fontFamily: 'monospace',
-            fontSize: 13,
+        list: {
+            fontFamily: "MyCustomFont",
             color: isMyMessage ? '#0a0c10' : '#f1f5f9',
-            borderWidth: 1,
-            borderColor: isMyMessage ? 'rgba(10, 12, 16, 0.1)' : 'rgba(255, 255, 255, 0.05)',
+            marginTop: 0,
+            marginBottom: 0,
         },
         link: {
+            fontFamily: "MyCustomFont",
             color: '#4ecdc4',
             textDecorationLine: 'underline' as const,
         },
     };
 
-    try {
-        const parsed = JSON.parse(text);
-        if (Array.isArray(parsed)) {
-            return (
-                <View>
-                    {parsed.map((block: any, index: number) => {
-                        if (block.type === "text" || block.type === MessageType.Message) {
-                            return (
-                                <Markdown
-                                    key={index}
-                                    style={markdownStyles}
-                                >
-                                    {block.message}
-                                </Markdown>
-                            );
-                        }
-                        return null;
-                    })}
-                </View>
-            );
-        }
-    } catch (e) {}
-
+    // Просто передаем текст в Markdown компонент
     return (
-        <Markdown style={markdownStyles}>
-            {text}
-        </Markdown>
+        <EnrichedMarkdownText
+            flavor="github"
+            markdown={text}
+            markdownStyle={markdownStyles}
+            onLinkPress={({ url }) => Linking.openURL(url)}
+            onTaskListItemPress={({ index, checked, text }) => {
+                console.log(
+                    `Task ${index}: ${checked ? 'checked' : 'unchecked'} - ${text}`
+                );
+            }}
+        />
     );
 };
 

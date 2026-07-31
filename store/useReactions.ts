@@ -1,5 +1,6 @@
-import { Reaction } from '@/dto/messenger';
+
 import { create } from 'zustand';
+import { Reaction } from '../dto/messenger';
 
 type ReactionsState = {
     reactions: Map<string, Reaction[]>;

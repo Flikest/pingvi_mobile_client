@@ -1,19 +1,23 @@
-import { Channel, Group, PersonalChat, StartСommunitiesData } from "@/dto/messenger";
+import { Channel, Group, PersonalChat, StartСommunitiesData } from "../../../dto/messenger";
+
 
 export const mockCommunitiesData: StartСommunitiesData[] = [
-  // Персональные чаты
   {
     type: "personal_chat",
     communities: {
       id: "personal_1",
       user1_id: "current_user",
       user2_id: "alex_smith",
+      unread_messagests: 0,
       avatar: ["https://i.pinimg.com/564x/bc/a6/22/bca6227c346551d9cb63a33ac9297598.jpg"],
       created_at: "2026-06-01T10:00:00Z",
       updated_at: "2026-06-08T15:30:00Z"
     } as PersonalChat,
     last_message: "Hey, how are you doing today?",
-    sended_at: "2026-06-08T15:30:00Z"
+    sended_at: "2026-06-08T15:30:00Z",
+    is_bot: false,
+    is_muted: false,
+    unread_messages: 0
   },
   {
     type: "personal_chat",
@@ -26,7 +30,10 @@ export const mockCommunitiesData: StartСommunitiesData[] = [
       updated_at: "2026-06-08T14:20:00Z"
     } as PersonalChat,
     last_message: "See you tomorrow at the meeting!",
-    sended_at: "2026-06-08T14:20:00Z"
+    sended_at: "2026-06-08T14:20:00Z",
+    is_bot: false,
+    is_muted: false,
+    unread_messages: 0
   },
   {
     type: "personal_chat",
@@ -39,7 +46,10 @@ export const mockCommunitiesData: StartСommunitiesData[] = [
       updated_at: "2026-06-08T12:00:00Z"
     } as PersonalChat,
     last_message: "Thanks for your help! 🙏",
-    sended_at: "2026-06-08T12:00:00Z"
+    sended_at: "2026-06-08T12:00:00Z",
+    is_bot: false,
+    is_muted: false,
+    unread_messages: 0
   },
   
   // Группы
@@ -48,22 +58,25 @@ export const mockCommunitiesData: StartСommunitiesData[] = [
     communities: {
       id: "group_1",
       name: "React Native Devs",
-      avatar_links: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQl6sKKgDMxhl6pf2f40lCf05Barkc8jdTFow&s",
+      avatar_links: ["https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQl6sKKgDMxhl6pf2f40lCf05Barkc8jdTFow&s"],
       owner_id: "alex_smith",
       invitation_link: "https://t.me/join/react_native",
       is_public: true,
       created_at: "2026-05-01T10:00:00Z",
       updated_at: "2026-06-08T16:00:00Z"
-    } as Group,
+    },
     last_message: "New update released! Check it out 🚀",
-    sended_at: "2026-06-08T16:00:00Z"
+    sended_at: "2026-06-08T16:00:00Z",
+    is_bot: false,
+    is_muted: false,
+    unread_messages: 0
   },
   {
     type: "group",
     communities: {
       id: "group_2",
       name: "Gaming Community",
-      avatar_links: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRyhkaLF7MZtpBppDmKWLjMuYvX39KPPJVGyw&s",
+      avatar_links: ["https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRyhkaLF7MZtpBppDmKWLjMuYvX39KPPJVGyw&s"],
       owner_id: "gamer_pro",
       invitation_link: "https://t.me/join/gaming",
       is_public: false,
@@ -71,14 +84,17 @@ export const mockCommunitiesData: StartСommunitiesData[] = [
       updated_at: "2026-06-08T13:15:00Z"
     } as Group,
     last_message: "Who wants to play tonight? 🎮",
-    sended_at: "2026-06-08T13:15:00Z"
+    sended_at: "2026-06-08T13:15:00Z",
+    is_bot: false,
+    is_muted: false,
+    unread_messages: 0
   },
   {
     type: "group",
     communities: {
       id: "group_3",
       name: "Book Club",
-      avatar_links: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTeZ6sotuH23oMFpEPNNhywpL1Mi2v4fvS9ZQ&s",
+      avatar_links: ["https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTeZ6sotuH23oMFpEPNNhywpL1Mi2v4fvS9ZQ&s"],
       owner_id: "emma_watson",
       invitation_link: "https://t.me/join/bookclub",
       is_public: true,
@@ -86,7 +102,11 @@ export const mockCommunitiesData: StartСommunitiesData[] = [
       updated_at: "2026-06-07T19:45:00Z"
     } as Group,
     last_message: "Next book: 'The Midnight Library' 📚",
-    sended_at: "2026-06-07T19:45:00Z"
+    sended_at: "2026-06-07T19:45:00Z",
+
+    is_bot: false,
+    is_muted: false,
+    unread_messages: 0
   },
   
   // Каналы
@@ -103,7 +123,10 @@ export const mockCommunitiesData: StartСommunitiesData[] = [
       updated_at: "2026-06-08T17:00:00Z"
     } as Channel,
     last_message: "Apple announces new AI features at WWDC",
-    sended_at: "2026-06-08T17:00:00Z"
+    sended_at: "2026-06-08T17:00:00Z",
+    is_bot: false,
+    is_muted: false,
+    unread_messages: 0
   },
   {
     type: "channel",
@@ -118,7 +141,10 @@ export const mockCommunitiesData: StartСommunitiesData[] = [
       updated_at: "2026-06-08T10:45:00Z"
     } as Channel,
     last_message: "Bitcoin surpasses $70,000! 🚀",
-    sended_at: "2026-06-08T10:45:00Z"
+    sended_at: "2026-06-08T10:45:00Z",
+    is_bot: false,
+    is_muted: false,
+    unread_messages: 0
   },
   {
     type: "channel",
@@ -133,6 +159,9 @@ export const mockCommunitiesData: StartСommunitiesData[] = [
       updated_at: "2026-06-08T09:30:00Z"
     } as Channel,
     last_message: "New design system from Google 🎨",
-    sended_at: "2026-06-08T09:30:00Z"
+    sended_at: "2026-06-08T09:30:00Z",
+    is_bot: false,
+    is_muted: false,
+    unread_messages: 0
   }
 ];

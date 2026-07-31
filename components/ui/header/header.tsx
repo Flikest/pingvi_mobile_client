@@ -1,193 +1,80 @@
+import { Ionicons } from "@expo/vector-icons";
 import { Link, usePathname } from "expo-router";
-import { Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useState } from "react";
+import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { NavigationModal } from "../modals/NavigationModal";
 
 export function Header() {
     const pathname = usePathname();
-
-    const isActive = (path: string) => {
-        if (path === '/' && pathname === '/') return true;
-        if (path === '/wallet' && pathname === '/wallet') return true;
-        if (path === '/market' && pathname === '/market') return true;
-        if (path === '/profile' && pathname === '/profile') return true;
-        return false;
-    };
+    const [modalVisible, setModalVisible] = useState(false);
+    const insets = useSafeAreaInsets();
 
     return (
-        <View style={headerStyles.headerContainer}>
-            <View style={headerStyles.headerContent}>
-                <Link href="/" asChild>
-                    <TouchableOpacity activeOpacity={0.7}>
-                        <View style={headerStyles.navButton}>
-                            <Image 
-                                source={require("@/assets/images/PingVi.png")}
-                                style={headerStyles.logoIcon}
-                            />
-                            <Text style={[
-                                headerStyles.logoText,
-                                isActive('/') && headerStyles.logoTextActive
-                            ]}>
+        <>
+            <View style={[headerStyles.headerContainer, { paddingTop: insets.top + 8 }]}>
+                <View style={headerStyles.headerContent}>
+                    <TouchableOpacity 
+                        activeOpacity={0.7}
+                        onPress={() => setModalVisible(true)}
+                        style={headerStyles.burgerButton}
+                    >
+                        <Ionicons name="menu" size={26} color="#ffffff" />
+                    </TouchableOpacity>
+
+                    <Link href="/" asChild>
+                        <TouchableOpacity activeOpacity={0.7}>
+                            <Text style={headerStyles.logoText}>
                                 PingVi
                             </Text>
-                        </View>
-                    </TouchableOpacity>
-                </Link>
+                        </TouchableOpacity>
+                    </Link>
 
-                <Link href="/wallet" asChild>
-                    <TouchableOpacity activeOpacity={0.7}>
-                        <View style={headerStyles.navButton}>
-                            <View style={[
-                                headerStyles.navIcon,
-                                isActive('/wallet') && headerStyles.navIconActive
-                            ]}>
-                                <Image 
-                                    style={headerStyles.navImg} 
-                                    source={{uri: "https://static.vecteezy.com/system/resources/previews/026/187/850/non_2x/wallet-icon-simple-vector.jpg"}}
-                                />
-                            </View>
-                            <Text style={[
-                                headerStyles.navLabel,
-                                isActive('/wallet') && headerStyles.navLabelActive
-                            ]}>
-                                Wallet
-                            </Text>
-                        </View>
-                    </TouchableOpacity>
-                </Link>
-
-                <Link href="/market" asChild>
-                    <TouchableOpacity activeOpacity={0.7}>
-                        <View style={headerStyles.navButton}>
-                            <View style={[
-                                headerStyles.navIcon,
-                                isActive('/market') && headerStyles.navIconActive
-                            ]}>
-                                <Image 
-                                    style={headerStyles.navImg} 
-                                    source={{uri: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ-JNYXMeic55CSrzwfabbJxQ4wWPu7kgD7mQ&s"}}
-                                />
-                            </View>
-                            <Text style={[
-                                headerStyles.navLabel,
-                                isActive('/market') && headerStyles.navLabelActive
-                            ]}>
-                                market
-                            </Text>
-                        </View>
-                    </TouchableOpacity>
-                </Link>
-
-                <Link href="/profile" asChild>
-                    <TouchableOpacity activeOpacity={0.7}>
-                        <View style={headerStyles.navButton}>
-                            <View style={[
-                                headerStyles.navIcon,
-                                isActive('/profile') && headerStyles.navIconActive
-                            ]}>
-                                <Image 
-                                    style={headerStyles.navImg} 
-                                    source={{uri: "https://static.vecteezy.com/system/resources/previews/046/905/841/non_2x/penguin-silhouette-art-illustration-vector.jpg"}}
-                                />
-                            </View>
-                            <Text style={[
-                                headerStyles.navLabel,
-                                isActive('/profile') && headerStyles.navLabelActive
-                            ]}>
-                                Profile
-                            </Text>
-                        </View>
-                    </TouchableOpacity>
-                </Link>
+                    <View style={headerStyles.placeholder} />
+                </View>
             </View>
-        </View>
+
+            <NavigationModal 
+                visible={modalVisible}
+                onClose={() => setModalVisible(false)}
+                currentPath={pathname}
+            />
+        </>
     );
 }
 
 const headerStyles = StyleSheet.create({
     headerContainer: {
         backgroundColor: '#0a0a0b',
-        paddingTop: 48,
-        paddingBottom: 20,
-        paddingHorizontal: 24,
-        position: 'absolute',
+        paddingBottom: 6,
+        paddingHorizontal: 16,
         width: "100%",
-        top: 0,
         zIndex: 100,
-    },
-
-    navImg: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: 'rgba(255, 255, 255, 0.05)',
     },
 
     headerContent: {
         flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'flex-end',
-    },
-
-    navButton: {
         alignItems: 'center',
-        gap: 8,
+        height: 40,
+        gap: 10,
     },
 
-    logoIcon: {
-        width: 48,
-        height: 48,
-        borderRadius: 14,
+    burgerButton: {
+        width: 40,
+        height: 40,
+        justifyContent: 'center',
+        alignItems: 'center',
     },
 
     logoText: {
-        fontSize: 12,
+        fontSize: 18,
         fontFamily: 'MyCustomFont',
-        color: '#8b8f9c',
-        textTransform: 'uppercase',
-        letterSpacing: 0.5,
+        color: '#ffffff',
+        fontWeight: '700',
+        letterSpacing: 0.6,
     },
 
-    logoTextActive: {
-        color: '#c2a521',
-    },
-
-    navIcon: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
-        backgroundColor: 'rgba(255, 255, 255, 0.03)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.08)',
-    },
-
-    navIconActive: {
-        backgroundColor: 'rgba(194, 165, 33, 0.1)',
-        borderColor: 'rgba(194, 165, 33, 0.3)',
-    },
-
-    navIconText: {
-        fontSize: 20,
-        fontFamily: 'MyCustomFont',
-        color: '#8b8f9c',
-        fontWeight: '600',
-    },
-
-    navIconTextActive: {
-        color: '#c2a521',
-    },
-
-    navLabel: {
-        fontSize: 12,
-        fontFamily: 'MyCustomFont',
-        color: '#8b8f9c',
-        textTransform: 'uppercase',
-        letterSpacing: 0.5,
-    },
-
-    navLabelActive: {
-        color: '#c2a521',
+    placeholder: {
+        flex: 1,
     },
 });

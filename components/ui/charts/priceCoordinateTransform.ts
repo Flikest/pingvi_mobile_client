@@ -1,6 +1,3 @@
-// Утилиты для преобразования цен в Y-координаты
-// ЕДИНАЯ формула для всех компонентов графика
-
 export class PriceCoordinateTransform {
     private minPrice: number;
     private maxPrice: number;

@@ -1,13 +1,6 @@
-import { CandleDataset } from "@/dto/dto";
 import { Group, Line, Rect } from "@shopify/react-native-skia";
-import { PriceCoordinateTransform } from "./priceCoordinateTransform";
-
-type OHLC = {
-    open: number
-    high: number
-    low: number
-    close: number
-}
+import { CandleDataset } from "../../../../dto/dto";
+import { PriceCoordinateTransform } from "../priceCoordinateTransform";
 
 type Candle = {
     bodyX: number

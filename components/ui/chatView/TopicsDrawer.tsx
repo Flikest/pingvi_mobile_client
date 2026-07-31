@@ -1,9 +1,9 @@
-// TopicsDrawer.tsx
-import { Topic } from "@/dto/messenger";
+import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from "react";
 import {
     Animated,
     Dimensions,
+    Easing,
     PanResponder,
     Pressable,
     ScrollView,
@@ -12,9 +12,10 @@ import {
     TouchableOpacity,
     View,
 } from "react-native";
+import { Topic } from "../../../dto/messenger";
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const DRAWER_WIDTH = SCREEN_WIDTH * 0.8;
+const DRAWER_WIDTH = SCREEN_WIDTH * 0.85;
 
 export const TopicsDrawer = ({
     isVisible,
@@ -36,23 +37,20 @@ export const TopicsDrawer = ({
     const [shouldRender, setShouldRender] = useState(false);
     const isClosingRef = useRef(false);
 
-    // Управляем рендерингом с учетом анимации
     useEffect(() => {
         if (isVisible) {
             setShouldRender(true);
             isClosingRef.current = false;
         } else {
-            // Даем время на анимацию закрытия
             isClosingRef.current = true;
             setTimeout(() => {
                 if (isClosingRef.current) {
                     setShouldRender(false);
                 }
-            }, 350); // Чуть больше длительности анимации
+            }, 350);
         }
     }, [isVisible]);
 
-    // PanResponder для свайпа на drawer
     const panResponder = useRef(
         PanResponder.create({
             onMoveShouldSetPanResponder: (_, gestureState) => {
@@ -60,7 +58,6 @@ export const TopicsDrawer = ({
             },
             onPanResponderMove: (_, gestureState) => {
                 if (gestureState.dx < 0) {
-                    // Свайп влево
                     const newX = Math.max(-DRAWER_WIDTH, gestureState.dx);
                     drawerAnim.setValue(newX);
                     overlayAnim.setValue(1 + (newX / DRAWER_WIDTH));
@@ -68,10 +65,8 @@ export const TopicsDrawer = ({
             },
             onPanResponderRelease: (_, gestureState) => {
                 if (gestureState.dx < -50) {
-                    // Закрываем при сильном свайпе
                     onClose();
                 } else {
-                    // Возвращаем обратно с плавностью
                     Animated.parallel([
                         Animated.spring(drawerAnim, {
                             toValue: 0,
@@ -91,17 +86,26 @@ export const TopicsDrawer = ({
         })
     ).current;
 
-    // Слушаем завершение анимации закрытия
     useEffect(() => {
         if (!isVisible && !shouldRender) {
             // Компонент скрыт
         }
     }, [isVisible, shouldRender]);
 
-    // Не рендерим, если скрыт и анимация завершена
     if (!shouldRender) {
         return null;
     }
+
+    const getTopicIcon = (topicType: string) => {
+        switch (topicType) {
+            case "voice":
+                return <Ionicons name="mic" size={20} color="#ffffff" />;
+            case "video":
+                return <Ionicons name="videocam" size={20} color="#ffffff" />;
+            default:
+                return <Ionicons name="chatbubble" size={20} color="#ffffff" />;
+        }
+    };
 
     return (
         <>
@@ -130,9 +134,12 @@ export const TopicsDrawer = ({
                 ]}
             >
                 <View style={styles.drawerHeader}>
-                    <Text style={styles.drawerTitle}>Выберите топик</Text>
+                    <View style={styles.drawerHeaderLeft}>
+                        <Ionicons name="layers" size={22} color="#ffffff" />
+                        <Text style={styles.drawerTitle}>Topics</Text>
+                    </View>
                     <TouchableOpacity onPress={onClose} style={styles.drawerCloseButton}>
-                        <Text style={styles.drawerCloseText}>✕</Text>
+                        <Ionicons name="close" size={22} color="#ffffff" />
                     </TouchableOpacity>
                 </View>
 
@@ -141,8 +148,11 @@ export const TopicsDrawer = ({
                     contentContainerStyle={styles.drawerContent}
                 >
                     {Object.entries(groupedTopics).map(([dirName, dirTopics]) => (
-                        <View key={dirName} style={styles.drawerSection}>
-                            <Text style={styles.drawerSectionTitle}>📁 {dirName}</Text>
+                        <View key={dirName}>
+                            <View style={styles.drawerSectionHeader}>
+                                <Ionicons name="folder" size={16} color="rgba(255,255,255,0.5)" />
+                                <Text style={styles.drawerSectionTitle}>{dirName}</Text>
+                            </View>
                             {dirTopics.map(topic => (
                                 <Pressable
                                     key={topic.id}
@@ -153,9 +163,7 @@ export const TopicsDrawer = ({
                                     ]}
                                 >
                                     <View style={styles.drawerTopicContent}>
-                                        <Text style={styles.drawerTopicIcon}>
-                                            {topic.topic_type === "voice" ? "🎤" : "💬"}
-                                        </Text>
+                                        {getTopicIcon(topic.topic_type || "text")}
                                         <Text style={[
                                             styles.drawerTopicName,
                                             selectedTopicId === topic.id && styles.drawerTopicNameActive
@@ -164,7 +172,7 @@ export const TopicsDrawer = ({
                                         </Text>
                                     </View>
                                     {selectedTopicId === topic.id && (
-                                        <Text style={styles.checkMark}>✓</Text>
+                                        <Ionicons name="checkmark" size={16} color="#ffffff" />
                                     )}
                                 </Pressable>
                             ))}
@@ -183,7 +191,7 @@ const styles = StyleSheet.create({
         left: 0,
         right: 0,
         bottom: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.6)',
+        backgroundColor: 'rgba(0, 0, 0, 0.85)',
         zIndex: 100,
     },
     drawerOverlayTouchable: {
@@ -195,99 +203,95 @@ const styles = StyleSheet.create({
         left: 0,
         bottom: 0,
         width: DRAWER_WIDTH,
-        backgroundColor: '#14181f',
+        backgroundColor: '#0d0d0d',
         zIndex: 101,
-        borderRightWidth: 1,
-        borderRightColor: 'rgba(255, 255, 255, 0.05)',
         shadowColor: '#000',
         shadowOffset: {
-            width: 2,
+            width: 4,
             height: 0,
         },
-        shadowOpacity: 0.3,
-        shadowRadius: 8,
-        elevation: 10,
+        shadowOpacity: 0.6,
+        shadowRadius: 20,
+        elevation: 20,
     },
     drawerHeader: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        paddingTop: 60,
+        paddingTop: 38,
         paddingHorizontal: 20,
         paddingVertical: 16,
-        backgroundColor: '#1a1f26',
+        backgroundColor: '#141414',
         borderBottomWidth: 1,
-        borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+        borderBottomColor: 'rgba(255, 255, 255, 0.06)',
+    },
+    drawerHeaderLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
     },
     drawerTitle: {
         fontSize: 20,
         fontFamily: 'MyCustomFont',
         color: '#ffffff',
-        fontWeight: '600',
+        fontWeight: '700',
+        letterSpacing: 0.5,
     },
     drawerCloseButton: {
-        width: 32,
-        height: 32,
-        borderRadius: 16,
-        backgroundColor: 'rgba(255, 255, 255, 0.05)',
+        width: 36,
+        height: 36,
+        borderRadius: 18,
+        backgroundColor: 'rgba(255, 255, 255, 0.06)',
         justifyContent: 'center',
         alignItems: 'center',
-    },
-    drawerCloseText: {
-        color: '#ffffff',
-        fontSize: 18,
     },
     drawerContent: {
         paddingBottom: 30,
     },
-    drawerSection: {
-        marginTop: 16,
+    
+    drawerSectionHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 20,
+        paddingVertical: 8,
+        marginBottom: 4,
     },
     drawerSectionTitle: {
         fontSize: 13,
         fontFamily: 'MyCustomFont',
-        color: '#4ecdc4',
+        color: 'rgba(255, 255, 255, 0.5)',
         fontWeight: '600',
-        letterSpacing: 0.3,
-        paddingHorizontal: 16,
-        paddingVertical: 8,
-        backgroundColor: 'rgba(78, 205, 196, 0.1)',
-        marginBottom: 4,
+        letterSpacing: 0.8,
+        textTransform: 'uppercase',
+        marginLeft: 10,
     },
     drawerTopicItem: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        paddingHorizontal: 16,
+        paddingHorizontal: 20,
         paddingVertical: 12,
-        borderBottomWidth: 0.5,
-        borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+        marginHorizontal: 8,
+        borderRadius: 10,
     },
     drawerTopicItemActive: {
-        backgroundColor: 'rgba(78, 205, 196, 0.15)',
+        backgroundColor: 'rgba(255, 255, 255, 0.06)',
     },
     drawerTopicContent: {
         flexDirection: 'row',
         alignItems: 'center',
         flex: 1,
-    },
-    drawerTopicIcon: {
-        fontSize: 20,
-        marginRight: 12,
+        gap: 14,
     },
     drawerTopicName: {
         fontSize: 15,
         fontFamily: 'MyCustomFont',
-        color: '#e0e0e0',
-        letterSpacing: 0.2,
+        color: 'rgba(255, 255, 255, 0.75)',
+        letterSpacing: 0.3,
         flex: 1,
     },
     drawerTopicNameActive: {
-        color: '#4ecdc4',
-    },
-    checkMark: {
-        fontSize: 12,
-        color: 'rgba(148, 163, 184, 0.85)',
-        fontWeight: '400',
+        color: '#ffffff',
+        fontWeight: '600',
     },
 });

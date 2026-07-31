@@ -1,7 +1,7 @@
 import { JSX } from "react";
 import { View } from "react-native-reanimated/lib/typescript/Animated";
 import { BezierCurve } from "../charts/bezierCurve";
-import { CandleChart } from "../charts/candlesChart";
+import { CandleChart } from "../charts/Chart";
 import { OrderBookChart } from "../charts/orderBookChart";
 import { RingDiagram } from "../charts/ringDiagram";
 

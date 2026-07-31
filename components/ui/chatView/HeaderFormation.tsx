@@ -1,7 +1,9 @@
-import { Channel, Group, PersonalChat, Topic } from "@/dto/messenger";
+import Entypo from '@expo/vector-icons/Entypo';
+import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useState } from "react";
-import { Image, Pressable, Settings, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { ImageView } from "../imageView/imageView";
+import { Image, Pressable, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Channel, Group, PersonalChat, Topic } from "../../../dto/messenger";
+import { ImageView } from '../imageView/imageView';
 
 export function HeaderFormation(props: {
     type: "channel" | "group" | "personal_chat";
@@ -10,6 +12,7 @@ export function HeaderFormation(props: {
     permission?: string;
     CURRENT_USER_ID: string;
     onBack?: () => void;
+    onOpenTopics?: () => void; // Добавлен новый пропс
 }) {
     const [imageViewerVisible, setImageViewerVisible] = useState<boolean>(false);
 
@@ -80,27 +83,28 @@ export function HeaderFormation(props: {
             </View>
 
             <View style={styles.headerRight}>
-                {
-                    props.type !== "channel" ? (
-                        <TouchableOpacity style={styles.headerIconButton}>
-                            <Image source={require("@/assets/images/call.png")} style={styles.headerIcon} />
-                        </TouchableOpacity>
-                    ) : (
-                        <TouchableOpacity></TouchableOpacity>
-                    )
-                }
-                {
-                    props.type !== "channel" ? (
-                        <TouchableOpacity style={styles.headerIconButton}>
-                                <Image source={require("@/assets/images/video-call.jpg")} style={styles.headerIcon} />
-                            </TouchableOpacity>
-                    ) : (
-                        <TouchableOpacity></TouchableOpacity>
-                    )
-                }
-                <TouchableOpacity style={styles.headerIconButton}>
-                    <Image source={require("@/assets/images/hamburger-menu.png")} style={styles.headerIcon} />
-                    {props.permission?.slice(0, 3).includes("1") || props.permission?.at(-1) === "1" ? <Settings /> : null}
+                {props.type !== "channel" ? (
+                    <TouchableOpacity style={styles.headerIconButtonTransparent}>
+                        <Image source={require("@/assets/images/call.png")} style={styles.headerIcon} />
+                    </TouchableOpacity>
+                ) : (
+                    <TouchableOpacity 
+                        style={styles.headerIconButtonTransparent}
+                        onPress={props.onOpenTopics} // Вызов открытия топиков
+                    >
+                        <MaterialIcons name="topic" size={24} color="white" />
+                    </TouchableOpacity>
+                )}
+                
+                {props.type !== "channel" ? (
+                    <TouchableOpacity style={styles.headerIconButtonTransparent}>
+                        <Image source={require("@/assets/images/video-call.jpg")} style={styles.headerIcon} />
+                    </TouchableOpacity>
+                ) : null}
+                
+                <TouchableOpacity style={styles.headerIconButtonTransparent}>
+                    <Entypo name="menu" size={24} color="white" />
+                    {props.permission?.slice(0, 3).includes("1") || props.permission?.at(-1) === "1" ? null : null}
                 </TouchableOpacity>
             </View>
 
@@ -113,22 +117,17 @@ export function HeaderFormation(props: {
     );
 }
 
-
 const styles = StyleSheet.create({
-        header: {
+    header: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        paddingTop: 40,
+        paddingTop: 30,
         paddingHorizontal: 16,
         paddingVertical: 12,
         backgroundColor: '#181b22',
         borderBottomWidth: 1,
         borderBottomColor: 'rgba(78, 205, 196, 0.1)',
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.3,
-        shadowRadius: 4,
         elevation: 5,
     },
     
@@ -215,12 +214,12 @@ const styles = StyleSheet.create({
         gap: 8,
     },
     
-    headerIconButton: {
+    headerIconButtonTransparent: {
         padding: 8,
-        borderRadius: 20,
-        backgroundColor: 'rgba(78, 205, 196, 0.1)',
-        borderWidth: 1,
-        borderColor: 'rgba(78, 205, 196, 0.2)',
+        borderRadius: 0,
+        backgroundColor: 'transparent',
+        borderWidth: 0,
+        borderColor: 'transparent',
     },
     
     headerIcon: {
@@ -228,4 +227,4 @@ const styles = StyleSheet.create({
         height: 20,
         tintColor: '#ffffff',
     },
-})
+});

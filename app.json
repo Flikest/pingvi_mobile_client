@@ -7,7 +7,6 @@
     "icon": "./assets/images/PingVi.png",
     "scheme": "pingvifrontend",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.anonymous.PingVi"
@@ -28,26 +27,22 @@
       "favicon": "./assets/images/PingVi.png"
     },
     "plugins": [
-      "expo-router",
-      [
-        "expo-splash-screen",
-        {
-          "image": "./assets/images/PingVi.png",
-          "imageWidth": 200,
-          "resizeMode": "contain",
-          "backgroundColor": "#0a0c10",
-          "dark": {
-            "backgroundColor": "#0a0c10"
-          }
-        }
-      ],
-      "expo-font",
-      "expo-web-browser",
-      "expo-video",
-    ],
+  "expo-router",
+  [
+    "expo-build-properties",
+    {
+      "android": {
+        "newArchEnabled": true
+      },
+      "ios": {
+        "newArchEnabled": true
+      }
+    }
+  ]
+],
     "experiments": {
       "typedRoutes": true,
-      "reactCompiler": true
+      "reactCompiler": false
     }
   }
 }

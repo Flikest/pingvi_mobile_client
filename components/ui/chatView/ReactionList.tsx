@@ -1,7 +1,7 @@
-import { ReactionOnMessage } from "@/dto/messenger";
 import LottieView from "lottie-react-native";
 import React, { useEffect, useRef } from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ReactionOnMessage } from "../../../dto/messenger";
 
 const CURRENT_USER_ID = "YOUR_CURRENT_USER_ID";
 

@@ -1,6 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, LayoutChangeEvent, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import {
+  Animated,
+  Image,
+  LayoutChangeEvent,
+  Modal,
+  PanResponder,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View
+} from 'react-native';
 
 interface ImageMessageProps {
   uris: string[];
@@ -11,14 +23,20 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
   const [viewerVisible, setViewerVisible] = useState<boolean>(false);
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [singleImageRatio, setSingleImageRatio] = useState<number>(9 / 16);
+  const [isZoomed, setIsZoomed] = useState<boolean>(false);
 
   const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = useWindowDimensions();
   const mainScrollRef = useRef<ScrollView>(null);
+  const zoomScrollRef = useRef<ScrollView>(null);
+  const panY = useRef(new Animated.Value(0)).current;
+  const lastOffsetY = useRef(0);
   
   if (!uris || uris.length === 0) return null;
 
   const count = uris.length;
   const GAP = 2;
+  const SWIPE_THRESHOLD = 80;
+  const MAX_DRAG = 200;
 
   useEffect(() => {
     if (count === 1 && uris[0]) {
@@ -40,45 +58,62 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
     }
   };
 
-
-  const getLayoutStyles = (index: number) => {
+  const getItemStyle = (index: number) => {
     if (!containerWidth) return { width: 0, height: 0 };
 
-
     if (count === 1) {
-      return { width: containerWidth, height: containerWidth * singleImageRatio }; 
+      return { width: containerWidth, height: containerWidth * singleImageRatio };
     }
 
     if (count === 2) {
-      return { width: (containerWidth - GAP) / 2, height: containerWidth * 0.65 };
+      const itemWidth = (containerWidth - GAP) / 2;
+      return { width: itemWidth, height: itemWidth };
     }
 
     if (count === 3) {
-      return index === 0 
-        ? { width: containerWidth, height: containerWidth * 0.55 } 
-        : { width: (containerWidth - GAP) / 2, height: containerWidth * 0.45 };
+      if (index === 0) {
+        return { width: containerWidth, height: containerWidth * 0.55 };
+      } else {
+        const itemWidth = (containerWidth - GAP) / 2;
+        return { width: itemWidth, height: containerWidth * 0.45 };
+      }
     }
 
     if (count === 4) {
-      return { width: (containerWidth - GAP) / 2, height: containerWidth * 0.48 };
+      const itemWidth = (containerWidth - GAP) / 2;
+      return { width: itemWidth, height: itemWidth };
     }
 
-    const remainder = count % 3;
+    const columns = 3;
+    const itemWidth = (containerWidth - (GAP * (columns - 1))) / columns;
+    const isLastRow = index >= count - (count % columns || columns);
+    const itemsInLastRow = count % columns || columns;
     
-    if (remainder === 1 && index < 4) {
-      return { width: (containerWidth - GAP) / 2, height: containerWidth * 0.48 };
+    if (isLastRow && itemsInLastRow < columns) {
+      const lastRowItemWidth = (containerWidth - (GAP * (itemsInLastRow - 1))) / itemsInLastRow;
+      return { width: lastRowItemWidth, height: lastRowItemWidth };
     }
 
-    if (index < remainder) {
-      return { width: (containerWidth - GAP) / 2, height: containerWidth * 0.5 };
-    }
-
-    return { width: (containerWidth - GAP * 2) / 3, height: containerWidth * 0.33 };
+    return { width: itemWidth, height: itemWidth };
   };
 
   const openViewer = (index: number) => {
     setActiveIndex(index);
+    panY.setValue(0);
+    setIsZoomed(false);
     setViewerVisible(true);
+  };
+
+  const closeViewer = () => {
+    Animated.timing(panY, {
+      toValue: SCREEN_HEIGHT,
+      duration: 200,
+      useNativeDriver: true,
+    }).start(() => {
+      setViewerVisible(false);
+      panY.setValue(0);
+      setIsZoomed(false);
+    });
   };
 
   const handleScroll = (event: any) => {
@@ -89,16 +124,95 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
     }
   };
 
+  // Обработка скролла в зуме
+  const handleZoomScrollBegin = (event: any) => {
+    const offsetY = event.nativeEvent.contentOffset.y;
+    lastOffsetY.current = offsetY;
+  };
+
+  const handleZoomScroll = (event: any) => {
+    const offsetY = event.nativeEvent.contentOffset.y;
+    setIsZoomed(offsetY > 10 || Math.abs(offsetY - lastOffsetY.current) > 10);
+    lastOffsetY.current = offsetY;
+  };
+
+  // PanResponder для свайпа вниз/вверх
+  const panResponder = PanResponder.create({
+    onStartShouldSetPanResponder: (_, gestureState) => {
+      // Блокируем если зум активен
+      if (isZoomed) return false;
+      return true;
+    },
+    onMoveShouldSetPanResponder: (_, gestureState) => {
+      // Блокируем если зум активен
+      if (isZoomed) return false;
+      
+      // Проверяем, что свайп вертикальный и достаточно амплитудный
+      const isVertical = Math.abs(gestureState.dy) > Math.abs(gestureState.dx) * 1.5;
+      const isEnoughMovement = Math.abs(gestureState.dy) > 10;
+      
+      return isVertical && isEnoughMovement;
+    },
+    onPanResponderGrant: () => {
+      // Блокируем родительские жесты
+      panY.setValue(0);
+    },
+    onPanResponderMove: (_, gestureState) => {
+      // Блокируем родительские жесты
+      const dy = gestureState.dy;
+      
+      // Ограничиваем максимальное смещение
+      const clampedDy = Math.min(Math.max(dy, -MAX_DRAG), MAX_DRAG);
+      
+      // Сопротивление при движении вверх (чтобы было сложнее закрыть вверх)
+      const resistance = dy < 0 ? 0.5 : 1;
+      panY.setValue(clampedDy * resistance);
+    },
+    onPanResponderRelease: (_, gestureState) => {
+      const dy = gestureState.dy;
+      
+      // Закрываем если свайпнули вниз или вверх достаточно сильно
+      if (dy > SWIPE_THRESHOLD || dy < -SWIPE_THRESHOLD) {
+        closeViewer();
+      } else {
+        // Возвращаем на место с пружиной
+        Animated.spring(panY, {
+          toValue: 0,
+          useNativeDriver: true,
+          tension: 300,
+          friction: 30,
+          restSpeedThreshold: 0.1,
+          restDisplacementThreshold: 0.1,
+        }).start();
+      }
+    },
+    onPanResponderTerminate: () => {
+      // Если жест был прерван, возвращаем на место
+      Animated.spring(panY, {
+        toValue: 0,
+        useNativeDriver: true,
+        tension: 300,
+        friction: 30,
+      }).start();
+    },
+  });
+
+  // Обработчик для предотвращения передачи жестов родителю
+  const handleTouchStart = (e: any) => {
+    e.stopPropagation();
+  };
+
   return (
     <View style={styles.tgContainer} onLayout={handleLayout}>
       {containerWidth > 0 && uris.map((uri, index) => {
-        const layout = getLayoutStyles(index);
-        const resizeModeStyle = count === 1 ? 'contain' : 'cover';
+        const layout = getItemStyle(index);
+        const isSingleImage = count === 1;
+        const resizeModeStyle = isSingleImage ? 'contain' : 'cover';
 
         return (
           <TouchableOpacity 
             key={`${uri}-${index}`} 
-            style={[layout, styles.gridItem]}
+            style={[styles.gridItem, layout]}
             activeOpacity={0.9}
             onPress={() => openViewer(index)}
           >
@@ -114,46 +228,101 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
       <Modal
         visible={viewerVisible}
         transparent={true}
-        animationType="fade"
-        onRequestClose={() => setViewerVisible(false)}
+        animationType="none"
+        onRequestClose={closeViewer}
+        supportedOrientations={['portrait', 'landscape']}
       >
-        <View style={styles.modalOverlay}>
-          <View style={styles.header}>
-            <Text style={styles.counterText}>{activeIndex + 1} из {uris.length}</Text>
-            <TouchableOpacity style={styles.closeButton} onPress={() => setViewerVisible(false)}>
-              <Ionicons name="close" size={26} color="#FFFFFF" />
-            </TouchableOpacity>
+        <Animated.View 
+          style={[
+            styles.modalOverlay,
+            {
+              transform: [{ translateY: panY }],
+              opacity: panY.interpolate({
+                inputRange: [-MAX_DRAG, 0, MAX_DRAG],
+                outputRange: [0.8, 1, 0.5],
+                extrapolate: 'clamp',
+              }),
+            }
+          ]}
+          {...panResponder.panHandlers}
+          onTouchStart={handleTouchStart}
+        >
+          {/* Верхняя часть с индикатором прогресса */}
+          <View style={styles.topSection} pointerEvents="none">
+            <View style={styles.progressContainer}>
+              {uris.map((_, index) => (
+                <View 
+                  key={`dot-${index}`}
+                  style={[
+                    styles.progressDot,
+                    index === activeIndex && styles.progressDotActive,
+                  ]}
+                />
+              ))}
+            </View>
           </View>
 
-          <ScrollView
-            ref={mainScrollRef}
-            horizontal
-            pagingEnabled
-            showsHorizontalScrollIndicator={false}
-            onScroll={handleScroll}
-            scrollEventThrottle={16}
-            contentOffset={{ x: activeIndex * SCREEN_WIDTH, y: 0 }}
-            style={styles.viewerScroll}
-          >
-            {uris.map((uri, index) => (
-              <View key={`view-${index}`} style={{ width: SCREEN_WIDTH, height: SCREEN_HEIGHT, justifyContent: 'center' }}>
-                <ScrollView
-                  maximumZoomScale={3}
-                  minimumZoomScale={1}
-                  showsHorizontalScrollIndicator={false}
-                  showsVerticalScrollIndicator={false}
-                  contentContainerStyle={styles.zoomScrollContent}
+          {/* Основное содержимое */}
+          <View style={styles.contentContainer}>
+            <ScrollView
+              ref={mainScrollRef}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              onScroll={handleScroll}
+              scrollEventThrottle={16}
+              contentOffset={{ x: activeIndex * SCREEN_WIDTH, y: 0 }}
+              style={styles.viewerScroll}
+              scrollEnabled={!isZoomed}
+            >
+              {uris.map((uri, index) => (
+                <View 
+                  key={`view-${index}`} 
+                  style={{ width: SCREEN_WIDTH, height: SCREEN_HEIGHT, justifyContent: 'center' }}
                 >
-                  <Image
-                    source={{ uri }}
-                    style={{ width: SCREEN_WIDTH, height: SCREEN_HEIGHT * 0.7 }}
-                    resizeMode="contain"
-                  />
-                </ScrollView>
-              </View>
-            ))}
-          </ScrollView>
-        </View>
+                  <ScrollView
+                    ref={zoomScrollRef}
+                    maximumZoomScale={3}
+                    minimumZoomScale={1}
+                    showsHorizontalScrollIndicator={false}
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={styles.zoomScrollContent}
+                    scrollEnabled={true}
+                    bounces={false}
+                    onScrollBeginDrag={handleZoomScrollBegin}
+                    onScroll={handleZoomScroll}
+                    scrollEventThrottle={16}
+                    onTouchStart={handleTouchStart}
+                  >
+                    <Image
+                      source={{ uri }}
+                      style={{ width: SCREEN_WIDTH, height: SCREEN_HEIGHT * 0.7 }}
+                      resizeMode="contain"
+                    />
+                  </ScrollView>
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+
+          {/* Кнопка закрытия */}
+          <TouchableOpacity 
+            style={styles.closeButton}
+            onPress={closeViewer}
+            activeOpacity={0.7}
+          >
+            <View style={styles.closeButtonCircle}>
+              <Ionicons name="close" size={24} color="#FFFFFF" />
+            </View>
+          </TouchableOpacity>
+
+          {/* Нижняя часть с счетчиком */}
+          <View style={styles.bottomSection} pointerEvents="none">
+            <Text style={styles.counterText}>
+              {activeIndex + 1} / {uris.length}
+            </Text>
+          </View>
+        </Animated.View>
       </Modal>
     </View>
   );
@@ -165,15 +334,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap', 
     justifyContent: 'flex-start',
-    columnGap: 2,
-    rowGap: 2,
-    borderRadius: 14, 
-    overflow: 'hidden', 
     backgroundColor: 'transparent',
   },
   gridItem: {
     overflow: 'hidden',
     backgroundColor: '#1c1c1e',
+    marginBottom: 2,
   },
   image: {
     width: '100%',
@@ -181,27 +347,37 @@ const styles = StyleSheet.create({
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: '#000000e8',
+    backgroundColor: '#000000',
   },
-  header: {
+  contentContainer: {
+    flex: 1,
+  },
+  topSection: {
     position: 'absolute',
     top: 50,
     left: 0,
     right: 0,
-    height: 50,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+    zIndex: 100,
     alignItems: 'center',
     paddingHorizontal: 20,
-    zIndex: 100,
   },
-  counterText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '600',
+  progressContainer: {
+    flexDirection: 'row',
+    gap: 8,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
   },
-  closeButton: {
-    padding: 4,
+  progressDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: 'rgba(255,255,255,0.3)',
+  },
+  progressDotActive: {
+    backgroundColor: '#FFFFFF',
+    width: 20,
   },
   viewerScroll: {
     flex: 1,
@@ -210,5 +386,36 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     height: '100%',
-  }
+  },
+  closeButton: {
+    position: 'absolute',
+    top: 50,
+    right: 20,
+    zIndex: 101,
+  },
+  closeButtonCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  bottomSection: {
+    position: 'absolute',
+    bottom: 40,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 100,
+  },
+  counterText: {
+    color: 'rgba(255,255,255,0.7)',
+    fontSize: 14,
+    fontWeight: '500',
+    backgroundColor: 'rgba(0,0,0,0.3)',
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+    borderRadius: 20,
+  },
 });

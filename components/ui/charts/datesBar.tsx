@@ -1,4 +1,3 @@
-import { CandleDataset } from "@/dto/dto";
 import {
     Group,
     Line,
@@ -8,6 +7,7 @@ import {
 import dayjs from "dayjs";
 import React, { useMemo } from "react";
 import { SharedValue } from "react-native-reanimated";
+import { CandleDataset } from "../../../dto/dto";
 
 const getTimeFormat = (timeframe: string): string => {
     switch(timeframe) {

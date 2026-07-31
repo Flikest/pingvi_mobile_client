@@ -1,7 +1,7 @@
-import { OrderBookData, OrderBookEntry } from "@/dto/dto";
-import { useTradingPairStore } from "@/store/useTradingPairStore";
 import { Canvas, Group, Rect, Text as SkiaText, useFont } from "@shopify/react-native-skia";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { OrderBookData, OrderBookEntry } from "../../../dto/dto";
+import { useTradingPairStore } from "../../../store/useTradingPairStore";
 
 const styles = StyleSheet.create({
     orderBookContainer: {

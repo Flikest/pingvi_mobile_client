@@ -1,7 +1,3 @@
-// ChatView.tsx (исправленная версия)
-import { Channel, Group, Message, PersonalChat, Topic } from "@/dto/messenger";
-import { useReactionsInChat } from "@/store/useReactions";
-import { useUsersInChat } from "@/store/useUsersInChat";
 import dayjs from "dayjs";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -12,14 +8,16 @@ import {
     FlatList,
     GestureResponderEvent,
     KeyboardAvoidingView,
-    PanResponder,
     Platform,
     StyleSheet,
     TouchableOpacity,
-    View,
+    View
 } from "react-native";
 import { useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Channel, Group, Message, PersonalChat, Topic } from "../../../dto/messenger";
+import { useReactionsInChat } from "../../../store/useReactions";
+import { useUsersInChat } from "../../../store/useUsersInChat";
 import { MessageInfoPopup } from "../modals/MessageInfo";
 import { DateSeparator } from "./DateSeparator";
 import { HeaderFormation } from "./HeaderFormation";
@@ -30,7 +28,7 @@ import { CHANNEL_TOPICS, CURRENT_USER_ID } from "./types";
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const DRAWER_WIDTH = SCREEN_WIDTH * 0.8;
-const HEADER_HEIGHT = 90;
+const HEADER_HEIGHT = 80;
 
 export function ChatView(props: {
     type: 'personal_chat' | 'group' | 'channel',
@@ -41,15 +39,15 @@ export function ChatView(props: {
     const [selectedTopicId, setSelectedTopicId] = useState<string | null>(CHANNEL_TOPICS[0].id);
     const [isDrawerVisible, setIsDrawerVisible] = useState<boolean>(false);
     const [currentTopic, setCurrentTopic] = useState<Topic | null>(null);
-    const [answer, setAnswer] = useState<Message | null>(null)
-
+    
     const [isPopupVisible, setIsPopupVisible] = useState<boolean>(false);
     const opacity = useSharedValue(0);
-
+    
     const drawerAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
     const overlayAnim = useRef(new Animated.Value(0)).current;
-
+    
     const [messages, setMessages] = useState<Message[]>([]);
+    const [answer, setAnswer] = useState<Message | null>(messages[3])
     
     const [isScrolling, setIsScrolling] = useState(false);
     const [isAtBottom, setIsAtBottom] = useState(true);
@@ -91,32 +89,6 @@ export function ChatView(props: {
             setTimeout(scrollToEnd, 100);
         }
     }, [messages]);
-
-    const panResponder = useRef(
-        PanResponder.create({
-            onMoveShouldSetPanResponder: (_, gestureState) => {
-                const isRightSwipe = gestureState.dx > 20 && Math.abs(gestureState.dy) < 30;
-                return isRightSwipe && !isScrolling;
-            },
-            onPanResponderGrant: () => {},
-            onPanResponderMove: (_, gestureState) => {
-                if (gestureState.dx > 0 && !isDrawerVisible) {
-                    const progress = Math.min(gestureState.dx / DRAWER_WIDTH, 1);
-                    drawerAnim.setValue(-DRAWER_WIDTH + (gestureState.dx * 0.8));
-                    overlayAnim.setValue(progress * 0.8);
-                    
-                    if (progress > 0.3) {
-                        openDrawer();
-                    }
-                }
-            },
-            onPanResponderRelease: (_, gestureState) => {
-                if (gestureState.dx > 30 && !isDrawerVisible) {
-                    openDrawer();
-                }
-            },
-        })
-    ).current;
 
     useEffect(() => {
         const backAction = () => {
@@ -345,6 +317,10 @@ export function ChatView(props: {
                     {
                         type: "ring",
                         message: "https://samplelib.com/mp4/sample-10s-h265.mp4"
+                    },
+                    {
+                        type: "text",
+                        messages: "$$x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$$"
                     }
                 ]),
                 is_my: false,
@@ -386,7 +362,7 @@ export function ChatView(props: {
                 id: "0001232122",
                 chat_id: selectedTopicId || props.community.id,
                 sender_id: CURRENT_USER_ID,
-                message: JSON.stringify([{type:"video", message: ["https://samplelib.com/mp4/sample-15s.mp4","https://samplelib.com/mp4/sample-15s.mp4"]}]),
+                message: JSON.stringify([{type:"video", message: ["https://samplelib.com/mp4/sample-15s.mp4", "https://samplelib.com/mp4/sample-15s.mp4", "https://samplelib.com/mp4/sample-15s.mp4", "https://samplelib.com/mp4/sample-15s.mp4", "https://samplelib.com/mp4/sample-15s.mp4"]}]),
                 is_my: true,
                 reply_to_id: "",
                 created_at: Date.now().toString(),
@@ -396,7 +372,7 @@ export function ChatView(props: {
                 id: "0001232123",
                 chat_id: selectedTopicId || props.community.id,
                 sender_id: CURRENT_USER_ID,
-                message: JSON.stringify([{type:"image", message: ["https://i.pinimg.com/736x/fe/36/18/fe361875a7911fdf32e7cee297ee573f.jpg", "https://i.pinimg.com/736x/9e/17/0c/9e170cf03d95a726bedb4dd7dfbb8366.jpg", "https://i.pinimg.com/736x/18/79/86/187986ae105aa91dd97e8a7a59450bd7.jpg"]}]),
+                message: JSON.stringify([{type:"image", message: ["https://i.pinimg.com/736x/fe/36/18/fe361875a7911fdf32e7cee297ee573f.jpg", "https://i.pinimg.com/736x/9e/17/0c/9e170cf03d95a726bedb4dd7dfbb8366.jpg", "https://i.pinimg.com/736x/18/79/86/187986ae105aa91dd97e8a7a59450bd7.jpg", "https://i.pinimg.com/736x/fe/36/18/fe361875a7911fdf32e7cee297ee573f.jpg", "https://i.pinimg.com/736x/9e/17/0c/9e170cf03d95a726bedb4dd7dfbb8366.jpg"]}]),
                 is_my: true,
                 reply_to_id: "",
                 created_at: Date.now().toString(),
@@ -409,12 +385,12 @@ export function ChatView(props: {
                 message: JSON.stringify([
                     {
                         type: "text",
-                        message: "**Жирный текст** и __курсив__ и ~~зачеркивание~~ и `код`\n\nА это обычный текст после"
+                        message: "> __Жирный текст__ и *курсив* и ~~зачеркивание~~ и код \n\nА это обычный текст после"
                     },
                     {
                         type: "text",
                         message:`\`\`\`javascript
-                            const hello = 'world';
+                            const hello = "world";
                             console.log(hello);
                             \`\`\``
                     },
@@ -663,7 +639,7 @@ export function ChatView(props: {
             style={styles.container}
             keyboardVerticalOffset={Platform.OS === 'ios' ? HEADER_HEIGHT + insets.top : 0}
         >
-            <View style={styles.container} {...panResponder.panHandlers}>
+            <View style={styles.container}>
                 <View style={styles.headerWrapper}>
                     <HeaderFormation
                         type={props.type}
@@ -671,6 +647,7 @@ export function ChatView(props: {
                         CURRENT_USER_ID={CURRENT_USER_ID}
                         topic={currentTopic}
                         onBack={props.onBack}
+                        onOpenTopics={props.type === "channel" ? openDrawer : undefined}
                     />
                 </View>
 
@@ -722,10 +699,17 @@ export function ChatView(props: {
                 </View>
 
                 <View style={styles.inputWrapper}>
-                    <InputFormation
-                        answerMessage={answer}
-                        onSend={onSendMessage}
-                    />
+                    <KeyboardAvoidingView 
+                        style={{backgroundColor: '#0a0c1000'}}
+                        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}    
+                    >
+                        <InputFormation
+                            answerMessage={answer}
+                            onSend={onSendMessage}
+                            onCancelAnswer={() => setAnswer(null)}
+                        />
+                    </KeyboardAvoidingView>
                 </View>
 
                 {isPopupVisible && selectedMessage && (
@@ -771,7 +755,7 @@ const styles = StyleSheet.create({
     },
     headerWrapper: {
         height: HEADER_HEIGHT,
-        backgroundColor: '#0a0c10',
+        backgroundColor: '#0a0c1000',
         zIndex: 10,
     },
     listWrapper: {
@@ -779,7 +763,7 @@ const styles = StyleSheet.create({
         backgroundColor: '#0a0c10',
     },
     inputWrapper: {
-        backgroundColor: '#0a0c10',
+        backgroundColor: '#0a0c1004',
     },
     listContent: {
         paddingHorizontal: 12,

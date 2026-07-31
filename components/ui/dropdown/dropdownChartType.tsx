@@ -1,49 +1,49 @@
-import { Bars } from "@/assets/svg/bars";
-import { BaseLine } from "@/assets/svg/baseLine";
-import { ClusterVolume } from "@/assets/svg/clusterVolume";
-import { Columns } from "@/assets/svg/columns";
-import { EmptyCandle } from "@/assets/svg/emptyСandles";
-import { HeikkenAshi } from "@/assets/svg/heikenAshi";
-import { JapaneseCandles } from "@/assets/svg/japaneseCandles";
-import { Kagi } from "@/assets/svg/kagi";
-import { LineSVG } from "@/assets/svg/line";
-import { LinearBreakthrough } from "@/assets/svg/linearBreakthrough";
-import { LineWithDots } from "@/assets/svg/lineWithDots";
-import { MinMax } from "@/assets/svg/minMax";
-import { Range } from "@/assets/svg/range";
-import { Renko } from "@/assets/svg/renko";
-import { Scope } from "@/assets/svg/scope";
-import { ScopeHLC } from "@/assets/svg/scopeHLC";
-import { SessionVolumeProfile } from "@/assets/svg/sessionVolumeProfile";
-import { SteppedLine } from "@/assets/svg/steppedLine";
-import { TimePriceOpportunity } from "@/assets/svg/timePriceOpportunity";
-import { VolumeCandles } from "@/assets/svg/volumeCandles";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Dropdown } from "react-native-element-dropdown";
 import { JSX } from "react/jsx-runtime";
+import { Bars } from "../../../assets/svg/bars";
+import { BaseLine } from "../../../assets/svg/baseLine";
+import { ClusterVolume } from "../../../assets/svg/clusterVolume";
+import { Columns } from "../../../assets/svg/columns";
+import { EmptyCandle } from "../../../assets/svg/emptyСandles";
+import { HeikkenAshi } from "../../../assets/svg/heikenAshi";
+import { JapaneseCandles } from "../../../assets/svg/japaneseCandles";
+import { Kagi } from "../../../assets/svg/kagi";
+import { LineSVG } from "../../../assets/svg/line";
+import { LinearBreakthrough } from "../../../assets/svg/linearBreakthrough";
+import { LineWithDots } from "../../../assets/svg/lineWithDots";
+import { MinMax } from "../../../assets/svg/minMax";
+import { Range } from "../../../assets/svg/range";
+import { Renko } from "../../../assets/svg/renko";
+import { Scope } from "../../../assets/svg/scope";
+import { ScopeHLC } from "../../../assets/svg/scopeHLC";
+import { SessionVolumeProfile } from "../../../assets/svg/sessionVolumeProfile";
+import { SteppedLine } from "../../../assets/svg/steppedLine";
+import { TimePriceOpportunity } from "../../../assets/svg/timePriceOpportunity";
+import { VolumeCandles } from "../../../assets/svg/volumeCandles";
 
-enum ChartType {
-    BARS,
-    JAPANESE_CANDLES,
-    EMPTY_CANDLES,
-    VOLUME_CANDLES,
-    LINE,
-    LINE_WITH_DOTS,
-    STEPPED_LINE,
-    SCOPE,
-    SCOPE_HLC,
-    BASE_LINE,
-    COLUMNS,
-    MIN_MAX,
-    CLUSTER_VOLUME,
-    TIME_PRICE_OPPORTUNITY,
-    SESSION_VOLUME_PROFILE,
-    HEIKEN_ASHI,
-    RENKO,
-    LINEAR_BREAKTHROUGH,
-    KAGI,
-    RANGE
+export enum ChartType {
+    BARS = "bars",
+    JAPANESE_CANDLES = "japanese_candles",
+    EMPTY_CANDLES = "empty_candles",
+    VOLUME_CANDLES = "volume_candles",
+    LINE = "line",
+    LINE_WITH_DOTS = "line_with_dots",
+    STEPPED_LINE = "stepped_line",
+    SCOPE = "scope",
+    SCOPE_HLC = "scope_hlc",
+    BASE_LINE = "base_line",
+    COLUMNS = "columns",
+    MIN_MAX = "min_max",
+    CLUSTER_VOLUME = "cluster_volume",
+    TIME_PRICE_OPPORTUNITY = "time_price_opportunity",
+    SESSION_VOLUME_PROFILE = "session_volume_profile",
+    HEIKEN_ASHI = "heiken_ashi",
+    RENKO = "renko",
+    LINEAR_BREAKTHROUGH = "linear_breakthrough",
+    KAGI = "kagi",
+    RANGE = "range"
 };
 
 const chartTypeConfig: Record<ChartType, { svg: () => JSX.Element, label: string }> = {
@@ -71,11 +71,15 @@ const chartTypeConfig: Record<ChartType, { svg: () => JSX.Element, label: string
 
 const data = Object.entries(chartTypeConfig).map(([key, config]) => ({
     label: config.label,
-    value: Number(key) as ChartType,
+    value: key as ChartType,
     svg: config.svg
 }));
 
-export const DropdownChartType = () => {
+interface DropdownChartTypeProps {
+    onTypeChange: (selectedType: ChartType) => void;
+}
+
+export const DropdownChartType = ({ onTypeChange }: DropdownChartTypeProps) => {
     const [value, setValue] = useState(data[1].value);
     
     const selectedItem = data.find(item => item.value === value);
@@ -91,7 +95,10 @@ export const DropdownChartType = () => {
                 labelField="label"
                 valueField="value"
                 value={value}
-                onChange={(item) => setValue(item.value)}
+                onChange={(item) => {
+                    setValue(item.value);
+                    onTypeChange(item.value);
+                }}
                 maxHeight={300}
                 containerStyle={styles.dropdownContainer}
                 itemContainerStyle={styles.itemContainer}

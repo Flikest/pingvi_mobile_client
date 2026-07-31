@@ -1,21 +1,21 @@
-import { Indikators } from "@/assets/svg/indicators";
-import { Settings } from "@/assets/svg/settings";
-import { CandleChart } from "@/components/ui/charts/candlesChart";
-import { OrderBookChart } from "@/components/ui/charts/orderBookChart";
-import { DropdownChartType } from "@/components/ui/dropdown/dropdownChartType";
-import { DropDownTimeFrame } from "@/components/ui/dropdown/dropdownTimeFrame";
-import { ModalChartSettings } from "@/components/ui/modals/chartSettings";
-import { TapBarInCoinPage } from "@/components/ui/tabBars/tapBarInCoinPage";
-import { CandleDataset } from "@/dto/dto";
-import { useTradingPairStore } from "@/store/useTradingPairStore";
-import { useVisitbeChartSettingsModal } from "@/store/useVisibleChartSettingsModal";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SvgUri } from "react-native-svg";
+import { Indikators } from "../assets/svg/indicators";
+import { Settings } from "../assets/svg/settings";
+import { Chart } from "../components/ui/charts/Chart";
+import { OrderBookChart } from "../components/ui/charts/orderBookChart";
+import { ChartType, DropdownChartType } from "../components/ui/dropdown/dropdownChartType";
+import { DropDownTimeFrame } from "../components/ui/dropdown/dropdownTimeFrame";
+import { ModalChartSettings } from "../components/ui/modals/chartSettings";
+import { TapBarInCoinPage } from "../components/ui/tabBars/tapBarInCoinPage";
+import { CandleDataset } from "../dto/dto";
+import { useTradingPairStore } from "../store/useTradingPairStore";
+import { useVisitbeChartSettingsModal } from "../store/useVisibleChartSettingsModal";
 
 
-const generateMockData = (intervalSeconds: number, count: number): CandleDataset[] => {
+export const generateMockData = (intervalSeconds: number, count: number): CandleDataset[] => {
     const startTime = 1704101400; // 09:30:00
     const data: CandleDataset[] = [];
     let price = 100;
@@ -36,9 +36,9 @@ const generateMockData = (intervalSeconds: number, count: number): CandleDataset
 };
 
 // Использование
-const mockData1s = generateMockData(1, 100);    // 1 час секундных данных
-const mockData1 = generateMockData(60, 100);   // 1 день минутных данных
-const mockData1h = generateMockData(3600, 100);  // 1 месяц часовых данных
+const mockData1s = generateMockData(1, 100);
+const mockData1 = generateMockData(60, 100);
+const mockData1h = generateMockData(3600, 100);
 const styles = StyleSheet.create({
     container: {
         alignSelf: "center",
@@ -110,10 +110,8 @@ const CoinPage = () => {
   const widht = useWindowDimensions().width;
   const height = useWindowDimensions().height;
 
-  // заменить на вызов к апи
   const exchange = "Binance"
 
-  // заменить на вызов к api
   const coinParagraph = "Bitcoin (BTC) is the first decentralized digital currency (cryptocurrency), created in 2009 by Satoshi Nakamoto, operating without a central bank or administrator. It uses blockchain technology to securely store transactions on an open ledger, enabling peer-to-peer payments without intermediaries, with a limited supply of 21 million coins."
 
 
@@ -123,6 +121,14 @@ const CoinPage = () => {
   const setVisibleChartSettingsModal = useVisitbeChartSettingsModal().setModalVisible
 
   const [chapter, setChapter] = useState(0)
+
+  const [currentChartType, setCurrentChartType] = useState<ChartType>(ChartType.JAPANESE_CANDLES);
+  
+  const handleChartTypeChange = (type: ChartType) => {
+      setCurrentChartType(type);
+      console.log("Выбранный тип графика в родителе:", type);
+  };
+
 
   const color = mockData1[mockData1.length - 1].close > mockData1[mockData1.length - 1].open ? "#4ebe19" : "#921f1f"
   return (
@@ -147,7 +153,7 @@ const CoinPage = () => {
             </View>
 
             <View style={styles.settingsBarInfo}>
-              <DropdownChartType/>
+              <DropdownChartType onTypeChange={handleChartTypeChange}/>
             </View>
 
             <View style={styles.settingsBarInfo}>
@@ -164,7 +170,7 @@ const CoinPage = () => {
             </View>
           </View>
 
-          <CandleChart data={mockData1} timeframe="1d" />
+          <Chart data={mockData1} timeframe="1d" chartType={currentChartType}/>
 
     
           <OrderBookChart 

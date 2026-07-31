@@ -1,20 +1,19 @@
-import { ProposalToCreateWallet } from "@/components/ui/buttons/proposalToCreateWallet";
-import { BezierCurve } from "@/components/ui/charts/bezierCurve";
-import { Histograms } from "@/components/ui/charts/histogram";
-import { RingDiagram } from "@/components/ui/charts/ringDiagram";
-import { Header } from "@/components/ui/header/header";
-import { HistoryView } from "@/components/ui/history/history";
-import { RecomendedAssets } from "@/components/ui/recomendedAssets/recomendedAssets";
-import { TapBarInInvestingBagPage } from "@/components/ui/tabBars/tabBarInInvestingBagPage";
-import { Trade } from "@/components/ui/trade/trade";
-import { YourAssets } from "@/components/ui/yourAssets/yourAssets";
-import { YourAsset } from "@/dto/dto";
-import { useHasSeedPhrase } from "@/utils/seed/usehasSeedPhrase";
-import { useCanvasSize } from "@shopify/react-native-skia";
 import { linkTo } from "expo-router/build/global-state/routing";
 import React, { useEffect, useRef, useState } from "react";
 import { BackHandler, Image, NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { ProposalToCreateWallet } from "../components/ui/buttons/proposalToCreateWallet";
+import { BezierCurve } from "../components/ui/charts/bezierCurve";
+import { Histograms } from "../components/ui/charts/histogram";
+import { RingDiagram } from "../components/ui/charts/ringDiagram";
+import { Header } from "../components/ui/header/header";
+import { HistoryView } from "../components/ui/history/history";
+import { RecomendedAssets } from "../components/ui/recomendedAssets/recomendedAssets";
+import { TapBarInInvestingBagPage } from "../components/ui/tabBars/tabBarInInvestingBagPage";
+import { Trade } from "../components/ui/trade/trade";
+import { YourAssets } from "../components/ui/yourAssets/yourAssets";
+import { YourAsset } from "../dto/dto";
+import { useHasSeedPhrase } from "../utils/seed/usehasSeedPhrase";
 
 const style = StyleSheet.create({
     history: {
@@ -190,8 +189,6 @@ function Wallet() {
     const [isTapBarVisible, setIsTapBarVisible] = useState(true);
     const lastScrollY = useRef(0);
 
-    const {ref, size} = useCanvasSize()
-    const sectorColors: string[] = randomColors(assets.length)
     const [infoGraphikType, setInfoGraphikType] = useState(InfoGraphikTypeEnum.bezier)
 
     useEffect(() => {
@@ -217,12 +214,8 @@ function Wallet() {
     console.log(`Индекс: ${index}`);
     console.log(`Количество: ${value}`);
     console.log(`Общая стоимость: ${totalPrice}`);
-    
-    // TODO добавить запрос к серверу
   };
 
-
-    // Обработчик скролла с правильной типизацией
     const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
         const currentOffsetY = event.nativeEvent.contentOffset.y;
         // Определяем направление скролла
@@ -259,7 +252,7 @@ function Wallet() {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
             >
-                <View style={{marginTop: 140, paddingBottom: 15}}>
+                <View style={{paddingBottom: 15}}>
                     <TextInput 
                         placeholder="search assets" 
                         style={style.searchAssets}
@@ -334,14 +327,5 @@ function Wallet() {
         </View>
     )
 }
-
-function randomColors (n: number): string[] {
-    const result: string[] = [];
-    for (let i = 0; i < n; i++) {
-        const randomColor = Math.floor(Math.random() * 16777215).toString(16);
-        result.push(randomColor);
-    };
-    return result;
-} 
 
 export default Wallet;

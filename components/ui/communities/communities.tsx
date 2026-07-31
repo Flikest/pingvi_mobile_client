@@ -1,8 +1,9 @@
-import { Channel, Group, PersonalChat, StartСommunitiesData } from "@/dto/messenger";
+import Feather from '@expo/vector-icons/Feather';
 import dayjs from "dayjs";
 import 'dayjs/locale/ru';
 import { useRef, useState } from "react";
 import { Animated, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Channel, Group, PersonalChat, StartСommunitiesData } from "../../../dto/messenger";
 import { CreateCommunity } from "../modals/createCommunity";
 
 dayjs.locale('en');
@@ -34,9 +35,11 @@ export function CommunitiesList(props: {
   const [searchQuery, setSearchQuery] = useState('');
   const [isModalVisible, setIsModalVisible] = useState<boolean>(false);
   const [isAtTop, setIsAtTop] = useState(true);
+  const [isFocused, setIsFocused] = useState(false);
   
   const buttonAnim = useRef(new Animated.Value(1)).current;
   const searchAnim = useRef(new Animated.Value(1)).current;
+  const inputAnim = useRef(new Animated.Value(0)).current;
 
   const filteredCommunities = props.communities.filter(community => {
     if (community.type === 'personal_chat') {
@@ -81,11 +84,30 @@ export function CommunitiesList(props: {
   };
 
   const handleCreateCommunity = (type: 'group' | 'channel', data: any) => {
-    // Здесь вы можете обновить список сообществ
     console.log('Created:', type, data);
     if (props.onCreateCommunity) {
       props.onCreateCommunity(type, data.name);
     }
+  };
+
+  const handleFocus = () => {
+    setIsFocused(true);
+    Animated.spring(inputAnim, {
+      toValue: 1,
+      useNativeDriver: false,
+      tension: 80,
+      friction: 8,
+    }).start();
+  };
+
+  const handleBlur = () => {
+    setIsFocused(false);
+    Animated.spring(inputAnim, {
+      toValue: 0,
+      useNativeDriver: false,
+      tension: 80,
+      friction: 8,
+    }).start();
   };
 
   return (
@@ -113,13 +135,54 @@ export function CommunitiesList(props: {
         ]}
       >
         <View style={styles.searchContainer}>
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search communities..."
-            placeholderTextColor="#6b7280"
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-          />
+          <Animated.View 
+            style={[
+              styles.searchInputWrapper,
+              {
+                borderColor: inputAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: ['rgba(255,255,255,0.06)', '#4ecdc4']
+                }),
+                shadowOpacity: inputAnim,
+                shadowRadius: inputAnim.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0, 12]
+                }),
+              }
+            ]}
+          >
+            <Feather 
+              name="search" 
+              size={20} 
+              color={isFocused ? '#4ecdc4' : '#6b7280'} 
+              style={styles.searchIcon} 
+            />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search communities..."
+              placeholderTextColor="#6b7280"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              onFocus={handleFocus}
+              onBlur={handleBlur}
+            />
+            {searchQuery.length > 0 && (
+              <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearButton}>
+                <Feather name="x" size={18} color="#6b7280" />
+              </TouchableOpacity>
+            )}
+          </Animated.View>
+          
+          <TouchableOpacity 
+            style={styles.filterButton} 
+            activeOpacity={0.7}
+          >
+            <Feather 
+              name="filter" 
+              size={22} 
+              color={searchQuery.length > 0 ? '#4ecdc4' : '#ffffff'} 
+            />
+          </TouchableOpacity>
         </View>
       </Animated.View>
 
@@ -141,7 +204,7 @@ export function CommunitiesList(props: {
               onPress={() => props.onClick(community)}
               activeOpacity={0.7}
             >
-              <СommunitiesCard communities={community} />
+              <CommunitiesCard communities={community} />
             </TouchableOpacity>
           ))
         )}
@@ -166,7 +229,7 @@ export function CommunitiesList(props: {
         <TouchableOpacity 
           style={styles.floatingButtonTouch}
           activeOpacity={0.8}
-          onPress={() => setIsModalVisible(true)} // Добавлен обработчик
+          onPress={() => setIsModalVisible(true)}
         >
           <Text style={styles.floatingButtonText}>+</Text>
         </TouchableOpacity>
@@ -181,15 +244,14 @@ export function CommunitiesList(props: {
   );
 }
 
-
-function СommunitiesCard(props: {communities: StartСommunitiesData}) {
+function CommunitiesCard(props: {communities: StartСommunitiesData}) {
   const { type, communities, last_message, sended_at } = props.communities;
   
   switch (type) {
     case "personal_chat": {
       const personalChat = communities as PersonalChat;
       const username = `User ${personalChat.user1_id === 'current_user' ? personalChat.user2_id : personalChat.user1_id}`;
-      const avatarUrl = personalChat.avatar[0] !== undefined ? personalChat.avatar[0] :"https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS_hkWMCbaE_m72r2zEd7wjFUJWDo7Iuj7-YQ&s";
+      const avatarUrl = personalChat.avatar[0] !== undefined ? personalChat.avatar[0] : "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS_hkWMCbaE_m72r2zEd7wjFUJWDo7Iuj7-YQ&s";
       
       return (
         <View style={styles.cardContainer}>
@@ -300,7 +362,6 @@ function СommunitiesCard(props: {communities: StartСommunitiesData}) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    marginTop: 135,
     backgroundColor: '#0a0c10',
   },
   
@@ -316,21 +377,54 @@ const styles = StyleSheet.create({
   
   searchContainer: {
     flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 16,
-    paddingBottom: 12,
+    paddingBottom: 16,
+    gap: 12,
+  },
+  
+  searchInputWrapper: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#14181f',
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    height: 48,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+    shadowColor: '#4ecdc4',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    elevation: 0,
+  },
+  
+  searchIcon: {
+    marginRight: 12,
   },
   
   searchInput: {
     flex: 1,
-    backgroundColor: '#14181f',
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    fontSize: 14,
+    fontSize: 15,
     fontFamily: 'MyCustomFont',
     color: '#ffffff',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
+    paddingVertical: 12,
+    paddingHorizontal: 0,
+  },
+  
+  clearButton: {
+    padding: 4,
+    marginLeft: 4,
+  },
+  
+  filterButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'transparent',
   },
   
   scrollContent: {
@@ -383,8 +477,6 @@ const styles = StyleSheet.create({
     height: 52,
     borderRadius: 26,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   
   avatarPlaceholder: {
@@ -394,8 +486,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#4ecdc4',
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
   },
   
   avatarPlaceholderText: {
@@ -529,77 +619,4 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: -2,
   },
-  
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.8)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  
-  modalContent: {
-    width: '80%',
-    backgroundColor: '#14181f',
-    borderRadius: 20,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.05)',
-  },
-  
-  modalTitle: {
-    fontSize: 20,
-    fontFamily: 'MyCustomFont',
-    color: '#ffffff',
-    fontWeight: '600',
-    textAlign: 'center',
-    marginBottom: 20,
-  },
-  
-  typeSelector: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 20,
-  },
-  
-  typeButton: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255, 255, 255, 0.05)',
-    alignItems: 'center',
-  },
-  
-  typeButtonActive: {
-    backgroundColor: '#4ecdc4',
-  },
-  
-  typeButtonText: {
-    fontSize: 14,
-    fontFamily: 'MyCustomFont',
-    color: '#ffffff',
-  },
-  
-  modalInput: {
-    backgroundColor: '#0a0c10',
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    fontSize: 16,
-    fontFamily: 'MyCustomFont',
-    color: '#ffffff',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    marginBottom: 20,
-  },
-  
-  modalButtons: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  
-  modalButton: {
-    flex: 1,
-    paddingVertical: 12,
-  }
-})
+});

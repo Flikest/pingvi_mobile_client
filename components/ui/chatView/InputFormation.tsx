@@ -1,33 +1,26 @@
-import { Block, Message } from "@/dto/messenger";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
     Animated,
-    Dimensions,
     Image,
     Keyboard,
-    KeyboardAvoidingView,
     LayoutAnimation,
-    Platform,
     StyleSheet,
-    TextInput,
-    TouchableOpacity,
-    UIManager,
+    TextInput, TouchableOpacity,
     View
-} from "react-native";
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+} from 'react-native';
+import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler';
 import { ImageLibraryOptions, launchImageLibrary } from 'react-native-image-picker';
-import { CurrentMessageTypeImage } from "./types";
+import { CurrentMessageTypeImage } from './types';
 
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-    UIManager.setLayoutAnimationEnabledExperimental(true);
-}
-
-const {height} = Dimensions.get("window")
+export type Block = {
+    message: string;
+    type: string;
+};
 
 interface InputFormationProps {
-    onSend: () => void;
-    answerMessage: Message | null;
-    onCancelAnswer?: () => void;   
+    onSend: (blocks: Block[]) => void;
+    answerMessage?: { is_my: boolean; message: string } | null;
+    onCancelAnswer: () => void;
 }
 
 export const InputFormation = React.memo(({ 
@@ -36,79 +29,85 @@ export const InputFormation = React.memo(({
     onCancelAnswer,
 }: InputFormationProps) => {
     const [currentMessageType, setCurrentMessageType] = useState<string>(CurrentMessageTypeImage.Voice);
-    const [value, setValue] = useState<Block[]>([]);
-    const [text, setText] = useState<string>("");
+    
+    const [value, setValue] = useState<Block[]>([{ message: '', type: 'text' }]);
     const [isFocused, setIsFocused] = useState<boolean>(false);
     const [isExpanded, setIsExpanded] = useState<boolean>(false);
     const [isOverflowing, setIsOverflowing] = useState<boolean>(false);
+    const [imageUrl, setImageUrl] = useState<string[]>();
 
-    const [imageUrl, setImageUrl] = useState<string[]>()
+    const inputsRef = useRef<{ [key: number]: TextInput | null }>({});
+    const selectionsRef = useRef<{ [key: number]: number }>({});
+    const animatedValue = useRef(new Animated.Value(0)).current;
 
     const selectImage = async () => {
-        const options: ImageLibraryOptions = {
-          mediaType: 'mixed',
-          quality: 1,      
-          selectionLimit: 1,
-          includeBase64: false,
-        };
-
+        const options: ImageLibraryOptions = { mediaType: 'mixed', quality: 1, selectionLimit: 1, includeBase64: false };
         const response = await launchImageLibrary(options);
-
-        if (response.didCancel) {
-          console.log('Пользователь отменил выбор');
-        } else if (response.errorCode) {
-          console.log('Ошибка ImagePicker: ', response.errorMessage);
-        } else if (response.assets && response.assets.length > 0) {
-            const urls: string[] = []
-            response.assets.forEach((asset) => {
-                urls.push(asset.uri as string)
-            });
-
+        if (response.assets && response.assets.length > 0) {
+            const urls: string[] = [];
+            response.assets.forEach((asset) => urls.push(asset.uri as string));
             setImageUrl(urls);
         }
     };
 
-    
-    const inputRef = useRef<TextInput>(null);
-    const animatedValue = useRef(new Animated.Value(0)).current;
-
     useEffect(() => {
-        Animated.timing(animatedValue, {
-            toValue: answerMessage ? 1 : 0,
-            duration: 200,
-            useNativeDriver: true, 
-        }).start();
+        Animated.timing(animatedValue, { toValue: answerMessage ? 1 : 0, duration: 200, useNativeDriver: true }).start();
     }, [answerMessage, animatedValue]);
 
-    const checkOverflow = useCallback(() => {
-        if (inputRef.current) {
-            inputRef.current.measure((x, y, width, height) => {
-                const overflow = height > 110;
-                setIsOverflowing(overflow);
-                if (!overflow && isExpanded) {
-                    setIsExpanded(false);
-                }
-            });
+    const checkOverflow = useCallback((contentWidth: number, contentHeight: number) => {
+        const overflow = contentHeight > 110;
+        if (overflow !== isOverflowing) {
+            setIsOverflowing(overflow);
         }
-    }, [isExpanded]);
+        if (!overflow && isExpanded) {
+            LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+            setIsExpanded(false);
+        }
+    }, [isExpanded, isOverflowing]);
 
-    useEffect(() => {
-        checkOverflow();
-    }, [text, checkOverflow]);
+    const handleTextChange = (index: number, textValue: string) => {
+        setValue(prev => prev.map((block, i) => i === index ? { ...block, message: textValue } : block));
+        console.log(value)
+    };
+
+    const handleEnter = (index: number, currentText: string, selectionStart: number) => {
+        const textBeforeCursor = currentText.substring(0, selectionStart);
+        const textAfterCursor = currentText.substring(selectionStart);
+
+        const updatedBlocks = [...value];
+        updatedBlocks[index] = { ...updatedBlocks[index], message: textBeforeCursor };
+        updatedBlocks.splice(index + 1, 0, { message: textAfterCursor, type: 'text' });
+        
+        setValue(updatedBlocks);
+
+        setTimeout(() => {
+            inputsRef.current[index + 1]?.focus();
+        }, 40);
+    };
+
+    const handleKeyPress = (index: number, e: any, currentText: string) => {
+        if (e.nativeEvent.key === 'Backspace' && currentText.length === 0 && index > 0) {
+            const updatedBlocks = [...value];
+            updatedBlocks.splice(index, 1);
+            setValue(updatedBlocks);
+
+            setTimeout(() => {
+                inputsRef.current[index - 1]?.focus();
+            }, 40);
+        }
+    };
 
     const handleSend = () => {
-        if (text.trim()) {
-            onSend();
-            setText("");
+        const hasText = value.some(block => block.message.trim().length > 0);
+        if (hasText) {
+            onSend(value);
+            setValue([{ message: '', type: 'text' }]);
             Keyboard.dismiss();
-            if (isExpanded) {
-                setIsExpanded(false);
-            }
+            if (isExpanded) setIsExpanded(false);
         }
     };
 
     const onRecordVoice = () => { console.log("Recording voice..."); };
-    const onAddImage = () => { console.log("Adding image..."); };
     const onRecordRing = () => { console.log("Recording ring..."); };
 
     const panGesture = Gesture.Pan()
@@ -127,16 +126,8 @@ export const InputFormation = React.memo(({
             }
         });
 
-    const hasContent = value && value.length > 0;
-    const hasText = text && text.trim().length > 0;
-    const showSendBlock = hasText || hasContent;
-
-    return (
-        <KeyboardAvoidingView 
-            style={styles.container}
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
-        >
+    const showSendBlock = value.some(block => block.message.trim().length > 0);
+        return (
             <View style={styles.inputContainer}>
                 
                 {/* ПАНЕЛЬ ОТВЕТА НА СООБЩЕНИЕ */}
@@ -194,27 +185,42 @@ export const InputFormation = React.memo(({
                     styles.textInputWrapper,
                     isExpanded && styles.textInputWrapperExpanded
                 ]}>
-                    <TextInput
-                        ref={inputRef}
-                        placeholder={"Сообщение"}
-                        onChangeText={setText}
-                        value={text}
-                        style={[
-                            styles.inputBody,
-                            isFocused && styles.inputFocused,
-                            isExpanded && styles.inputBodyExpanded
-                        ]}
-                        placeholderTextColor="#6b7280"
-                        multiline
-                        textAlignVertical="top"
-                        onFocus={() => setIsFocused(true)}
-                        onBlur={() => setIsFocused(false)}
-                        blurOnSubmit={false}
-                        returnKeyType="default"
+                    <ScrollView 
                         scrollEnabled={isExpanded}
-                        enablesReturnKeyAutomatically={true}
+                        showsVerticalScrollIndicator={isExpanded}
+                        keyboardShouldPersistTaps="handled"
                         onContentSizeChange={checkOverflow}
-                    />
+                    >
+                        {value.map((block, index) => (
+                            <TextInput
+                                key={index}
+                                ref={el => { inputsRef.current[index] = el; }}
+                                placeholder={index === 0 ? "Сообщение" : ""}
+                                onChangeText={(textValue) => handleTextChange(index, textValue)}
+                                onKeyPress={(e) => handleKeyPress(index, e, block.message)}
+                                onSubmitEditing={() => {
+                                    const cursorPosition = selectionsRef.current[index] || 0;
+                                    handleEnter(index, block.message, cursorPosition);
+                                }}
+                                onSelectionChange={(e) => {
+                                    selectionsRef.current[index] = e.nativeEvent.selection.start;
+                                }}
+                                value={block.message}
+                                style={[
+                                    styles.inputBody,
+                                    isFocused && styles.inputFocused,
+                                    isExpanded && styles.inputBodyExpanded,
+                                    { minHeight: 30, paddingVertical: 2 }
+                                ]}
+                                placeholderTextColor="#6b7280"
+                                multiline={true} 
+                                blurOnSubmit={false}
+                                returnKeyType="next"
+                                onFocus={() => setIsFocused(true)}
+                                onBlur={() => setIsFocused(false)}
+                            />
+                        ))}
+                    </ScrollView>
                 </View>
                 
                 <View style={styles.buttonRow}>
@@ -256,25 +262,20 @@ export const InputFormation = React.memo(({
                     </View>
                 </View>
             </View>
-        </KeyboardAvoidingView>
     );
 });
-
-
 
 InputFormation.displayName = 'InputFormation';
 
 const styles = StyleSheet.create({
-    container: {
-        backgroundColor: '#0a0c1000',
-    },
     inputContainer: {
+        marginBottom: 20,
+        alignSelf: "center",
         backgroundColor: '#181b22',
-        borderTopLeftRadius: 23,
-        borderTopRightRadius: 23,
+        borderRadius: 23,
+        width: "95%",
         paddingTop: 8,
         paddingHorizontal: 12,
-        paddingBottom: Platform.OS === 'ios' ? 8 : 8,
     },
     dragHandleContainer: {
         alignItems: 'center',
@@ -294,11 +295,10 @@ const styles = StyleSheet.create({
         backgroundColor: "#1a233200",
         minHeight: 40,
         maxHeight: 120,
-        marginBottom: 8,
         justifyContent: "flex-end",
     },
     textInputWrapperExpanded: {
-        maxHeight: height,
+        maxHeight: 290, 
         minHeight: 120,
     },
     inputBody: {
@@ -361,12 +361,12 @@ const styles = StyleSheet.create({
         paddingHorizontal: 4,
         marginBottom: 8,
         borderBottomWidth: 0.5,
-        borderBottomColor: 'rgba(255, 255, 255, 0.05)', // Тонкий разделитель снизу
+        borderBottomColor: 'rgba(255, 255, 255, 0.05)',
     },
     replyBorder: {
         width: 3,
-        height: '85%', // Не на всю высоту, чтобы выглядело аккуратнее
-        backgroundColor: '#4ecdc4', // Ваш фирменный бирюзовый цвет вместо синего TG
+        height: '85%',
+        backgroundColor: '#4ecdc4',
         borderRadius: 2,
     },
     replyContent: {
@@ -376,15 +376,15 @@ const styles = StyleSheet.create({
     },
     replyName: {
         fontSize: 14,
-        fontFamily: 'MyCustomFont', // Ваша кастомная гарнитура
+        fontFamily: 'MyCustomFont',
         fontWeight: '600',
-        color: '#4ecdc4', // Имя автора подсвечиваем бирюзовым
+        color: '#4ecdc4',
         marginBottom: 2,
     },
     replyText: {
         fontSize: 13,
         fontFamily: 'MyCustomFont',
-        color: 'rgba(255, 255, 255, 0.6)', // Приглушенный белый текст сообщения
+        color: 'rgba(255, 255, 255, 0.6)',
     },
     closeReplyButton: {
         width: 32,
@@ -396,9 +396,8 @@ const styles = StyleSheet.create({
     closeIcon: {
         width: 16,
         height: 16,
-        tintColor: 'rgba(255, 255, 255, 0.4)', // Серый крестик
+        tintColor: 'rgba(255, 255, 255, 0.4)',
     },
-
     sendImage: {
         width: 24,
         height: 24,

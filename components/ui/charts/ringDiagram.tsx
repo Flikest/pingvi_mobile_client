@@ -1,5 +1,5 @@
-import { YourAsset } from "@/dto/dto";
 import { Canvas, Path, Skia } from "@shopify/react-native-skia";
+import { YourAsset } from "../../../dto/dto";
 
 type ringDiagramAssets = {
     name: string,

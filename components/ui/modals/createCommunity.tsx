@@ -1,8 +1,9 @@
+import { Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from "react";
 import { Alert, Dimensions, Image, Modal, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
 
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
 
 export function OpenGalery() {
     const pickImage = async () => {
@@ -64,25 +65,24 @@ export function CreateCommunity(props: {
     };
 
     const handleCreateChannel = () => {
-    if (!channelName.trim()) {
-        Alert.alert("Error", "Please enter channel name");
-        return;
-    }
+        if (!channelName.trim()) {
+            Alert.alert("Error", "Please enter channel name");
+            return;
+        }
 
-    if (!channelAbout.trim()) {
-        Alert.alert("Error", "Please enter channel description");
-        return;
-    }
-    
-    props.onCreate?.("channel", {
-        name: channelName,
-        description: channelAbout,
-        isPublic: channelPublick,
-        avatar: channelAvatar
-    });
-    props.onClose();
-};
-
+        if (!channelAbout.trim()) {
+            Alert.alert("Error", "Please enter channel description");
+            return;
+        }
+        
+        props.onCreate?.("channel", {
+            name: channelName,
+            description: channelAbout,
+            isPublic: channelPublick,
+            avatar: channelAvatar
+        });
+        props.onClose();
+    };
 
     const handleCreateGroup = () => {
         if (!groupName.trim()) {
@@ -107,7 +107,7 @@ export function CreateCommunity(props: {
         <Modal
             visible={props.visible}
             transparent={true}
-            animationType="slide"
+            animationType="fade"
             onRequestClose={props.onClose}
         >
             <View style={styles.modalOverlay}>
@@ -115,9 +115,9 @@ export function CreateCommunity(props: {
                     {step === "select" ? (
                         <>
                             <View style={styles.header}>
-                                <Text style={styles.headerTitle}>Create new community</Text>
+                                <Text style={styles.headerTitle}>Create Community</Text>
                                 <TouchableOpacity onPress={props.onClose} style={styles.closeButton}>
-                                    <Text style={styles.closeButtonText}>✕</Text>
+                                    <Feather name="x" size={24} color="#8b8f9c" />
                                 </TouchableOpacity>
                             </View>
 
@@ -129,26 +129,32 @@ export function CreateCommunity(props: {
                                     style={styles.selectCard}
                                     onPress={() => handleTypeSelect("channel")}
                                 >
-                                    <View style={styles.selectIconContainer}>
-                                        <Text style={styles.selectIcon}>📢</Text>
+                                    <View style={[styles.selectIconContainer, styles.channelIcon]}>
+                                        <Feather name="radio" size={32} color="#4ecdc4" />
                                     </View>
-                                    <Text style={styles.selectTitle}>Channel</Text>
-                                    <Text style={styles.selectDescription}>
-                                        Broadcast messages to a large audience
-                                    </Text>
+                                    <View style={styles.selectTextContainer}>
+                                        <Text style={styles.selectTitle}>Channel</Text>
+                                        <Text style={styles.selectDescription}>
+                                            Broadcast messages to your audience
+                                        </Text>
+                                    </View>
+                                    <Feather name="chevron-right" size={22} color="#6b7280" style={styles.chevronIcon} />
                                 </TouchableOpacity>
 
                                 <TouchableOpacity 
                                     style={styles.selectCard}
                                     onPress={() => handleTypeSelect("group")}
                                 >
-                                    <View style={styles.selectIconContainer}>
-                                        <Text style={styles.selectIcon}>👥</Text>
+                                    <View style={[styles.selectIconContainer, styles.groupIcon]}>
+                                        <Feather name="users" size={32} color="#4ecdc4" />
                                     </View>
-                                    <Text style={styles.selectTitle}>Group</Text>
-                                    <Text style={styles.selectDescription}>
-                                        Chat with multiple people
-                                    </Text>
+                                    <View style={styles.selectTextContainer}>
+                                        <Text style={styles.selectTitle}>Group</Text>
+                                        <Text style={styles.selectDescription}>
+                                            Chat with multiple people
+                                        </Text>
+                                    </View>
+                                    <Feather name="chevron-right" size={22} color="#6b7280" style={styles.chevronIcon} />
                                 </TouchableOpacity>
                             </ScrollView>
                         </>
@@ -159,16 +165,16 @@ export function CreateCommunity(props: {
                                     onPress={() => setStep("select")} 
                                     style={styles.backButton}
                                 >
-                                    <Text style={styles.backButtonText}>{"<"}</Text>
+                                    <Feather name="arrow-left" size={22} color="#e5e7eb" />
                                 </TouchableOpacity>
                                 <Text style={styles.headerTitle}>
-                                    {selectCommunityType === "channel" ? "Create Channel" : "Create Group"}
+                                    New {selectCommunityType === "channel" ? "Channel" : "Group"}
                                 </Text>
                                 <TouchableOpacity onPress={() => {
                                     setStep("select");
                                     props.onClose();
                                 }} style={styles.closeButton}>
-                                    <Text style={styles.closeButtonText}>✕</Text>
+                                    <Feather name="x" size={24} color="#8b8f9c" />
                                 </TouchableOpacity>
                             </View>
 
@@ -176,112 +182,112 @@ export function CreateCommunity(props: {
                                 showsVerticalScrollIndicator={false}
                                 contentContainerStyle={styles.scrollContent}
                             >
-                                {selectCommunityType === "channel" ? (
-                                    <View>
-                                        <View style={styles.inputGroup}>
-                                            <Text style={styles.label}>Channel name</Text>
-                                            <TextInput
-                                                style={styles.input}
-                                                placeholder="Enter channel name"
-                                                placeholderTextColor="#6b7280"
-                                                value={channelName}
-                                                onChangeText={setChannelName}
-                                            />
-                                        </View>
-
-                                        <View style={styles.inputGroup}>
-                                            <Text style={styles.label}>About the channel</Text>
-                                            <TextInput
-                                                style={[styles.input, styles.textArea]}
-                                                placeholder="Describe what this channel is about"
-                                                placeholderTextColor="#6b7280"
-                                                multiline
-                                                numberOfLines={3}
-                                                value={channelAbout}
-                                                onChangeText={setChannelAbout}
-                                            />
-                                        </View>
-
-                                        <View style={styles.inputGroup}>
-                                            <Text style={styles.label}>Channel avatar</Text>
-                                            <TouchableOpacity 
-                                                style={styles.avatarPicker}
-                                                onPress={() => handlePickImage("channel")}
-                                            >
-                                                {channelAvatar ? (
-                                                    <Image source={{ uri: channelAvatar }} style={styles.avatarPreview} />
-                                                ) : (
-                                                    <>
-                                                        <Image 
-                                                            source={{ uri: "https://cdn-icons-png.flaticon.com/512/2956/2956744.png" }} 
-                                                            style={styles.avatarIcon}
-                                                        />
-                                                        <Text style={styles.avatarPickerText}>Tap to add avatar</Text>
-                                                    </>
-                                                )}
-                                            </TouchableOpacity>
-                                        </View>
-
-                                        <View style={styles.switchGroup}>
-                                            <View style={styles.switchTextContainer}>
-                                                <Text style={styles.label}>Public channel</Text>
-                                                <Text style={styles.switchDescription}>Anyone can find and join this channel</Text>
+                                <View style={styles.createCard}>
+                                    {selectCommunityType === "channel" ? (
+                                        <View>
+                                            <View style={styles.inputGroup}>
+                                                <Text style={styles.label}>Channel Name</Text>
+                                                <TextInput
+                                                    style={styles.input}
+                                                    placeholder="Enter channel name"
+                                                    placeholderTextColor="#6b7280"
+                                                    value={channelName}
+                                                    onChangeText={setChannelName}
+                                                />
                                             </View>
-                                            <Switch
-                                                value={channelPublick}
-                                                onValueChange={setChannelPublick}
-                                                trackColor={{ false: '#2c313a', true: '#4ecdc4' }}
-                                                thumbColor={channelPublick ? '#ffffff' : '#f4f3f4'}
-                                            />
-                                        </View>
-                                    </View>
-                                ) : (
-                                    <View>
-                                        <View style={styles.inputGroup}>
-                                            <Text style={styles.label}>Group name *</Text>
-                                            <TextInput
-                                                style={styles.input}
-                                                placeholder="Enter group name"
-                                                placeholderTextColor="#6b7280"
-                                                value={groupName}
-                                                onChangeText={setGroupName}
-                                            />
-                                        </View>
 
-                                        <View style={styles.inputGroup}>
-                                            <Text style={styles.label}>Group avatar</Text>
-                                            <TouchableOpacity 
-                                                style={styles.avatarPicker}
-                                                onPress={() => handlePickImage("group")}
-                                            >
-                                                {groupAvatar ? (
-                                                    <Image source={{ uri: groupAvatar }} style={styles.avatarPreview} />
-                                                ) : (
-                                                    <>
-                                                        <Image 
-                                                            source={{ uri: "https://cdn-icons-png.flaticon.com/512/2956/2956744.png" }} 
-                                                            style={styles.avatarIcon}
-                                                        />
-                                                        <Text style={styles.avatarPickerText}>Tap to add avatar</Text>
-                                                    </>
-                                                )}
-                                            </TouchableOpacity>
-                                        </View>
-
-                                        <View style={styles.switchGroup}>
-                                            <View style={styles.switchTextContainer}>
-                                                <Text style={styles.label}>Public group</Text>
-                                                <Text style={styles.switchDescription}>Anyone can find and join this group</Text>
+                                            <View style={styles.inputGroup}>
+                                                <Text style={styles.label}>Description</Text>
+                                                <TextInput
+                                                    style={[styles.input, styles.textArea]}
+                                                    placeholder="Tell people what your channel is about"
+                                                    placeholderTextColor="#6b7280"
+                                                    multiline
+                                                    numberOfLines={3}
+                                                    value={channelAbout}
+                                                    onChangeText={setChannelAbout}
+                                                />
                                             </View>
-                                            <Switch
-                                                value={groupPublick}
-                                                onValueChange={setGroupPublick}
-                                                trackColor={{ false: '#2c313a', true: '#4ecdc4' }}
-                                                thumbColor={groupPublick ? '#ffffff' : '#f4f3f4'}
-                                            />
+
+                                            <View style={styles.inputGroup}>
+                                                <Text style={styles.label}>Add Photo</Text>
+                                                <TouchableOpacity 
+                                                    style={styles.avatarPicker}
+                                                    onPress={() => handlePickImage("channel")}
+                                                >
+                                                    {channelAvatar ? (
+                                                        <Image source={{ uri: channelAvatar }} style={styles.avatarPreview} />
+                                                    ) : (
+                                                        <>
+                                                            <View style={styles.avatarPlaceholder}>
+                                                                <Feather name="camera" size={28} color="#4ecdc4" />
+                                                            </View>
+                                                            <Text style={styles.avatarPickerText}>Choose a photo</Text>
+                                                        </>
+                                                    )}
+                                                </TouchableOpacity>
+                                            </View>
+
+                                            <View style={styles.switchGroup}>
+                                                <View style={styles.switchTextContainer}>
+                                                    <Text style={styles.switchLabel}>Public channel</Text>
+                                                    <Text style={styles.switchDescription}>Anyone can find and join</Text>
+                                                </View>
+                                                <Switch
+                                                    value={channelPublick}
+                                                    onValueChange={setChannelPublick}
+                                                    trackColor={{ false: '#2c313a', true: '#4ecdc4' }}
+                                                    thumbColor={channelPublick ? '#ffffff' : '#f4f3f4'}
+                                                />
+                                            </View>
                                         </View>
-                                    </View>
-                                )}
+                                    ) : (
+                                        <View>
+                                            <View style={styles.inputGroup}>
+                                                <Text style={styles.label}>Group Name</Text>
+                                                <TextInput
+                                                    style={styles.input}
+                                                    placeholder="Enter group name"
+                                                    placeholderTextColor="#6b7280"
+                                                    value={groupName}
+                                                    onChangeText={setGroupName}
+                                                />
+                                            </View>
+
+                                            <View style={styles.inputGroup}>
+                                                <Text style={styles.label}>Add Photo</Text>
+                                                <TouchableOpacity 
+                                                    style={styles.avatarPicker}
+                                                    onPress={() => handlePickImage("group")}
+                                                >
+                                                    {groupAvatar ? (
+                                                        <Image source={{ uri: groupAvatar }} style={styles.avatarPreview} />
+                                                    ) : (
+                                                        <>
+                                                            <View style={styles.avatarPlaceholder}>
+                                                                <Feather name="camera" size={28} color="#4ecdc4" />
+                                                            </View>
+                                                            <Text style={styles.avatarPickerText}>Choose a photo</Text>
+                                                        </>
+                                                    )}
+                                                </TouchableOpacity>
+                                            </View>
+
+                                            <View style={styles.switchGroup}>
+                                                <View style={styles.switchTextContainer}>
+                                                    <Text style={styles.switchLabel}>Public group</Text>
+                                                    <Text style={styles.switchDescription}>Anyone can find and join</Text>
+                                                </View>
+                                                <Switch
+                                                    value={groupPublick}
+                                                    onValueChange={setGroupPublick}
+                                                    trackColor={{ false: '#2c313a', true: '#4ecdc4' }}
+                                                    thumbColor={groupPublick ? '#ffffff' : '#f4f3f4'}
+                                                />
+                                            </View>
+                                        </View>
+                                    )}
+                                </View>
                             </ScrollView>
 
                             <View style={styles.footer}>
@@ -301,12 +307,14 @@ export function CreateCommunity(props: {
                                         (selectCommunityType === "group" && !groupName.trim())
                                             ? styles.createButtonDisabled 
                                             : styles.createButtonActive
-                                        ]}
+                                    ]}
                                     onPress={selectCommunityType === "channel" ? handleCreateChannel : handleCreateGroup}
                                     disabled={(selectCommunityType === "channel" && (!channelName.trim() || !channelAbout.trim())) ||
                                         (selectCommunityType === "group" && !groupName.trim())}
-                                    >
-                                    <Text style={styles.createButtonText}>Create</Text>
+                                >
+                                    <Text style={styles.createButtonText}>
+                                        {selectCommunityType === "channel" ? "Create Channel" : "Create Group"}
+                                    </Text>
                                 </TouchableOpacity>
                             </View>
                         </>
@@ -320,15 +328,25 @@ export function CreateCommunity(props: {
 const styles = StyleSheet.create({
     modalOverlay: {
         flex: 1,
-        backgroundColor: 'rgba(0, 0, 0, 0.85)',
-        justifyContent: 'flex-end',
+        backgroundColor: 'rgba(0, 0, 0, 0.5)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        paddingHorizontal: 20,
     },
     modalContainer: {
-        backgroundColor: '#14181f',
-        borderTopLeftRadius: 24,
-        borderTopRightRadius: 24,
-        maxHeight: SCREEN_HEIGHT * 0.7, // ФИКСИРОВАННАЯ МАКСИМАЛЬНАЯ ВЫСОТА - 70% экрана
-        width: '100%',
+        backgroundColor: '#1a1f26',
+        borderRadius: 20,
+        width: Math.min(SCREEN_WIDTH - 40, 400),
+        maxHeight: SCREEN_HEIGHT * 0.8,
+        shadowColor: '#000',
+        shadowOffset: {
+            width: 0,
+            height: 12,
+        },
+        shadowOpacity: 0.6,
+        shadowRadius: 40,
+        elevation: 20,
+        overflow: 'hidden',
     },
     header: {
         flexDirection: 'row',
@@ -341,126 +359,139 @@ const styles = StyleSheet.create({
         borderBottomColor: 'rgba(255, 255, 255, 0.05)',
     },
     headerTitle: {
-        fontSize: 20,
+        fontSize: 19,
         fontWeight: '600',
         color: '#ffffff',
         fontFamily: 'MyCustomFont',
+        letterSpacing: 0.3,
         flex: 1,
         textAlign: 'center',
     },
     backButton: {
-        width: 32,
-        height: 32,
-        borderRadius: 16,
+        width: 40,
+        height: 40,
+        borderRadius: 20,
         backgroundColor: 'rgba(255, 255, 255, 0.05)',
         justifyContent: 'center',
         alignItems: 'center',
-    },
-    backButtonText: {
-        fontSize: 20,
-        color: '#ffffff',
     },
     closeButton: {
-        width: 32,
-        height: 32,
-        borderRadius: 16,
+        width: 40,
+        height: 40,
+        borderRadius: 20,
         backgroundColor: 'rgba(255, 255, 255, 0.05)',
         justifyContent: 'center',
         alignItems: 'center',
-    },
-    closeButtonText: {
-        fontSize: 18,
-        color: '#8b8f9c',
-        fontWeight: '500',
     },
     scrollContent: {
         paddingHorizontal: 20,
-        paddingTop: 20,
-        paddingBottom: 30,
+        paddingTop: 16,
+        paddingBottom: 20,
     },
     selectCard: {
-        backgroundColor: 'rgba(255, 255, 255, 0.03)',
-        borderRadius: 16,
-        padding: 20,
-        borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.05)',
+        flexDirection: 'row',
         alignItems: 'center',
-        marginBottom: 16,
+        backgroundColor: 'rgba(255, 255, 255, 0.03)',
+        borderRadius: 14,
+        padding: 16,
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.06)',
+        marginBottom: 12,
+        position: 'relative',
     },
     selectIconContainer: {
-        width: 60,
-        height: 60,
-        borderRadius: 30,
-        backgroundColor: '#4ecdc4',
+        width: 52,
+        height: 52,
+        borderRadius: 26,
         justifyContent: 'center',
         alignItems: 'center',
-        marginBottom: 12,
+        marginRight: 14,
     },
-    selectIcon: {
-        fontSize: 32,
+    channelIcon: {
+        backgroundColor: 'rgba(78, 205, 196, 0.12)',
+    },
+    groupIcon: {
+        backgroundColor: 'rgba(78, 205, 196, 0.12)',
+    },
+    selectTextContainer: {
+        flex: 1,
     },
     selectTitle: {
-        fontSize: 18,
+        fontSize: 16,
         fontWeight: '600',
         color: '#ffffff',
-        marginBottom: 8,
+        fontFamily: 'MyCustomFont',
+        marginBottom: 2,
     },
     selectDescription: {
-        fontSize: 14,
+        fontSize: 13,
         color: '#8b8f9c',
-        textAlign: 'center',
+        fontFamily: 'MyCustomFont',
+    },
+    chevronIcon: {
+        marginLeft: 8,
+    },
+    createCard: {
+        backgroundColor: 'rgba(255, 255, 255, 0.02)',
+        borderRadius: 14,
+        padding: 4,
     },
     inputGroup: {
-        marginBottom: 20,
+        marginBottom: 18,
     },
     label: {
-        fontSize: 14,
+        fontSize: 13,
         fontWeight: '500',
-        color: '#e5e7eb',
-        marginBottom: 8,
+        color: '#d0d4dc',
         fontFamily: 'MyCustomFont',
+        marginBottom: 6,
+        letterSpacing: 0.2,
     },
     input: {
-        backgroundColor: '#0a0c10',
+        backgroundColor: 'rgba(255, 255, 255, 0.05)',
         borderRadius: 12,
         paddingHorizontal: 16,
-        paddingVertical: 12,
+        paddingVertical: 14,
         fontSize: 15,
         color: '#ffffff',
-        borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.05)',
         fontFamily: 'MyCustomFont',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.06)',
     },
     textArea: {
         minHeight: 80,
         textAlignVertical: 'top',
     },
     avatarPicker: {
-        backgroundColor: '#0a0c10',
+        backgroundColor: 'rgba(255, 255, 255, 0.03)',
         borderRadius: 12,
         borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.05)',
+        borderColor: 'rgba(255, 255, 255, 0.06)',
         borderStyle: 'dashed',
         padding: 20,
         alignItems: 'center',
         justifyContent: 'center',
-        minHeight: 120,
+        minHeight: 100,
+        flexDirection: 'row',
+        gap: 12,
     },
     avatarPreview: {
-        width: 80,
-        height: 80,
-        borderRadius: 40,
+        width: 72,
+        height: 72,
+        borderRadius: 36,
     },
-    avatarIcon: {
-        width: 48,
-        height: 48,
-        opacity: 0.5,
-        marginBottom: 8,
+    avatarPlaceholder: {
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        backgroundColor: 'rgba(78, 205, 196, 0.08)',
+        justifyContent: 'center',
+        alignItems: 'center',
     },
     avatarPickerText: {
-        color: '#6b7280',
+        color: '#8b8f9c',
         fontSize: 14,
-        marginTop: 8,
+        fontFamily: 'MyCustomFont',
     },
     switchGroup: {
         flexDirection: 'row',
@@ -469,41 +500,50 @@ const styles = StyleSheet.create({
         paddingVertical: 12,
         borderTopWidth: 1,
         borderTopColor: 'rgba(255, 255, 255, 0.05)',
-        marginTop: 8,
+        marginTop: 6,
     },
     switchTextContainer: {
         flex: 1,
         marginRight: 16,
     },
+    switchLabel: {
+        fontSize: 15,
+        fontWeight: '500',
+        color: '#ffffff',
+        fontFamily: 'MyCustomFont',
+        marginBottom: 2,
+    },
     switchDescription: {
         fontSize: 12,
         color: '#6b7280',
-        marginTop: 2,
+        fontFamily: 'MyCustomFont',
     },
     footer: {
         flexDirection: 'row',
         gap: 12,
-        padding: 20,
+        padding: 16,
         borderTopWidth: 1,
         borderTopColor: 'rgba(255, 255, 255, 0.05)',
+        paddingBottom: 20,
     },
     cancelButton: {
         flex: 1,
-        paddingVertical: 12,
+        paddingVertical: 14,
         borderRadius: 12,
-        backgroundColor: 'rgba(255, 255, 255, 0.03)',
+        backgroundColor: 'rgba(255, 255, 255, 0.05)',
         alignItems: 'center',
         borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.05)',
+        borderColor: 'rgba(255, 255, 255, 0.06)',
     },
     cancelButtonText: {
         color: '#8b8f9c',
-        fontSize: 16,
+        fontSize: 15,
         fontWeight: '500',
+        fontFamily: 'MyCustomFont',
     },
     createButton: {
-        flex: 1,
-        paddingVertical: 12,
+        flex: 1.5,
+        paddingVertical: 14,
         borderRadius: 12,
         alignItems: 'center',
     },
@@ -511,12 +551,13 @@ const styles = StyleSheet.create({
         backgroundColor: '#4ecdc4',
     },
     createButtonDisabled: {
-        backgroundColor: '#2c313a',
-        opacity: 0.5,
+        backgroundColor: 'rgba(78, 205, 196, 0.2)',
     },
     createButtonText: {
-        color: '#0a0c10',
-        fontSize: 16,
+        color: '#1a1f26',
+        fontSize: 15,
         fontWeight: '600',
+        fontFamily: 'MyCustomFont',
+        letterSpacing: 0.3,
     },
 });
