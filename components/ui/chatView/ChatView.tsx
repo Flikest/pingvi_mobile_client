@@ -544,16 +544,7 @@ export function ChatView(props: {
     const onScrollToIndexFailed = () => {
         setTimeout(scrollToEnd, 100);
     };
-
-    const handleMessagePress = useCallback((event: GestureResponderEvent, message: Message) => {
-        if (isPopupVisible) {
-            closePopup();
-            return;
-        }
-
-        openMessagePopup(event, message);
-    }, [isPopupVisible, closePopup, openMessagePopup]);
-
+    
     const closePopup = useCallback(() => {
         opacity.value = withTiming(0, { duration: 200 });
         setIsPopupVisible(false);
@@ -595,6 +586,17 @@ export function ChatView(props: {
         setSelectedMessage(message);
         setPopupPosition({ x, y });
     }, [SCREEN_WIDTH, SCREEN_HEIGHT, opacity]);
+    
+    const handleMessagePress = useCallback((event: GestureResponderEvent, message: Message) => {
+        if (isPopupVisible) {
+            closePopup();
+            return;
+        }
+        
+        openMessagePopup(event, message);
+    }, [isPopupVisible, closePopup, openMessagePopup]);
+
+
 
     const handleReactionSelect = (emoji: string) => {
         // TODO: прописать отправку реакций на сервер

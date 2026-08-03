@@ -5,26 +5,37 @@ import { ColorPickerType, SettingsState } from '../dto/settings';
 
 const storage = createMMKV();
 
+// МАППИНГ - связываем ключи SettingsState с ключами STORAGE_KEYS
+const keyMapping: Record<keyof SettingsState, keyof typeof STORAGE_KEYS> = {
+    myMessageColor: 'MY_MESSAGE_COLOR',
+    otherMessageColor: 'OTHER_MESSAGE_COLOR',
+    myMessageTextColor: 'MY_MESSAGE_TEXT_COLOR',
+    otherMessageTextColor: 'OTHER_MESSAGE_TEXT_COLOR',
+    fontSize: 'FONT_SIZE',  // <-- КЛЮЧЕВОЙ МОМЕНТ: fontSize -> FONT_SIZE
+    bullishBarColor: 'BULLISH_BAR_COLOR',
+    bearishBarColor: 'BEARISH_BAR_COLOR',
+};
+
 export const useSettings = () => {
     const [settings, setSettings] = useState<SettingsState>(DEFAULT_SETTINGS);
     const [colorPicker, setColorPicker] = useState<{
         type: ColorPickerType | null;
-        palette: string[];
+        palette: readonly string[];
     }>({ type: null, palette: [] });
 
     const loadSettings = () => {
         try {
             const loadedSettings: Partial<SettingsState> = {};
             
-            (Object.keys(STORAGE_KEYS) as (keyof typeof STORAGE_KEYS)[]).forEach((key) => {
-                const storageKey = STORAGE_KEYS[key];
+            // Перебираем все ключи SettingsState
+            (Object.keys(DEFAULT_SETTINGS) as (keyof SettingsState)[]).forEach((key) => {
+                const storageKey = STORAGE_KEYS[keyMapping[key]];
                 const value = storage.getString(storageKey);
                 if (value !== undefined && value !== null) {
-                    const settingKey = key as keyof SettingsState;
-                    if (settingKey === 'fontSize') {
-                        loadedSettings[settingKey] = parseInt(value, 10) as any;
+                    if (key === 'fontSize') {
+                        loadedSettings[key] = parseInt(value, 10) as any;
                     } else {
-                        loadedSettings[settingKey] = value as any;
+                        loadedSettings[key] = value as any;
                     }
                 }
             });
@@ -43,7 +54,13 @@ export const useSettings = () => {
         value: SettingsState[K]
     ) => {
         try {
-            const storageKey = STORAGE_KEYS[key as keyof typeof STORAGE_KEYS];
+            const storageKey = STORAGE_KEYS[keyMapping[key]];
+            
+            if (!storageKey) {
+                console.error(`No storage key found for setting: ${String(key)}`);
+                return;
+            }
+            
             storage.set(storageKey, String(value));
             setSettings(prev => ({ ...prev, [key]: value }));
         } catch (error) {

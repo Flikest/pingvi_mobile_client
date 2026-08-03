@@ -10,6 +10,7 @@ export const STORAGE_KEYS = {
     BEARISH_BAR_COLOR: 'bearish_bar_color',
 } as const;
 
+// Убираем as const, чтобы массивы были изменяемыми
 export const COLOR_PALETTE = {
     messages: [
         '#2B5278', '#1DA1F2', '#25D366', '#FF6B6B', '#FF9F43',
@@ -23,7 +24,7 @@ export const COLOR_PALETTE = {
         '#00B894', '#00D2D3', '#26DE81', '#20BF6B',
         '#FF6B6B', '#E17055', '#FC5C65', '#EB3B5A'
     ],
-} as const;
+};
 
 export const DEFAULT_SETTINGS: SettingsState = {
     myMessageColor: '#2B5278',
@@ -38,11 +39,11 @@ export const DEFAULT_SETTINGS: SettingsState = {
 export const getPaletteByType = (type: ColorPickerType): string[] => {
     switch (type) {
         case 'myMessage':
-            case 'otherMessage':
-                return COLOR_PALETTE.messages;
+        case 'otherMessage':
+            return COLOR_PALETTE.messages;
         case 'myText':
         case 'otherText':
-                return COLOR_PALETTE.text;
+            return COLOR_PALETTE.text;
         case 'bullish':
         case 'bearish':
             return COLOR_PALETTE.charts;
