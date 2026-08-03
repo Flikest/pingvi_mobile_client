@@ -3,27 +3,24 @@ import { SharedValue } from "react-native-reanimated";
 import { CandleDataset } from "../../../dto/dto";
 import { PriceCoordinateTransform } from "./priceCoordinateTransform";
 
-// Тип для одной ценовой метки
 type PriceLabel = {
     price: number;
     y: number;
 };
 
-// Функция для определения оптимального шага цены
 const getOptimalPriceStep = (
     priceRange: number,
     scaleY: number,
     canvasHeight: number
 ): number => {
     const effectiveHeight = canvasHeight * scaleY;
-    const targetSpacing = 50; // минимум 50px между метками
+    const targetSpacing = 50;
     const maxLabels = Math.floor(effectiveHeight / targetSpacing);
     
     if (maxLabels === 0) return priceRange;
     
     let rawStep = priceRange / maxLabels;
     
-    // Округляем до красивых чисел: 1, 2, 5, 10, 20, 50...
     const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
     const normalized = rawStep / magnitude;
     
@@ -63,7 +60,6 @@ export function PriceBar(props: {
     const lastCandle = props.data[props.data.length - 1];
     const isBearish = lastCandle.open > lastCandle.close;
     
-    // Используем ЕДИНУЮ формулу преобразования координат
     const priceTransform = new PriceCoordinateTransform(
         props.priceMin,
         props.priceMax,
@@ -72,24 +68,19 @@ export function PriceBar(props: {
     
     const priceToY = (price: number) => priceTransform.priceToY(price);
     
-    // Получаем текущий масштаб
     const currentScaleY = props.scaleY?.value ?? 1;
     
-    // Используем реальный диапазон цен из данных
     const adjustedMinPrice = priceTransform.getMinPrice();
     const adjustedMaxPrice = priceTransform.getMaxPrice();
     
-    // Определяем оптимальный шаг для основного диапазона
     const mainPriceRange = adjustedMaxPrice - adjustedMinPrice;
     const priceStep = getOptimalPriceStep(mainPriceRange, currentScaleY, props.canvasHeight);
     
-    // Добавляем ровно 10 меток сверху и 10 снизу
     const labelsAbove = 10;
     const labelsBelow = 10;
     const labelMinPrice = adjustedMinPrice - (priceStep * labelsBelow);
     const labelMaxPrice = adjustedMaxPrice + (priceStep * labelsAbove);
     
-    // Генерируем метки для ВСЕГО расширенного диапазона
     const startPrice = Math.floor(labelMinPrice / priceStep) * priceStep;
     const priceLabels: PriceLabel[] = [];
     
@@ -100,13 +91,11 @@ export function PriceBar(props: {
         }));
     }
 
-    // Фильтруем метки чтобы они не выходили за края экрана
     const visibleLabels = priceLabels.filter(label => {
         const y = label.y;
         return y >= -props.canvasHeight * 0.1 && y <= props.canvasHeight * 1.1;
     });
     
-    // Определяем количество знаков после запятой
     const getDecimalPlaces = (step: number): number => {
         if (step >= 1) return 2;
         if (step >= 0.1) return 3;
@@ -120,13 +109,11 @@ export function PriceBar(props: {
     
     return (
         <Group>
-            {/* Сетка с ценами */}
             {visibleLabels.map((label, index) => {
                 const priceText = label.price.toFixed(decimalPlaces);
                 
                 return (
                     <Group key={`price-${label.price}-${index}`}>
-                        {/* Горизонтальная линия сетки */}
                         <Line
                             p1={{ x: 0, y: label.y }}
                             p2={{ x: props.canvasWidth - rightPadding - 5, y: label.y }}
@@ -135,7 +122,6 @@ export function PriceBar(props: {
                             opacity={0.3}
                         />
                         
-                        {/* Текст цены справа - выровнен по центру линии */}
                         <SkiaText
                             text={priceText}
                             font={font}
@@ -147,9 +133,7 @@ export function PriceBar(props: {
                 );
             })}
             
-            {/* Текущая цена закрытия последней свечи */}
             <Group>
-                {/* Пунктирная линия текущей цены */}
                 <Line
                     p1={{ x: 0, y: priceToY(lastCandle.close) }}
                     p2={{ x: props.canvasWidth - rightPadding - 5, y: priceToY(lastCandle.close) }}
@@ -160,7 +144,6 @@ export function PriceBar(props: {
                     <DashPathEffect intervals={[8, 4]} />
                 </Line>
                 
-                {/* Прямоугольник с текущей ценой */}
                 <Rect
                     x={props.canvasWidth - rightPadding}
                     y={priceToY(lastCandle.close) - ITEM_HEIGHT / 2}
@@ -170,7 +153,6 @@ export function PriceBar(props: {
                 
                 />
                 
-                {/* Текст текущей цены - выровнен по центру прямоугольника */}
                 <SkiaText
                     text={lastCandle.close.toFixed(decimalPlaces)}
                     font={font}

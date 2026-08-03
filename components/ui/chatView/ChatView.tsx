@@ -431,6 +431,26 @@ export function ChatView(props: {
                 created_at: Date.now().toString(),
                 updated_at: "",
             },
+            {
+                id: "100003",
+                chat_id: selectedTopicId || props.community.id,
+                sender_id: "4982134929412970",
+                message: JSON.stringify([{ type: "text", message: "проверка сообщения без форматирования!" }]),
+                is_my: false,
+                reply_to_id: "",
+                created_at: Date.now().toString(),
+                updated_at: "",
+            },
+            {
+                id: "200003",
+                chat_id: selectedTopicId || props.community.id,
+                sender_id: "4982134929412970",
+                message: JSON.stringify([{ type: "text", message: "проверка сообщения без форматирования!" }]),
+                is_my: true,
+                reply_to_id: "",
+                created_at: Date.now().toString(),
+                updated_at: "",
+            },
         ]);
     };
 

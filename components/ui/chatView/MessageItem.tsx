@@ -1,6 +1,7 @@
 import dayjs from "dayjs";
 import React, { memo } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
+import { useSettings } from "../../../hooks/useSettings";
 import { CHAT_CHART_MOCK_DATA } from "../../../utils/mockData";
 import AudioMessagePlayer from "./AudioMesagePlayer";
 import ImageMessageGallery from "./ImageMessageGallery";
@@ -18,22 +19,24 @@ const MessageItemComponent = ({ item, userName, avatar, reactions }: { item: any
     const messageTime = dayjs(Number(item.created_at)).format('HH:mm');
     const messageUpdatedTime = dayjs(Number(item.updated_at)).format("HH:mm");
 
+    const { settings } = useSettings()
+
     const renderMessageContent = (block: any, index: number, isMy: boolean) => {
         switch (block.type) {
             case blockType.Message:
                 return (
                     <View key={index} style={styles.textBlockContainer}>
-                        <MarkdownMessage text={block.message} isMyMessage={isMy} />
+                        <MarkdownMessage 
+                            text={block.message}
+                            isMyMessage={isMy}
+                            myMessageColor={settings.myMessageTextColor}
+                            otherMessageColor={settings.otherMessageTextColor} 
+                            textSize={settings.fontSize}
+                        />
                     </View>
                 );
             case blockType.Sticker:
-                return (
-                    <StickerBlock 
-                        key={index}
-                        block={block}
-                        isMyMessage={isMy}
-                    />
-                );
+                return <StickerBlock key={index} block={block} isMyMessage={isMy}/>
             case blockType.Image:
                 return <ImageMessageGallery key={index} uris={block.message}/>;
             case blockType.Voice:
@@ -75,7 +78,7 @@ const MessageItemComponent = ({ item, userName, avatar, reactions }: { item: any
                 {!isMy && userName && <Text style={styles.nickName}>{userName}</Text>}
 
                 <View style={[
-                    isMy ? styles.myMessageBubble : styles.otherMessageBubble,
+                    isMy ? [styles.myMessageBubble, {backgroundColor: settings.myMessageColor}] : [styles.otherMessageBubble, {backgroundColor: settings.otherMessageColor}],
                     isMy && hasMedia && { width: '100%' }
                 ]}>
 
@@ -99,7 +102,6 @@ const MessageItemComponent = ({ item, userName, avatar, reactions }: { item: any
 MessageItemComponent.displayName = 'MessageItem';
 
 export const MessageItem = memo(MessageItemComponent, (prevProps, nextProps) => {
-  // Кастомное сравнение для memo
   if (prevProps.item.id !== nextProps.item.id) return false;
   if (prevProps.userName !== nextProps.userName) return false;
   if (prevProps.avatar !== nextProps.avatar) return false;
@@ -151,7 +153,6 @@ const styles = StyleSheet.create({
         alignSelf: 'flex-start',
     },
     myMessageBubble: {
-        backgroundColor: '#4ecdc4',
         paddingHorizontal: 14,
         paddingVertical: 10,
         borderRadius: 18,
@@ -159,7 +160,6 @@ const styles = StyleSheet.create({
         borderBottomRightRadius: 4,
     },
     otherMessageBubble: {
-        backgroundColor: '#2d3644',
         paddingHorizontal: 14,
         paddingVertical: 10,
         borderRadius: 18,
@@ -167,16 +167,12 @@ const styles = StyleSheet.create({
         borderBottomLeftRadius: 4,
     },
     myMessageText: {
-        fontSize: 15,
-        color: '#0a0c10',
         lineHeight: 22,
         letterSpacing: 0.1,
         flexWrap: 'wrap',
         fontWeight: '400',
     },
     otherMessageText: {
-        fontSize: 15,
-        color: '#f1f5f9',
         lineHeight: 22,
         letterSpacing: 0.1,
         flexWrap: 'wrap',

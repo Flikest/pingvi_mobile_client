@@ -21,8 +21,8 @@ export const COLOR_PALETTE = {
         '#FF6B6B', '#6C5CE7', '#00CEC9', '#FF9F43', '#A29BFE'
     ],
     charts: [
-        '#00B894', '#00D2D3', '#26DE81', '#20BF6B',
-        '#FF6B6B', '#E17055', '#FC5C65', '#EB3B5A'
+        '#00B894', '#2e86de', '#26DE81', '#6c5ce7',
+        '#ffffff', '#9b59b6', '#f1c40f', '#EB3B5A'
     ],
 };
 

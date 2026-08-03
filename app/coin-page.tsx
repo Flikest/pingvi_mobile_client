@@ -10,7 +10,7 @@ import { OrderBookChart } from "../components/ui/charts/orderBookChart";
 import { ChartType, DropdownChartType } from "../components/ui/dropdown/dropdownChartType";
 import { DropDownTimeFrame } from "../components/ui/dropdown/dropdownTimeFrame";
 import { ModalChartSettings } from "../components/ui/modals/chartSettings";
-import { CandleDataset } from "../dto/dto";
+import { useSettings } from "../hooks/useSettings";
 import { useTradingPairStore } from "../store/useTradingPairStore";
 import { useVisitbeChartSettingsModal } from "../store/useVisibleChartSettingsModal";
 import { generateMockData } from "../utils/mockData";
@@ -105,6 +105,7 @@ const styles = StyleSheet.create({
     },
     infoContainer: {
         backgroundColor: "#14181f",
+        marginTop: 5,
         padding: 15,
         borderRadius: 25
     },
@@ -116,22 +117,6 @@ const styles = StyleSheet.create({
     infoText: {
         color: "#FFF",
         fontFamily: "MyCustomFont"
-    },
-    addButtonPressed: {
-        backgroundColor: 'rgba(47, 133, 20, 0.42)',
-        borderRadius: 5,
-        padding: 10,
-    },
-    addButton: {
-        backgroundColor: '#ffffff00',
-        borderRadius: 5,
-        padding: 10,
-    },
-    addButtonText: {
-        color: "#FFF",
-        textAlign: "center",
-        fontFamily: "MyCustomFont",
-        fontSize: 15
     },
     headerLeft: {
         display: "flex",
@@ -167,6 +152,8 @@ const CoinPage = () => {
     const traidingPair = useTradingPairStore().tradingPair;
     const base_quotes_currency = useTradingPairStore().traidingPairSvgUrls;
     const setVisibleChartSettingsModal = useVisitbeChartSettingsModal().setModalVisible;
+
+    const {settings} = useSettings()
     
     const [chartProvider, setChartProvider] = useState<string>("TradingView");
     const [currentChartType, setCurrentChartType] = useState<ChartType>(ChartType.JAPANESE_CANDLES);
@@ -175,7 +162,7 @@ const CoinPage = () => {
         setCurrentChartType(type);
     };
 
-    const color = mockData1[mockData1.length - 1].close > mockData1[mockData1.length - 1].open ? "#4ebe19" : "#921f1f";
+    const color = mockData1[mockData1.length - 1].close > mockData1[mockData1.length - 1].open ? settings.bullishBarColor : settings.bearishBarColor;
     const lastPrice = mockData1[mockData1.length - 1].close.toFixed(2);
     
     return (
@@ -194,8 +181,7 @@ const CoinPage = () => {
                     </View>
                 </View>
 
-                {/* График с вкладками */}
-                <View style={{ height: height * 0.8, width: '100%' }}>
+                <View style={{ height: height * 0.65, width: '100%' }}>
                     <View style={styles.tabsContainer}>
                         <Pressable 
                             onPress={() => setChartProvider("TradingView")}
@@ -228,7 +214,6 @@ const CoinPage = () => {
                         {chartProvider === "TradingView" ? (
                             <AdvancedTradingViewWidgetChart data={mockData1} />
                         ) : (
-                            // Только для PingVi показываем настройки
                             <View style={{ flex: 1, backgroundColor: "#0a0c10" }}>
                                 <View style={styles.settingsBar}>
                                     <View style={styles.settingsBarInfo}>
@@ -262,7 +247,6 @@ const CoinPage = () => {
                     </View>
                 </View>
 
-                {/* OrderBook */}
                 <OrderBookChart 
                     orders={{
                         bids: [
@@ -293,13 +277,6 @@ const CoinPage = () => {
                     canvasWidth={width} 
                     canvasHeight={height / 3} 
                 />
-
-                <Pressable 
-                    onPress={() => {}} 
-                    style={({ pressed }) => pressed ? styles.addButtonPressed : styles.addButton}
-                >
-                    <Text style={styles.addButtonText}>+ add to workspace</Text>
-                </Pressable>
 
                 <View style={styles.infoContainer}>
                     <Text style={styles.infoTitle}>Info</Text>

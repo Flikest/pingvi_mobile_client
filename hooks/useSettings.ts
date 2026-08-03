@@ -5,13 +5,12 @@ import { ColorPickerType, SettingsState } from '../dto/settings';
 
 const storage = createMMKV();
 
-// МАППИНГ - связываем ключи SettingsState с ключами STORAGE_KEYS
 const keyMapping: Record<keyof SettingsState, keyof typeof STORAGE_KEYS> = {
     myMessageColor: 'MY_MESSAGE_COLOR',
     otherMessageColor: 'OTHER_MESSAGE_COLOR',
     myMessageTextColor: 'MY_MESSAGE_TEXT_COLOR',
     otherMessageTextColor: 'OTHER_MESSAGE_TEXT_COLOR',
-    fontSize: 'FONT_SIZE',  // <-- КЛЮЧЕВОЙ МОМЕНТ: fontSize -> FONT_SIZE
+    fontSize: 'FONT_SIZE',
     bullishBarColor: 'BULLISH_BAR_COLOR',
     bearishBarColor: 'BEARISH_BAR_COLOR',
 };

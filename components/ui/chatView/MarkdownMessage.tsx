@@ -2,58 +2,59 @@ import React from "react";
 import { Linking, StyleSheet, Text } from "react-native";
 import { EnrichedMarkdownText } from 'react-native-enriched-markdown';
 
-export const MarkdownMessage = ({ text, isMyMessage }: { text: string, isMyMessage: boolean }) => {
+export const MarkdownMessage = ({ text, isMyMessage, myMessageColor, otherMessageColor, textSize }: { text: string, isMyMessage: boolean, myMessageColor: string, otherMessageColor: string, textSize: number }) => {
     if (!text || text.trim() === '') {
-        return <Text style={[styles.messageText, isMyMessage ? styles.myMessageText : styles.otherMessageText]}>Empty message</Text>;
+        return <Text style={[styles.messageText, {color: isMyMessage? myMessageColor : otherMessageColor}, {fontSize: textSize}]}>Empty message</Text>;
     }
 
     const markdownStyles = {
         body: {
             fontFamily: "MyCustomFont",
-            color: isMyMessage ? '#0a0c10' : '#f1f5f9',
-            fontSize: 15,
+            color: isMyMessage ? myMessageColor : otherMessageColor,
+            fontSize: textSize,
             lineHeight: 35,
         },
         heading1: {
             fontFamily: "MyCustomFont",
-            fontSize: 24,
+            fontSize: textSize+11,
             fontWeight: 'bold' as const,
-            color: isMyMessage ? '#0a0c10' : '#f1f5f9',
+            color: isMyMessage ? myMessageColor : otherMessageColor,
             marginBottom: 8,
         },
         heading2: {
             fontFamily: "MyCustomFont",
-            fontSize: 20,
+            fontSize: textSize+7,
             fontWeight: 'bold' as const,
-            color: isMyMessage ? '#0a0c10' : '#f1f5f9',
+            color: isMyMessage ? myMessageColor : otherMessageColor,
             marginBottom: 6,
         },
         heading3: {
             fontFamily: "MyCustomFont",
-            fontSize: 18,
+            fontSize: textSize+5,
             fontWeight: 'bold' as const,
-            color: isMyMessage ? '#0a0c10' : '#f1f5f9',
+            color: isMyMessage ? myMessageColor : otherMessageColor,
             marginBottom: 4,
         },
         paragraph: {
             fontFamily: "MyCustomFont",
+            fontSize: textSize,
             marginTop: 0,
             marginBottom: 4,
-            color: isMyMessage ? '#0a0c10' : '#f1f5f9',
+            color: isMyMessage ? myMessageColor : otherMessageColor,
         },
         strong: {
             fontFamily: "MyCustomFont",
-            color: isMyMessage ? '#0a0c10' : '#f1f5f9',
+            color: isMyMessage ? myMessageColor : otherMessageColor,
             fontWeight: 'bold' as const,
         },
         em: {
             fontFamily: "MyCustomFont",
-            color: isMyMessage ? '#0a0c10' : '#f1f5f9',
+            color: isMyMessage ? myMessageColor : otherMessageColor,
             fontStyle: 'italic' as const,
         },
         s: {
             fontFamily: "MyCustomFont",
-            color: isMyMessage ? '#0a0c10' : '#f1f5f9',
+            color: isMyMessage ? myMessageColor : otherMessageColor,
             textDecorationLine: 'line-through' as const,
         },
         inlineCode: {
@@ -62,12 +63,12 @@ export const MarkdownMessage = ({ text, isMyMessage }: { text: string, isMyMessa
             paddingVertical: 2,
             borderRadius: 4,
             fontFamily: 'monospace',
-            fontSize: 13,
-            color: isMyMessage ? '#0a0c10' : '#f1f5f9',
+            fontSize: textSize,
+            color: isMyMessage ? myMessageColor : otherMessageColor,
         },
         list: {
             fontFamily: "MyCustomFont",
-            color: isMyMessage ? '#0a0c10' : '#f1f5f9',
+            color: isMyMessage ? myMessageColor : otherMessageColor,
             marginTop: 0,
             marginBottom: 0,
         },
@@ -78,7 +79,6 @@ export const MarkdownMessage = ({ text, isMyMessage }: { text: string, isMyMessa
         },
     };
 
-    // Просто передаем текст в Markdown компонент
     return (
         <EnrichedMarkdownText
             flavor="github"
@@ -158,14 +158,7 @@ const styles = StyleSheet.create({
     },
     messageText: {
         fontFamily: "MyCustomFont",
-        fontSize: 15,
-        lineHeight: 22,
+        lineHeight: 35,
         flexWrap: 'wrap',
-    },
-    myMessageText: {
-        color: '#0a0c10',
-    },
-    otherMessageText: {
-        color: '#0a0c10',
     },
 });

@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { CandleDataset } from '../../../dto/dto';
+import { useSettings } from '../../../hooks/useSettings';
 import { ToolBar } from '../toolbar/toolbar';
 import { Bars } from './chartType/Bars';
 import { Candles } from './chartType/Candles';
@@ -61,6 +62,8 @@ const ChartComponent = (
 
     const { ref, size } = useCanvasSize();
     
+    const { settings } = useSettings()
+
     const touchX = useSharedValue(0);
     const touchY = useSharedValue(0);
 
@@ -189,8 +192,8 @@ const ChartComponent = (
                         candleWidth={candleWidth}
                         canvasHeight={size.height}
                         canvasWidth={size.width}
-                        colorBullishCandle={"#9f20b9"}
-                        colorBearishCandle={'#1bb1c5'}
+                        colorBullishCandle={settings.bullishBarColor}
+                        colorBearishCandle={settings.bearishBarColor}
                     />
                 )
             case "bars":
@@ -201,8 +204,8 @@ const ChartComponent = (
                         barWidth={candleWidth} 
                         canvasHeight={size.height} 
                         canvasWidth={size.width} 
-                        colorBullish={'#9f20b9'} 
-                        colorBearish={'#1bb1c5'}
+                        colorBullish={settings.bullishBarColor} 
+                        colorBearish={settings.bearishBarColor}
                     />
                 )
         }
@@ -241,8 +244,8 @@ const ChartComponent = (
                                     priceMin={minPrice}
                                     priceMax={maxPrice}
                                     scaleY={scaleY}
-                                    colorBullishCandle={"#9f20b9"}
-                                    colorBearishCandle={'#1bb1c5'}
+                                    colorBullishCandle={settings.bullishBarColor}
+                                    colorBearishCandle={settings.bearishBarColor}
                                 />
                             </Group>
 

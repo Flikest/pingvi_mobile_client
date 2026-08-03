@@ -1,6 +1,7 @@
 import { Canvas, Group, Rect, Text as SkiaText, useFont } from "@shopify/react-native-skia";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { OrderBookData, OrderBookEntry } from "../../../dto/dto";
+import { useSettings } from "../../../hooks/useSettings";
 import { useTradingPairStore } from "../../../store/useTradingPairStore";
 
 const styles = StyleSheet.create({
@@ -44,6 +45,8 @@ export function OrderBookChart(props: {
     const center: number = props.canvasWidth / 2;
     const padding = 1;
     
+    const { settings } = useSettings();
+
     const orderHeight = props.canvasHeight / props.orders.bids.length;
     const [baseAsset, quotation] = tradingPair.split("/")
 
@@ -81,7 +84,7 @@ export function OrderBookChart(props: {
                                         y={orderHeight * index}
                                         width={barWidth}
                                         height={orderHeight - padding * 2}
-                                        color={"#237437"}
+                                        color={settings.bullishBarColor}
                                     />
                                     <SkiaText 
                                         text={String(bid.quantity.toFixed(3))}
@@ -116,7 +119,7 @@ export function OrderBookChart(props: {
                                         y={orderHeight * index}
                                         width={barWidth}
                                         height={orderHeight - padding * 2}
-                                        color={"#33181D"}
+                                        color={settings.bearishBarColor}
                                     />
 
                                     <SkiaText 

@@ -33,7 +33,9 @@ export const ColorPicker: React.FC<ColorPickerProps> = ({
                     {colorPicker.palette.map((color) => (
                         <TouchableOpacity
                             key={color}
-                            onPress={() => onSelect(color)}
+                            onPress={() => {
+                                onSelect(color)
+                            }}
                             style={[
                                 styles.colorOption,
                                 { backgroundColor: color },
