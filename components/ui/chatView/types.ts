@@ -1,4 +1,5 @@
-import { Topic } from "@/dto/messenger";
+import { Topic } from "../../../dto/messenger";
+
 
 export const CURRENT_USER_ID = "123-123-123";
 
@@ -13,7 +14,10 @@ export enum blockType {
     Sticker = "sticker",
     Geo = "geo",
     Contact = "contact",
-    assets = "assets"
+    assets = "assets",
+    MathChart = "math chart",
+    InvestChart = "invest chart"
+
 }
 
 export enum CurrentMessageTypeImage {

@@ -1,8 +1,10 @@
 import dayjs from "dayjs";
-import React from "react";
+import React, { memo } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
+import { CHAT_CHART_MOCK_DATA } from "../../../utils/mockData";
 import AudioMessagePlayer from "./AudioMesagePlayer";
 import ImageMessageGallery from "./ImageMessageGallery";
+import { InvestChartMessage } from "./InvestChartMessage";
 import { MarkdownMessage } from "./MarkdownMessage";
 import VoiceMessagePlayer from "./PlaySound";
 import { ReactionList } from "./ReactionList";
@@ -11,7 +13,7 @@ import { blockType } from "./types";
 import VideoMessagePlayer from "./VideoMessagePlayer";
 import VideoRingPlayer from "./VideoRingPlayer";
 
-export const MessageItem = ({ item, userName, avatar, reactions }: { item: any, userName?: string, avatar?: string, reactions?: any[] }) => {
+const MessageItemComponent = ({ item, userName, avatar, reactions }: { item: any, userName?: string, avatar?: string, reactions?: any[] }) => {
     const messageBlocks: any[] = JSON.parse(item.message);
     const messageTime = dayjs(Number(item.created_at)).format('HH:mm');
     const messageUpdatedTime = dayjs(Number(item.updated_at)).format("HH:mm");
@@ -42,6 +44,8 @@ export const MessageItem = ({ item, userName, avatar, reactions }: { item: any, 
                 return <VideoRingPlayer key={index} uri={block.message}/>;
             case blockType.Video:
                 return <VideoMessagePlayer key={index} uris={block.message} />;
+            case blockType.InvestChart:
+                return <InvestChartMessage key={index} data={CHAT_CHART_MOCK_DATA} chartType={"japanese_candles"}/>
             default:
                 return null;
         }
@@ -92,6 +96,18 @@ export const MessageItem = ({ item, userName, avatar, reactions }: { item: any, 
     );
 };
 
+MessageItemComponent.displayName = 'MessageItem';
+
+export const MessageItem = memo(MessageItemComponent, (prevProps, nextProps) => {
+  // Кастомное сравнение для memo
+  if (prevProps.item.id !== nextProps.item.id) return false;
+  if (prevProps.userName !== nextProps.userName) return false;
+  if (prevProps.avatar !== nextProps.avatar) return false;
+  if (prevProps.reactions !== nextProps.reactions) return false;
+  return true;
+});
+
+MessageItem.displayName = 'Memo(MessageItem)';
 
 const styles = StyleSheet.create({
     messageWrapper: {

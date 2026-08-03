@@ -33,6 +33,7 @@ export type CandleDataset = {
     close: number;
     high: number;
     low: number;
+    volume: number;
 };
 
 export type OrderBookEntry = {

@@ -13,26 +13,9 @@ import { ModalChartSettings } from "../components/ui/modals/chartSettings";
 import { CandleDataset } from "../dto/dto";
 import { useTradingPairStore } from "../store/useTradingPairStore";
 import { useVisitbeChartSettingsModal } from "../store/useVisibleChartSettingsModal";
+import { generateMockData } from "../utils/mockData";
 
-export const generateMockData = (intervalSeconds: number, count: number): CandleDataset[] => {
-    const startTime = 1704101400;
-    const data: CandleDataset[] = [];
-    let price = 100;
-    
-    for (let i = 0; i < count; i++) {
-        const change = (Math.random() - 0.5) * 2;
-        const close = price + change;
-        data.push({
-            time: startTime + (i * intervalSeconds),
-            open: price,
-            close: close,
-            high: Math.max(price, close) + Math.random(),
-            low: Math.min(price, close) - Math.random(),
-        });
-        price = close;
-    }
-    return data;
-};
+
 
 const mockData1s = generateMockData(1, 100);
 const mockData1 = generateMockData(60, 100);

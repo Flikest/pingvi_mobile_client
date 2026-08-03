@@ -1,10 +1,9 @@
 import { Canvas, Group, useCanvasSize } from '@shopify/react-native-skia';
-import React from 'react';
+import React, { memo, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { CandleDataset } from '../../../dto/dto';
-import { ChartType } from '../dropdown/dropdownChartType';
 import { ToolBar } from '../toolbar/toolbar';
 import { Bars } from './chartType/Bars';
 import { Candles } from './chartType/Candles';
@@ -52,9 +51,9 @@ const styles = StyleSheet.create({
     },
 });
 
-export function Chart(
-    props: {data: CandleDataset[], timeframe?: string, chartType: ChartType},
-) {
+const ChartComponent = (
+    props: {data: CandleDataset[], timeframe?: string, chartType: string},
+) => {
     const candleWidth = 10;
     const spacing = 2;
     const bottomPadding = 20;
@@ -79,9 +78,12 @@ export function Chart(
     const pinchStartScaleX = useSharedValue(1);
     const pinchStartScaleY = useSharedValue(1);
 
-    const prices = props.data.flatMap(c => [c.high, c.low, c.open, c.close]);
-    const minPrice = Math.min(...prices)
-    const maxPrice = Math.max(...prices)
+    const { prices, minPrice, maxPrice } = useMemo(() => {
+        const pricesArray = props.data.flatMap(c => [c.high, c.low, c.open, c.close]);
+        const min = Math.min(...pricesArray);
+        const max = Math.max(...pricesArray);
+        return { prices: pricesArray, minPrice: min, maxPrice: max };
+    }, [props.data]);
 
     const timeframe = props.timeframe ?? '1m';
 
@@ -178,9 +180,9 @@ export function Chart(
         { scaleX: scaleX.value }
     ]);
 
-    function renderChart(type: ChartType) {
+    function renderChart(type: string) {
         switch (type) {
-            case ChartType.JAPANESE_CANDLES:
+            case "japanese_candles":
                 return (
                     <Candles data={props.data}
                         spacingBetweenCandles={spacing}
@@ -191,7 +193,7 @@ export function Chart(
                         colorBearishCandle={'#1bb1c5'}
                     />
                 )
-            case ChartType.BARS:
+            case "bars":
                 return (
                     <Bars 
                         data={props.data} 
@@ -199,8 +201,8 @@ export function Chart(
                         barWidth={candleWidth} 
                         canvasHeight={size.height} 
                         canvasWidth={size.width} 
-                        colorPositive={'#9f20b9'} 
-                        colorNegative={'#1bb1c5'}
+                        colorBullish={'#9f20b9'} 
+                        colorBearish={'#1bb1c5'}
                     />
                 )
         }
@@ -254,4 +256,16 @@ export function Chart(
         </View>
     );
 }
+
+ChartComponent.displayName = 'Chart';
+
+export const Chart = memo(ChartComponent, (prevProps, nextProps) => {
+  // Кастомное сравнение для memo
+  if (prevProps.data !== nextProps.data) return false;
+  if (prevProps.timeframe !== nextProps.timeframe) return false;
+  if (prevProps.chartType !== nextProps.chartType) return false;
+  return true;
+});
+
+Chart.displayName = 'Memo(Chart)';
 

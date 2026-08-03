@@ -1,11 +1,11 @@
 import React, { useCallback, useRef, useState } from 'react';
 import {
-    Modal,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons'; // или любой другой набор иконок
 import { WebView } from 'react-native-webview';
@@ -318,7 +318,6 @@ const ChartControls = ({
         showsHorizontalScrollIndicator={false}
         style={styles.controlsScroll}
       >
-        {/* Кнопка выбора таймфрейма */}
         <TouchableOpacity 
           style={styles.controlButton}
           onPress={() => setShowTimeFrames(!showTimeFrames)}
@@ -329,7 +328,6 @@ const ChartControls = ({
           </Text>
         </TouchableOpacity>
 
-        {/* Кнопка выбора типа графика */}
         <TouchableOpacity 
           style={styles.controlButton}
           onPress={() => onChartTypeChange(
@@ -342,7 +340,6 @@ const ChartControls = ({
           </Text>
         </TouchableOpacity>
 
-        {/* Кнопка индикаторов */}
         <TouchableOpacity 
           style={[styles.controlButton, activeIndicators.length > 0 && styles.activeButton]}
           onPress={() => setShowIndicators(!showIndicators)}
@@ -353,7 +350,6 @@ const ChartControls = ({
           </Text>
         </TouchableOpacity>
 
-        {/* Кнопка сброса */}
         <TouchableOpacity 
           style={styles.controlButton}
           onPress={() => {
@@ -368,7 +364,6 @@ const ChartControls = ({
         </TouchableOpacity>
       </ScrollView>
 
-      {/* Модалка таймфреймов */}
       <Modal
         visible={showTimeFrames}
         transparent
@@ -409,7 +404,6 @@ const ChartControls = ({
         </TouchableOpacity>
       </Modal>
 
-      {/* Модалка индикаторов */}
       <Modal
         visible={showIndicators}
         transparent
@@ -452,7 +446,6 @@ const ChartControls = ({
   );
 };
 
-// Основной компонент
 export default function AdvancedTradingViewWidgetChart({ data, symbol = 'BTC/USD' }) {
   const webViewRef = useRef<WebView>(null);
   const [currentTimeFrame, setCurrentTimeFrame] = useState(60);
@@ -460,7 +453,6 @@ export default function AdvancedTradingViewWidgetChart({ data, symbol = 'BTC/USD
   const [activeIndicators, setActiveIndicators] = useState([]);
   const [chartData, setChartData] = useState([]);
 
-  // Генерируем данные при изменении таймфрейма
   React.useEffect(() => {
     const newData = data && data.length > 0 ? data : generateData(50, currentTimeFrame);
     const formatted = newData.map(item => ({
@@ -489,7 +481,6 @@ export default function AdvancedTradingViewWidgetChart({ data, symbol = 'BTC/USD
     }));
     setChartData(formatted);
     
-    // Отправляем в WebView
     const jsCode = `
       if (window.chart) {
         const data = ${JSON.stringify(formatted)};
@@ -521,7 +512,6 @@ export default function AdvancedTradingViewWidgetChart({ data, symbol = 'BTC/USD
         ? prev.filter(id => id !== indicatorId)
         : [...prev, indicatorId];
       
-      // Отправляем в WebView
       const jsCode = `
         if (window.chart) {
           window.toggleIndicator('${indicatorId}');
@@ -540,7 +530,6 @@ export default function AdvancedTradingViewWidgetChart({ data, symbol = 'BTC/USD
       console.log('📨 Сообщение из WebView:', payload);
       
       if (payload.type === 'ready') {
-        // Отправляем данные в WebView
         const jsCode = `
           if (window.chart) {
             window.updateChart(${JSON.stringify(chartData)}, '${currentChartType}');
@@ -551,7 +540,6 @@ export default function AdvancedTradingViewWidgetChart({ data, symbol = 'BTC/USD
       } else if (payload.type === 'error') {
         console.error("❌ ОШИБКА В WEBVIEW:", payload.message);
       } else if (payload.type === 'timeframe_change') {
-        // Если нужно изменить таймфрейм из WebView
         handleTimeFrameChange(payload.seconds);
       }
     } catch (e) {

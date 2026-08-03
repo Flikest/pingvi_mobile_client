@@ -1,5 +1,5 @@
 import dayjs from "dayjs";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
     Animated,
     BackHandler,
@@ -416,6 +416,21 @@ export function ChatView(props: {
                 created_at: Date.now().toString(),
                 updated_at: "",
             },
+            {
+                id: "000124412444124412312312312312",
+                chat_id: selectedTopicId || props.community.id,
+                sender_id: CURRENT_USER_ID,
+                message: JSON.stringify([
+                    // експерементальный график без обязательных полей, которые будут на 100% известны только после создания сервиса сохранения графиков
+                    {
+                        type: "invest chart",
+                    },
+                ]),
+                is_my: true,
+                reply_to_id: "",
+                created_at: Date.now().toString(),
+                updated_at: "",
+            },
         ]);
     };
 
@@ -530,16 +545,22 @@ export function ChatView(props: {
         setTimeout(scrollToEnd, 100);
     };
 
-    const handleMessagePress = (event: GestureResponderEvent, message: Message) => {
+    const handleMessagePress = useCallback((event: GestureResponderEvent, message: Message) => {
         if (isPopupVisible) {
             closePopup();
             return;
         }
 
         openMessagePopup(event, message);
-    };
+    }, [isPopupVisible, closePopup, openMessagePopup]);
 
-    const openMessagePopup = (event: GestureResponderEvent, message: Message) => {
+    const closePopup = useCallback(() => {
+        opacity.value = withTiming(0, { duration: 200 });
+        setIsPopupVisible(false);
+        setSelectedMessage(null);
+    }, [opacity]);
+
+    const openMessagePopup = useCallback((event: GestureResponderEvent, message: Message) => {
         const { pageY } = event.nativeEvent;
         
         const POPUP_WIDTH = 90;
@@ -573,13 +594,7 @@ export function ChatView(props: {
 
         setSelectedMessage(message);
         setPopupPosition({ x, y });
-    };
-
-    const closePopup = () => {
-        opacity.value = withTiming(0, { duration: 200 });
-        setIsPopupVisible(false);
-        setSelectedMessage(null);
-    };
+    }, [SCREEN_WIDTH, SCREEN_HEIGHT, opacity]);
 
     const handleReactionSelect = (emoji: string) => {
         // TODO: прописать отправку реакций на сервер
@@ -605,7 +620,7 @@ export function ChatView(props: {
         closePopup();
     };
 
-    const renderMessage = (msg: Message) => {
+    const renderMessage = useCallback((msg: Message) => {
         return (
             <TouchableOpacity
                 key={msg.id}
@@ -624,7 +639,7 @@ export function ChatView(props: {
                 />
             </TouchableOpacity>
         );
-    };
+    }, [handleMessagePress, reactions, usersInChat]);
 
     const renderItem = ({ item: [date, dateMessages] }: { item: [string, Message[]] }) => (
         <>

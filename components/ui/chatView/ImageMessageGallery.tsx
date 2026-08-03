@@ -24,14 +24,14 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
   const [activeIndex, setActiveIndex] = useState<number>(0);
   const [singleImageRatio, setSingleImageRatio] = useState<number>(9 / 16);
   const [isZoomed, setIsZoomed] = useState<boolean>(false);
+  const [isScrolling, setIsScrolling] = useState<boolean>(false); // Добавлено
 
   const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = useWindowDimensions();
   const mainScrollRef = useRef<ScrollView>(null);
   const zoomScrollRef = useRef<ScrollView>(null);
   const panY = useRef(new Animated.Value(0)).current;
   const lastOffsetY = useRef(0);
-  
-  if (!uris || uris.length === 0) return null;
+  const currentZoomScale = useRef(1);
 
   const count = uris.length;
   const GAP = 2;
@@ -50,6 +50,8 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
       );
     }
   }, [uris, count]);
+  
+  if (!uris || uris.length === 0) return null;
 
   const handleLayout = (event: LayoutChangeEvent) => {
     const { width } = event.nativeEvent.layout;
@@ -101,6 +103,7 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
     setActiveIndex(index);
     panY.setValue(0);
     setIsZoomed(false);
+    currentZoomScale.current = 1;
     setViewerVisible(true);
   };
 
@@ -113,6 +116,7 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
       setViewerVisible(false);
       panY.setValue(0);
       setIsZoomed(false);
+      currentZoomScale.current = 1;
     });
   };
 
@@ -124,7 +128,6 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
     }
   };
 
-  // Обработка скролла в зуме
   const handleZoomScrollBegin = (event: any) => {
     const offsetY = event.nativeEvent.contentOffset.y;
     lastOffsetY.current = offsetY;
@@ -132,20 +135,30 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
 
   const handleZoomScroll = (event: any) => {
     const offsetY = event.nativeEvent.contentOffset.y;
-    setIsZoomed(offsetY > 10 || Math.abs(offsetY - lastOffsetY.current) > 10);
+    // Проверяем, что это скролл, а не зум
+    if (event.nativeEvent.contentSize) {
+      const isZooming = Math.abs(offsetY - lastOffsetY.current) > 10;
+      setIsZoomed(isZooming);
+    }
     lastOffsetY.current = offsetY;
+  };
+
+  // Обработчик изменения масштаба для внутреннего ScrollView
+  const handleZoomScaleChange = (scale: number) => {
+    currentZoomScale.current = scale;
+    setIsZoomed(scale > 1.05); // Считаем зулом, если масштаб больше 1.05
   };
 
   // PanResponder для свайпа вниз/вверх
   const panResponder = PanResponder.create({
     onStartShouldSetPanResponder: (_, gestureState) => {
-      // Блокируем если зум активен
-      if (isZoomed) return false;
+      // Не реагируем если зум активен или идет скролл
+      if (isZoomed || isScrolling) return false;
       return true;
     },
     onMoveShouldSetPanResponder: (_, gestureState) => {
-      // Блокируем если зум активен
-      if (isZoomed) return false;
+      // Не реагируем если зум активен или идет скролл
+      if (isZoomed || isScrolling) return false;
       
       // Проверяем, что свайп вертикальный и достаточно амплитудный
       const isVertical = Math.abs(gestureState.dy) > Math.abs(gestureState.dx) * 1.5;
@@ -154,28 +167,24 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
       return isVertical && isEnoughMovement;
     },
     onPanResponderGrant: () => {
-      // Блокируем родительские жесты
       panY.setValue(0);
     },
     onPanResponderMove: (_, gestureState) => {
-      // Блокируем родительские жесты
       const dy = gestureState.dy;
       
       // Ограничиваем максимальное смещение
       const clampedDy = Math.min(Math.max(dy, -MAX_DRAG), MAX_DRAG);
       
-      // Сопротивление при движении вверх (чтобы было сложнее закрыть вверх)
+      // Сопротивление при движении вверх
       const resistance = dy < 0 ? 0.5 : 1;
       panY.setValue(clampedDy * resistance);
     },
     onPanResponderRelease: (_, gestureState) => {
       const dy = gestureState.dy;
       
-      // Закрываем если свайпнули вниз или вверх достаточно сильно
       if (dy > SWIPE_THRESHOLD || dy < -SWIPE_THRESHOLD) {
         closeViewer();
       } else {
-        // Возвращаем на место с пружиной
         Animated.spring(panY, {
           toValue: 0,
           useNativeDriver: true,
@@ -187,7 +196,6 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
       }
     },
     onPanResponderTerminate: () => {
-      // Если жест был прерван, возвращаем на место
       Animated.spring(panY, {
         toValue: 0,
         useNativeDriver: true,
@@ -197,9 +205,19 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
     },
   });
 
-  // Обработчик для предотвращения передачи жестов родителю
   const handleTouchStart = (e: any) => {
     e.stopPropagation();
+  };
+
+  // Обработчик начала скролла в зуме
+  const handleZoomScrollBeginDrag = (e: any) => {
+    setIsScrolling(true);
+    handleZoomScrollBegin(e);
+  };
+
+  // Обработчик конца скролла в зуме
+  const handleZoomScrollEndDrag = () => {
+    setIsScrolling(false);
   };
 
   return (
@@ -247,7 +265,6 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
           {...panResponder.panHandlers}
           onTouchStart={handleTouchStart}
         >
-          {/* Верхняя часть с индикатором прогресса */}
           <View style={styles.topSection} pointerEvents="none">
             <View style={styles.progressContainer}>
               {uris.map((_, index) => (
@@ -262,7 +279,6 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
             </View>
           </View>
 
-          {/* Основное содержимое */}
           <View style={styles.contentContainer}>
             <ScrollView
               ref={mainScrollRef}
@@ -289,10 +305,27 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
                     contentContainerStyle={styles.zoomScrollContent}
                     scrollEnabled={true}
                     bounces={false}
-                    onScrollBeginDrag={handleZoomScrollBegin}
+                    onScrollBeginDrag={handleZoomScrollBeginDrag}
                     onScroll={handleZoomScroll}
+                    onScrollEndDrag={handleZoomScrollEndDrag}
                     scrollEventThrottle={16}
                     onTouchStart={handleTouchStart}
+                    // Отслеживаем изменение масштаба
+                    onLayout={() => {
+                      // Проверяем текущий масштаб при изменении layout
+                      if (zoomScrollRef.current) {
+                        // @ts-ignore - getScrollableNode is not typed
+                        const node = zoomScrollRef.current.getScrollableNode();
+                        if (node) {
+                          // @ts-ignore
+                          const scale = node.scrollView?.getScrollableNode?.()?.scale || 1;
+                          if (scale !== currentZoomScale.current) {
+                            currentZoomScale.current = scale;
+                            setIsZoomed(scale > 1.05);
+                          }
+                        }
+                      }
+                    }}
                   >
                     <Image
                       source={{ uri }}
@@ -305,7 +338,6 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
             </ScrollView>
           </View>
 
-          {/* Кнопка закрытия */}
           <TouchableOpacity 
             style={styles.closeButton}
             onPress={closeViewer}
@@ -316,7 +348,6 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
             </View>
           </TouchableOpacity>
 
-          {/* Нижняя часть с счетчиком */}
           <View style={styles.bottomSection} pointerEvents="none">
             <Text style={styles.counterText}>
               {activeIndex + 1} / {uris.length}
