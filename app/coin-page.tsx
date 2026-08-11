@@ -10,17 +10,13 @@ import { OrderBookChart } from "../components/ui/charts/orderBookChart";
 import { ChartType, DropdownChartType } from "../components/ui/dropdown/dropdownChartType";
 import { DropDownTimeFrame } from "../components/ui/dropdown/dropdownTimeFrame";
 import { ModalChartSettings } from "../components/ui/modals/chartSettings";
+import { CandleDataset } from "../dto/dto";
 import { useSettings } from "../hooks/useSettings";
 import { useTradingPairStore } from "../store/useTradingPairStore";
 import { useVisitbeChartSettingsModal } from "../store/useVisibleChartSettingsModal";
 import { generateMockData } from "../utils/mockData";
 
-
-
-const mockData1s = generateMockData(1, 100);
 const mockData1 = generateMockData(60, 100);
-const mockData1h = generateMockData(3600, 100);
-
 const styles = StyleSheet.create({
     traidingPair: {
         textTransform: "uppercase",
@@ -158,12 +154,28 @@ const CoinPage = () => {
     const [chartProvider, setChartProvider] = useState<string>("TradingView");
     const [currentChartType, setCurrentChartType] = useState<ChartType>(ChartType.JAPANESE_CANDLES);
     
+    const [chartData, setChartData] = useState(mockData1);
+    
     const handleChartTypeChange = (type: ChartType) => {
         setCurrentChartType(type);
     };
 
-    const color = mockData1[mockData1.length - 1].close > mockData1[mockData1.length - 1].open ? settings.bullishBarColor : settings.bearishBarColor;
-    const lastPrice = mockData1[mockData1.length - 1].close.toFixed(2);
+    const loadMoreData = () => {
+        console.log('📥 Parent: Loading more data from server...');
+        const newCandles = generateMockData(60, 50);
+        console.log(`📥 Parent: Got ${newCandles.length} new candles`);
+        return newCandles;
+    };
+
+    const handleDataUpdate = (newData: CandleDataset[]) => {
+        console.log(`🔄 Parent: Updating data, total: ${newData.length} candles`);
+        setChartData(newData);
+    };
+
+    const color = chartData[chartData.length - 1].close > chartData[chartData.length - 1].open 
+        ? settings.bullishBarColor 
+        : settings.bearishBarColor;
+    const lastPrice = chartData[chartData.length - 1].close.toFixed(2);
     
     return (
         <GestureHandlerRootView>
@@ -212,7 +224,7 @@ const CoinPage = () => {
 
                     <View style={styles.chartContainer}>
                         {chartProvider === "TradingView" ? (
-                            <AdvancedTradingViewWidgetChart data={mockData1} />
+                            <AdvancedTradingViewWidgetChart data={chartData} />
                         ) : (
                             <View style={{ flex: 1, backgroundColor: "#0a0c10" }}>
                                 <View style={styles.settingsBar}>
@@ -240,7 +252,13 @@ const CoinPage = () => {
                                 </View>
 
                                 <View style={{ flex: 1 }}>
-                                    <Chart data={mockData1} timeframe="1d" chartType={currentChartType} />
+                                    <Chart 
+                                        data={chartData} 
+                                        timeframe="1d" 
+                                        chartType={currentChartType}
+                                        uponReachingLeftEdge={loadMoreData}
+                                        onDataUpdate={handleDataUpdate}
+                                    />
                                 </View>
                             </View>
                         )}

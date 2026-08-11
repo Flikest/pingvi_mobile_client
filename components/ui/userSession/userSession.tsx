@@ -1,7 +1,7 @@
-import { Sessions, UserSession } from "@/dto/dto";
 import dayjs from "dayjs";
 import 'dayjs/locale/ru';
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Sessions, UserSession } from "../../../dto/dto";
 
 dayjs.locale("ru");
 
@@ -223,7 +223,7 @@ export function UserSessions(props: { session: Sessions }) {
                 </View>
                 
                 {props.session.active && props.session.active.length > 0 ? (
-                    props.session.active.map((session, index) => (
+                    props.session.active.map((session: UserSession, index: number) => (
                         <UserSessionCard key={index} session={session} />
                     ))
                 ) : (

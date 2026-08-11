@@ -43,12 +43,24 @@ export type Group = {
 
 export type PersonalChat = {
     id: string
-    user1_id: string
-    user2_id: string
+    user_id: string
+    name: string
     avatar: string[]
     created_at: string
     updated_at: string
 };
+
+export type Role = {
+	id: string
+	ChannelID: string
+	Name: string
+	Color: string
+	Permissions: string
+	IsMentionable: boolean
+	IsDefault: boolean
+	CreatedAt: string
+	UpdatedAt: string
+}
 
 export type Message = {
     id: string
@@ -85,6 +97,20 @@ export type ReactionOnMessage = {
 export type Block = {
     message: string
     type: string
+}
+
+export type User = {
+    id: string
+    name: string
+    avatar: string[]
+    email: string
+    phone_number: string
+    profile_status: string
+    risk_profile: string
+    is_private: boolean
+    last_time_entered: string
+    created_at: string
+    updated_at: string
 }
 
 export type ChannelMember = {

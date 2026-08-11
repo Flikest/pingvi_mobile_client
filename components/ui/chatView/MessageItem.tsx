@@ -1,6 +1,7 @@
 import dayjs from "dayjs";
 import React, { memo } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
+import { Message } from "../../../dto/messenger";
 import { useSettings } from "../../../hooks/useSettings";
 import { CHAT_CHART_MOCK_DATA } from "../../../utils/mockData";
 import AudioMessagePlayer from "./AudioMesagePlayer";
@@ -14,7 +15,27 @@ import { blockType } from "./types";
 import VideoMessagePlayer from "./VideoMessagePlayer";
 import VideoRingPlayer from "./VideoRingPlayer";
 
-const MessageItemComponent = ({ item, userName, avatar, reactions }: { item: any, userName?: string, avatar?: string, reactions?: any[] }) => {
+const MessageItemComponent = ({ 
+    item,
+    userName, 
+    avatar, 
+    reactions, 
+    nickNameColor, 
+    isSystem, 
+    replyMessage,
+    replyUserName,
+    replyRoleColor,
+}: { 
+    item: any, 
+    userName?: string, 
+    avatar?: string, 
+    reactions?: any[], 
+    nickNameColor: string, 
+    isSystem: boolean, 
+    replyMessage: Message | null 
+    replyUserName: string | null
+    replyRoleColor: string | null
+}) => {
     const messageBlocks: any[] = JSON.parse(item.message);
     const messageTime = dayjs(Number(item.created_at)).format('HH:mm');
     const messageUpdatedTime = dayjs(Number(item.updated_at)).format("HH:mm");
@@ -54,12 +75,62 @@ const MessageItemComponent = ({ item, userName, avatar, reactions }: { item: any
         }
     };
 
+    if (isSystem === true) {
+        const systemText = messageBlocks.find((block: any) => block.type === blockType.Message)?.message || '';
+        return (
+            <View style={styles.systemMessageWrapper}>
+                <View style={styles.systemMessageContainer}>
+                    <Text style={styles.systemMessageText}>
+                        {systemText}
+                    </Text>
+                </View>
+            </View>
+        );
+    }
+
     const isMy = item.is_my === true;
     const timeText = item.updated_at !== "" ? `edited: ${messageUpdatedTime}` : messageTime;
 
     const hasMedia = messageBlocks.some((block: any) => 
         block.type === blockType.Image || block.type === blockType.Video
     );
+
+    // Функция для получения текста из блоков reply сообщения
+    const getReplyPreviewText = (replyMsg: Message): string => {
+        try {
+            const replyBlocks: any[] = JSON.parse(replyMsg.message);
+            const textBlock = replyBlocks.find((block: any) => block.type === blockType.Message);
+            return textBlock?.message || 'Сообщение';
+        } catch {
+            return 'Сообщение';
+        }
+    };
+
+    const getReplyMediaType = (replyMsg: Message): string | null => {
+        try {
+            const replyBlocks: any[] = JSON.parse(replyMsg.message);
+            const mediaBlock = replyBlocks.find((block: any) => 
+                block.type === blockType.Image || 
+                block.type === blockType.Video || 
+                block.type === blockType.Voice ||
+                block.type === blockType.Audio ||
+                block.type === blockType.Sticker
+            );
+            if (mediaBlock) {
+                switch (mediaBlock.type) {
+                    case blockType.Image: return '📷 Фото';
+                    case blockType.Video: return '📹 Видео';
+                    case blockType.Voice: return '🎤 Голосовое';
+                    case blockType.Audio: return '🎵 Аудио';
+                    case blockType.Sticker: return '😊 Стикер';
+                    default: return 'Медиа';
+                }
+            }
+            return null;
+        } catch {
+            return null;
+        }
+    };
 
     return (
         <View style={[styles.messageWrapper, isMy ? styles.myMessageWrapper : styles.otherMessageWrapper]}>
@@ -75,12 +146,26 @@ const MessageItemComponent = ({ item, userName, avatar, reactions }: { item: any
                 isMy && hasMedia && { width: '85%', maxWidth: '85%' }
             ]}>
 
-                {!isMy && userName && <Text style={styles.nickName}>{userName}</Text>}
+                {!isMy && userName && <Text style={[styles.nickName, nickNameColor !== "" ? {color: nickNameColor} : null]}>{userName}</Text>}
 
                 <View style={[
                     isMy ? [styles.myMessageBubble, {backgroundColor: settings.myMessageColor}] : [styles.otherMessageBubble, {backgroundColor: settings.otherMessageColor}],
                     isMy && hasMedia && { width: '100%' }
                 ]}>
+
+                    {replyMessage && (
+                        <View style={[styles.replyContainer, isMy ? styles.replyContainerMy : styles.replyContainerOther]}>
+                            <View style={styles.replyLine} />
+                            <View style={styles.replyContent}>
+                                <Text style={[styles.replySender, replyRoleColor ? { color: replyRoleColor } : { color: isMy ? 'rgba(10,12,16,0.7)' : 'rgba(241,245,249,0.7)' }]}>
+                                    {replyUserName}
+                                </Text>
+                                <Text style={[styles.replyText, { color: isMy ? 'rgba(10,12,16,0.6)' : 'rgba(241,245,249,0.6)' }]} numberOfLines={2}>
+                                    {getReplyMediaType(replyMessage) || getReplyPreviewText(replyMessage)}
+                                </Text>
+                            </View>
+                        </View>
+                    )}
 
                     {messageBlocks.map((block: any, index: number) => renderMessageContent(block, index, isMy))}
 
@@ -102,10 +187,12 @@ const MessageItemComponent = ({ item, userName, avatar, reactions }: { item: any
 MessageItemComponent.displayName = 'MessageItem';
 
 export const MessageItem = memo(MessageItemComponent, (prevProps, nextProps) => {
+  if (prevProps.isSystem !== nextProps.isSystem) return false;
   if (prevProps.item.id !== nextProps.item.id) return false;
   if (prevProps.userName !== nextProps.userName) return false;
   if (prevProps.avatar !== nextProps.avatar) return false;
   if (prevProps.reactions !== nextProps.reactions) return false;
+  if (prevProps.replyMessage?.id !== nextProps.replyMessage?.id) return false;
   return true;
 });
 
@@ -123,6 +210,65 @@ const styles = StyleSheet.create({
     },
     otherMessageWrapper: {
         justifyContent: 'flex-start',
+    },
+    systemMessageWrapper: {
+        width: '100%',
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingVertical: 8,
+        paddingHorizontal: 12,
+    },
+    systemMessageContainer: {
+        backgroundColor: 'rgba(255, 255, 255, 0.08)',
+        paddingHorizontal: 16,
+        paddingVertical: 6,
+        borderRadius: 12,
+        maxWidth: '80%',
+    },
+    systemMessageText: {
+        color: 'rgba(255, 255, 255, 0.5)',
+        fontSize: 12,
+        fontFamily: "MyCustomFont",
+        textAlign: 'center',
+        fontWeight: '400',
+        letterSpacing: 0.3,
+    },
+    // Стили для reply
+    replyContainer: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        marginBottom: 6,
+        paddingBottom: 6,
+        borderBottomWidth: 1,
+        borderBottomColor: 'rgba(255,255,255,0.1)',
+    },
+    replyContainerMy: {
+        borderBottomColor: 'rgba(0,0,0,0.1)',
+    },
+    replyContainerOther: {
+        borderBottomColor: 'rgba(255,255,255,0.1)',
+    },
+    replyLine: {
+        width: 3,
+        height: '100%',
+        minHeight: 30,
+        backgroundColor: '#5b7cfa',
+        borderRadius: 2,
+        marginRight: 8,
+    },
+    replyContent: {
+        flex: 1,
+    },
+    replySender: {
+        fontSize: 11,
+        fontFamily: "MyCustomFont",
+        fontWeight: '600',
+        marginBottom: 2,
+    },
+    replyText: {
+        fontSize: 13,
+        fontFamily: "MyCustomFont",
+        opacity: 0.8,
     },
     avatarContainer: {
         marginRight: 8,

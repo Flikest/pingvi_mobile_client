@@ -10,15 +10,19 @@ import {
     KeyboardAvoidingView,
     Platform,
     StyleSheet,
+    Text,
     TouchableOpacity,
     View
 } from "react-native";
+import { Swipeable } from 'react-native-gesture-handler';
 import { useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Channel, Group, Message, PersonalChat, Topic } from "../../../dto/messenger";
+import { Channel, ChannelMember, Group, Message, PersonalChat, Topic } from "../../../dto/messenger";
+import { useChannelMembers } from "../../../store/useChannelMembers";
 import { useReactionsInChat } from "../../../store/useReactions";
 import { useUsersInChat } from "../../../store/useUsersInChat";
 import { MessageInfoPopup } from "../modals/MessageInfo";
+import { ChatInfoFormation } from "./ChatInfoFormation";
 import { DateSeparator } from "./DateSeparator";
 import { HeaderFormation } from "./HeaderFormation";
 import { InputFormation } from "./InputFormation";
@@ -47,7 +51,9 @@ export function ChatView(props: {
     const overlayAnim = useRef(new Animated.Value(0)).current;
     
     const [messages, setMessages] = useState<Message[]>([]);
-    const [answer, setAnswer] = useState<Message | null>(messages[3])
+
+    const [replyMessage, setReplyMessage] = useState<Message | null>(null);
+    const [replyRoleColor, setReplyRoleColor] = useState<string | null>(null);
     
     const [isScrolling, setIsScrolling] = useState(false);
     const [isAtBottom, setIsAtBottom] = useState(true);
@@ -55,8 +61,19 @@ export function ChatView(props: {
     const [popupPosition, setPopupPosition] = useState({ x: 0, y: 0 });
     const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
 
+    const [chatInfoVisable, setChatInfoVisable] = useState<boolean>(false)
+    const [onlineCountFromChat, setOnlineCountFromChat] = useState<number>(1)
+
+    const swipeableRefs = useRef<Map<string, Swipeable>>(new Map());
+
     const initUsers = useUsersInChat((state) => state.initUsers);
-    const usersInChat = useUsersInChat((state) => state.usersInChat) 
+    const usersInChat = useUsersInChat((state) => state.usersInChat);
+
+    const initChannelMembers = useChannelMembers((state) => state.initChannelMembers);
+    const membersInChat = useChannelMembers((state) => state.channelMembers)
+
+    const initRoles = useChannelMembers((state) => state.initRoles);
+    const rolesInChat = useChannelMembers((state) => state.roles)
 
     const initReactions = useReactionsInChat((state) => state.initReactions)
     const reactions = useReactionsInChat((state) => state.reactions)
@@ -100,6 +117,10 @@ export function ChatView(props: {
                 closePopup();
                 return true;
             }
+            if (replyMessage) {
+                cancelReply();
+                return true;
+            }
             props.onBack();
             return true;
         };
@@ -109,7 +130,7 @@ export function ChatView(props: {
         return () => {
             backHandler.remove();
         };
-    }, [isDrawerVisible, isPopupVisible]);
+    }, [isDrawerVisible, isPopupVisible, replyMessage]);
 
     useEffect(() => {
         if (props.type === "channel") {
@@ -128,17 +149,45 @@ export function ChatView(props: {
             loadMessages();
             setTimeout(() => {
                 loadParticipants();
+                loadChannelMembersAndRoles();
                 loadReaction();
                 loadMessages();
             }, 100);
         }
     };
+
+    const permissionMask = "111111"
+
+    const getRoleColor = (user_id: string): string =>  {
+        const member = membersInChat.get(user_id);
+        if (!member) return "#FFFFFF";
+        const role_id = 'role_id' in member ? member.role_id : null;
+        if (!role_id) return "#FFFFFF";
+
+        const role = rolesInChat.get(role_id);
+        return role ? role.Color : "#FFFFFF";
+    }
+
+    const getUserNameByMesageId = (mesage_id: string): string => {
+        const message = messages.find(mes => mes.id === mesage_id);
+        if (!message) return "Unknown User";
+
+        const user = usersInChat.get(message.sender_id);
+        return user ? user.name : "Unknown User";
+    }
+
+    const getRoleColorByMesageId = (mesage_id: string): string => {
+        const message = messages.find(mes => mes.id === mesage_id);
+        if (!message) return "#FFFFFF";
+
+        const member = membersInChat.get(message.sender_id) as ChannelMember
+        return member && member.role_id !== "" ? rolesInChat.get(member.role_id)?.Color as string : "#FFFFFF";
+    }
     
     const loadParticipants = () => {
-            initUsers([
+        initUsers([
             {
                 id: CURRENT_USER_ID,
-                is_my: true,
                 name: "total moron",
                 avatar: ["https://i.pinimg.com/236x/0b/46/3e/0b463e0258b9e2be47ade7701aad2f5b.jpg","https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcToxb2DRXiS_AU-51MN9h77ApNhUU4vSC-TPlxs5Y97FVs-e2RKDetqDad-&s=10"],
                 email: "total_moron@gmail.com",
@@ -146,12 +195,12 @@ export function ChatView(props: {
                 profile_status: "🍑",
                 risk_profile: "medium",
                 is_private: false,
+                last_time_entered: Date.now().toString(),
                 created_at: Date.now().toString(),
                 updated_at: "",
             },
             {
                 id: CURRENT_USER_ID+"1",
-                is_my: false,
                 name: "The sexiest man in the world",
                 avatar: ["https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcToxb2DRXiS_AU-51MN9h77ApNhUU4vSC-TPlxs5Y97FVs-e2RKDetqDad-&s=10"],
                 email: "total_moron@gmail.com",
@@ -159,12 +208,12 @@ export function ChatView(props: {
                 profile_status: "🍑",
                 risk_profile: "medium",
                 is_private: false,
+                last_time_entered: Date.now().toString(),
                 created_at: Date.now().toString(),
                 updated_at: ""
             },
             {
                 id: "1245230941273",
-                is_my: false,
                 name: "Hot chick",
                 avatar: ["https://cs7.pikabu.ru/post_img/2014/02/11/8/1392121341_1359257197.jpg"],
                 email: "British_villain@gmail.com",
@@ -172,12 +221,12 @@ export function ChatView(props: {
                 profile_status: "🍑",
                 risk_profile: "medium",
                 is_private: false,
+                last_time_entered: Date.now().toString(),
                 created_at: Date.now().toString(),
                 updated_at: ""
             },
             {
                 id: "29421099821349827",
-                is_my: false,
                 name: "British villain",
                 avatar: ["https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcToxb2DRXiS_AU-51MN9h77ApNhUU4vSC-TPlxs5Y97FVs-e2RKDetqDad-&s=10"],
                 email: "British_villain@gmail.com",
@@ -185,12 +234,12 @@ export function ChatView(props: {
                 profile_status: "🍑",
                 risk_profile: "medium",
                 is_private: false,
+                last_time_entered: Date.now().toString(),
                 created_at: Date.now().toString(),
                 updated_at: ""
             },
             {
                 id: "4982134929412970",
-                is_my: false,
                 name: "pubertal ulcer",
                 avatar: ["https://avatars.dzeninfra.ru/get-zen_doc/271828/pub_6a56155d35254f60a9784090_6a5615e2949d6777d974d12c/scale_1200"],
                 email: "pubertal_ulcer@gmail.com",
@@ -198,11 +247,165 @@ export function ChatView(props: {
                 profile_status: "🍑",
                 risk_profile: "medium",
                 is_private: true,
+                last_time_entered: Date.now().toString(),
+                created_at: Date.now().toString(),
+                updated_at: ""
+            },
+            {
+                id: "4982134929412970",
+                name: "pubertal ulcer",
+                avatar: ["https://avatars.dzeninfra.ru/get-zen_doc/271828/pub_6a56155d35254f60a9784090_6a5615e2949d6777d974d12c/scale_1200"],
+                email: "pubertal_ulcer@gmail.com",
+                phone_number: "+77777777777",
+                profile_status: "🍑",
+                risk_profile: "medium",
+                is_private: true,
+                last_time_entered: Date.now().toString(),
+                created_at: Date.now().toString(),
+                updated_at: ""
+            },
+            {
+                id: "4982134929412970",
+                name: "pubertal ulcer",
+                avatar: ["https://avatars.dzeninfra.ru/get-zen_doc/271828/pub_6a56155d35254f60a9784090_6a5615e2949d6777d974d12c/scale_1200"],
+                email: "pubertal_ulcer@gmail.com",
+                phone_number: "+77777777777",
+                profile_status: "🍑",
+                risk_profile: "medium",
+                is_private: true,
+                last_time_entered: Date.now().toString(),
+                created_at: Date.now().toString(),
+                updated_at: ""
+            },
+            {
+                id: "4982134929412970",
+                name: "pubertal ulcer",
+                avatar: ["https://avatars.dzeninfra.ru/get-zen_doc/271828/pub_6a56155d35254f60a9784090_6a5615e2949d6777d974d12c/scale_1200"],
+                email: "pubertal_ulcer@gmail.com",
+                phone_number: "+77777777777",
+                profile_status: "🍑",
+                risk_profile: "medium",
+                is_private: true,
+                last_time_entered: Date.now().toString(),
+                created_at: Date.now().toString(),
+                updated_at: ""
+            },
+            {
+                id: "4982134929412970",
+                name: "pubertal ulcer",
+                avatar: ["https://avatars.dzeninfra.ru/get-zen_doc/271828/pub_6a56155d35254f60a9784090_6a5615e2949d6777d974d12c/scale_1200"],
+                email: "pubertal_ulcer@gmail.com",
+                phone_number: "+77777777777",
+                profile_status: "🍑",
+                risk_profile: "medium",
+                is_private: true,
+                last_time_entered: Date.now().toString(),
+                created_at: Date.now().toString(),
+                updated_at: ""
+            },
+            {
+                id: "4982134929412970",
+                name: "pubertal ulcer",
+                avatar: ["https://avatars.dzeninfra.ru/get-zen_doc/271828/pub_6a56155d35254f60a9784090_6a5615e2949d6777d974d12c/scale_1200"],
+                email: "pubertal_ulcer@gmail.com",
+                phone_number: "+77777777777",
+                profile_status: "🍑",
+                risk_profile: "medium",
+                is_private: true,
+                last_time_entered: Date.now().toString(),
                 created_at: Date.now().toString(),
                 updated_at: ""
             },
         ])
     }
+
+    const loadChannelMembersAndRoles = () => {
+        initRoles([
+            {
+                id: "role_admin",
+                ChannelID: selectedTopicId || props.community.id,
+                Name: "admin",
+                Color: "#FF6B6B",
+                Permissions: "1111111111",
+                IsMentionable: true,
+                IsDefault: false,
+                CreatedAt: Date.now().toString(),
+                UpdatedAt: "",
+            },
+            {
+                id: "role_moderator",
+                ChannelID: selectedTopicId || props.community.id,
+                Name: "moder",
+                Color: "#4CAF50",
+                Permissions: "1101110111",
+                IsMentionable: true,
+                IsDefault: false,
+                CreatedAt: Date.now().toString(),
+                UpdatedAt: "",
+            },
+            {
+                id: "role_member",
+                ChannelID: selectedTopicId || props.community.id,
+                Name: "member",
+                Color: "#2196F3",
+                Permissions: "1001100111",
+                IsMentionable: false,
+                IsDefault: true,
+                CreatedAt: Date.now().toString(),
+                UpdatedAt: "",
+            },
+        ]);
+
+        if (props.type === "channel") {
+            initChannelMembers([
+                {
+                    channel_id: selectedTopicId || props.community.id,
+                    user_id: CURRENT_USER_ID,
+                    is_bot: false,
+                    is_muted: false,
+                    role_id: "role_admin",
+                    nickname: "total moron",
+                    joined_at: Date.now().toString(),
+                },
+                {
+                    channel_id: selectedTopicId || props.community.id,
+                    user_id: CURRENT_USER_ID + "1",
+                    is_bot: false,
+                    is_muted: false,
+                    role_id: "role_moderator",
+                    nickname: "The sexiest man in the world",
+                    joined_at: Date.now().toString(),
+                },
+                {
+                    channel_id: selectedTopicId || props.community.id,
+                    user_id: "1245230941273",
+                    is_bot: false,
+                    is_muted: true,
+                    role_id: "role_member",
+                    nickname: "Hot chick",
+                    joined_at: Date.now().toString(),
+                },
+                {
+                    channel_id: selectedTopicId || props.community.id,
+                    user_id: "29421099821349827",
+                    is_bot: false,
+                    is_muted: false,
+                    role_id: "role_member",
+                    nickname: "British villain",
+                    joined_at: Date.now().toString(),
+                },
+                {
+                    channel_id: selectedTopicId || props.community.id,
+                    user_id: "4982134929412970",
+                    is_bot: false,
+                    is_muted: false,
+                    role_id: "role_member",
+                    nickname: "pubertal ulcer",
+                    joined_at: Date.now().toString(),
+                },
+            ]);
+        }
+    };
 
     const loadReaction = () => {
         initReactions([
@@ -273,7 +476,6 @@ export function ChatView(props: {
         ]);
     };
 
-
     const loadMessages = () => {
         setMessages([
             {
@@ -341,7 +543,7 @@ export function ChatView(props: {
             {
                 id: "000004",
                 chat_id: selectedTopicId || props.community.id,
-                sender_id: "29421099821349827",
+                sender_id: CURRENT_USER_ID+"1",
                 message: JSON.stringify([{ type: "image", message: ["https://i.pinimg.com/1200x/80/41/61/8041616e313acea5c7f75d59245d9643.jpg",]}]),
                 is_my: false,
                 reply_to_id: "",
@@ -421,7 +623,6 @@ export function ChatView(props: {
                 chat_id: selectedTopicId || props.community.id,
                 sender_id: CURRENT_USER_ID,
                 message: JSON.stringify([
-                    // експерементальный график без обязательных полей, которые будут на 100% известны только после создания сервиса сохранения графиков
                     {
                         type: "invest chart",
                     },
@@ -434,7 +635,7 @@ export function ChatView(props: {
             {
                 id: "100003",
                 chat_id: selectedTopicId || props.community.id,
-                sender_id: "4982134929412970",
+                sender_id: CURRENT_USER_ID,
                 message: JSON.stringify([{ type: "text", message: "проверка сообщения без форматирования!" }]),
                 is_my: false,
                 reply_to_id: "",
@@ -444,8 +645,28 @@ export function ChatView(props: {
             {
                 id: "200003",
                 chat_id: selectedTopicId || props.community.id,
-                sender_id: "4982134929412970",
+                sender_id: CURRENT_USER_ID+"1",
                 message: JSON.stringify([{ type: "text", message: "проверка сообщения без форматирования!" }]),
+                is_my: true,
+                reply_to_id: "100003",
+                created_at: Date.now().toString(),
+                updated_at: "",
+            },
+            {
+                id: "200004",
+                chat_id: selectedTopicId || props.community.id,
+                sender_id: "00000000-0000-0000-0000-000000000000",
+                message: JSON.stringify([{ type: "text", message: "example of a system message" }]),
+                is_my: true,
+                reply_to_id: "",
+                created_at: Date.now().toString(),
+                updated_at: "",
+            },
+            {
+                id: "200005",
+                chat_id: selectedTopicId || props.community.id,
+                sender_id: "00000000-0000-0000-0000-000000000000",
+                message: JSON.stringify([{ type: "text", message: "user drochila has left the chat." }]),
                 is_my: true,
                 reply_to_id: "",
                 created_at: Date.now().toString(),
@@ -463,6 +684,7 @@ export function ChatView(props: {
         setIsAtBottom(true);
         setTimeout(() => {
             loadParticipants();
+            loadChannelMembersAndRoles();
             loadReaction();
             loadMessages();
         }, 100);
@@ -471,11 +693,11 @@ export function ChatView(props: {
     const openDrawer = () => {
         setIsDrawerVisible(true);
         Animated.parallel([
-            Animated.spring(drawerAnim, {
+            Animated.timing(drawerAnim, {
                 toValue: 0,
+                duration: 250,
                 useNativeDriver: true,
-                tension: 40,
-                friction: 7,
+                easing: Easing.inOut(Easing.ease),
             }),
             Animated.timing(overlayAnim, {
                 toValue: 1,
@@ -488,21 +710,43 @@ export function ChatView(props: {
 
     const closeDrawer = () => {
         Animated.parallel([
-            Animated.spring(drawerAnim, {
-                toValue: -DRAWER_WIDTH,
-                useNativeDriver: true,
-                tension: 40,
-                friction: 7,
-            }),
-            Animated.timing(overlayAnim, {
-                toValue: 0,
-                duration: 300,
+            Animated.timing(drawerAnim, {
+                toValue: -DRAWER_WIDTH - 50,
+                duration: 250,
                 useNativeDriver: true,
                 easing: Easing.inOut(Easing.ease),
             }),
-        ]).start(() => {
-            setIsDrawerVisible(false);
+            Animated.timing(overlayAnim, {
+                toValue: 0,
+                duration: 250,
+                useNativeDriver: true,
+                easing: Easing.inOut(Easing.ease),
+            }),
+        ]).start(({ finished }) => {
+            if (finished) {
+                drawerAnim.setValue(-DRAWER_WIDTH - 50);
+                setIsDrawerVisible(false);
+            }
         });
+    };
+
+    const handleReplyToMessage = (message: Message) => {
+        swipeableRefs.current.forEach((ref) => {
+            if (ref) ref.close();
+        });
+
+        setReplyMessage(message);
+        const color = props.type === "channel" ? getRoleColor(message.sender_id) : null;
+        setReplyRoleColor(color);
+        
+        if (!isAtBottom) {
+            setTimeout(scrollToEnd, 100);
+        }
+    };
+
+    const cancelReply = () => {
+        setReplyMessage(null);
+        setReplyRoleColor(null);
     };
 
     const groupTopicsByDirectory = () => {
@@ -545,19 +789,20 @@ export function ChatView(props: {
         return Object.entries(groups).sort((a, b) => a[0].localeCompare(b[0]));
     };
 
-    const onSendMessage = () => {
+    const onSendMessage = (blocks: any[]) => {
         const newMessage: Message = {
             id: String(Date.now()),
             chat_id: selectedTopicId || props.community.id,
             sender_id: CURRENT_USER_ID,
-            message: JSON.stringify("привте"),
+            message: JSON.stringify(blocks),
             is_my: true,
-            reply_to_id: "",
+            reply_to_id: replyMessage?.id || "",
             created_at: String(dayjs().valueOf()),
             updated_at: String(dayjs().valueOf()),
         };
 
         setMessages(prev => [...prev, newMessage]);
+        cancelReply();
         setTimeout(scrollToEnd, 50);
     };
 
@@ -573,40 +818,52 @@ export function ChatView(props: {
 
     const openMessagePopup = useCallback((event: GestureResponderEvent, message: Message) => {
         const { pageY } = event.nativeEvent;
-        
+
         const POPUP_WIDTH = 90;
-        const POPUP_HEIGHT = 160;
-        const PADDING = 12;
+        const POPUP_HEIGHT = 260;
+        const PADDING = 16;
+        const HEADER_OFFSET = 80;
+        const INPUT_OFFSET = 80;
 
         let x = (SCREEN_WIDTH / 2) - (POPUP_WIDTH / 2) - 100;
-        
+
         if (x < PADDING) {
             x = PADDING;
         } else if (x + POPUP_WIDTH > SCREEN_WIDTH - PADDING) {
             x = SCREEN_WIDTH - POPUP_WIDTH - PADDING;
         }
-        
+
         if (message.is_my) {
             x -= 3;
         } else {
             x += 3;
         }
 
-        let y = pageY - POPUP_HEIGHT;
+        const centerY = SCREEN_HEIGHT / 2 - POPUP_HEIGHT;
+        const maxOffset = 150;
 
-        if (y < PADDING) {
-            y = PADDING;
-        } else if (y + POPUP_HEIGHT > SCREEN_HEIGHT - PADDING) {
-            y = SCREEN_HEIGHT - POPUP_HEIGHT - PADDING;
+        const screenCenterY = SCREEN_HEIGHT / 2;
+        let offset = (pageY - screenCenterY) * 0.4;
+
+        offset = Math.max(-maxOffset, Math.min(maxOffset, offset));
+
+        let y = centerY + offset;
+
+        const minY = HEADER_OFFSET + PADDING;
+        const maxY = SCREEN_HEIGHT - INPUT_OFFSET - POPUP_HEIGHT - PADDING;
+
+        if (y < minY) {
+            y = minY;
+        } else if (y > maxY) {
+            y = maxY;
         }
-        
+
         opacity.value = withTiming(1, { duration: 200 });
         setIsPopupVisible(true);
-
         setSelectedMessage(message);
         setPopupPosition({ x, y });
     }, [SCREEN_WIDTH, SCREEN_HEIGHT, opacity]);
-    
+
     const handleMessagePress = useCallback((event: GestureResponderEvent, message: Message) => {
         if (isPopupVisible) {
             closePopup();
@@ -616,10 +873,7 @@ export function ChatView(props: {
         openMessagePopup(event, message);
     }, [isPopupVisible, closePopup, openMessagePopup]);
 
-
-
     const handleReactionSelect = (emoji: string) => {
-        // TODO: прописать отправку реакций на сервер
         closePopup();
     };
 
@@ -642,26 +896,103 @@ export function ChatView(props: {
         closePopup();
     };
 
+    // Рендер сообщения
     const renderMessage = useCallback((msg: Message) => {
-        return (
+        const isSystem = msg.sender_id === "00000000-0000-0000-0000-000000000000";
+        
+        // Находим данные пользователя
+        const user = usersInChat.get(msg.sender_id);
+        const replyMsg = msg.reply_to_id 
+            ? messages.find((m: Message) => m.id === msg.reply_to_id) ?? null
+            : null;
+        const replyUserName = msg.reply_to_id && replyMsg
+            ? getUserNameByMesageId(msg.reply_to_id)
+            : null;
+        const replyRoleColorValue = msg.reply_to_id && replyMsg
+            ? getRoleColorByMesageId(msg.reply_to_id)
+            : null;
+
+        const messageContent = (
             <TouchableOpacity
-                key={msg.id}
                 onPress={(event) => {
                     handleMessagePress(event, msg);
-                    setSelectedMessage(msg)
+                    setSelectedMessage(msg);
                 }}
                 activeOpacity={1}
                 style={styles.messagePressable}
             >
-                <MessageItem 
+                <MessageItem
                     item={msg}
                     reactions={reactions.get(msg.id)}
-                    avatar={usersInChat.get(msg.sender_id)?.avatar?.[0]}
-                    userName={usersInChat.get(msg.sender_id)?.name}
+                    avatar={user?.avatar?.[0]}
+                    userName={user?.name}
+                    nickNameColor={props.type === "channel" ? getRoleColor(msg.sender_id) : ""}
+                    isSystem={isSystem}
+                    replyMessage={replyMsg}
+                    replyUserName={replyUserName}
+                    replyRoleColor={replyRoleColorValue}
                 />
             </TouchableOpacity>
         );
-    }, [handleMessagePress, reactions, usersInChat]);
+
+        // Для системных сообщений без свайпа
+        if (isSystem) {
+            return (
+                <View key={msg.id} style={styles.messageWrapper}>
+                    {messageContent}
+                </View>
+            );
+        }
+
+        // Для обычных сообщений со свайпом
+    return (
+        <Swipeable
+            key={msg.id}
+            ref={ref => {
+                if (ref) {
+                    swipeableRefs.current.set(msg.id, ref);
+                } else {
+                    swipeableRefs.current.delete(msg.id);
+                }
+            }}
+            renderRightActions={() => (
+                <View style={{ 
+                    width: 60, 
+                    height: '100%', 
+                    backgroundColor: 'transparent',
+                    justifyContent: 'center',
+                    alignItems: 'center',
+                }}>
+                    <Text style={{ color: 'transparent', fontSize: 1 }}>↩</Text>
+                </View>
+            )}
+            rightThreshold={30}
+            overshootRight={false}
+            friction={1}
+            onSwipeableOpen={() => {
+                // Закрываем все другие открытые свайпы
+                swipeableRefs.current.forEach((ref, id) => {
+                    if (id !== msg.id && ref) {
+                        ref.close();
+                    }
+                });
+                
+                // Выполняем действие "ответить"
+                handleReplyToMessage(msg);
+                
+                // Закрываем свайп
+                const ref = swipeableRefs.current.get(msg.id);
+                if (ref) {
+                    ref.close();
+                }
+            }}
+            containerStyle={styles.swipeableContainer}
+        >
+            {messageContent}
+        </Swipeable>
+    );
+
+    }, [handleMessagePress, reactions, usersInChat, messages]);
 
     const renderItem = ({ item: [date, dateMessages] }: { item: [string, Message[]] }) => (
         <>
@@ -682,6 +1013,7 @@ export function ChatView(props: {
                         type={props.type}
                         community={props.community}
                         CURRENT_USER_ID={CURRENT_USER_ID}
+                        openChatInfo={() => setChatInfoVisable(true)}
                         topic={currentTopic}
                         onBack={props.onBack}
                         onOpenTopics={props.type === "channel" ? openDrawer : undefined}
@@ -742,9 +1074,16 @@ export function ChatView(props: {
                         keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}    
                     >
                         <InputFormation
-                            answerMessage={answer}
+                            replyMessage={replyMessage ? {
+                                id: replyMessage.id,
+                                sender_id: replyMessage.sender_id,
+                                message: replyMessage.message,
+                                is_my: replyMessage.is_my,
+                                sender_name: usersInChat.get(replyMessage.sender_id)?.name,
+                            } : null}
+                            replyRoleColor={replyRoleColor}
                             onSend={onSendMessage}
-                            onCancelAnswer={() => setAnswer(null)}
+                            onCancelReply={cancelReply}
                         />
                     </KeyboardAvoidingView>
                 </View>
@@ -763,8 +1102,19 @@ export function ChatView(props: {
                         />
                     </View>
                 )}
+                <ChatInfoFormation 
+                    visible={chatInfoVisable}
+                    type={props.type}
+                    community={props.community}
+                    onClose={() => setChatInfoVisable(false)}
+                    onEdit={() => console.log('Edit chat')}
+                    onLeave={() => console.log('Leave chat')}
+                    onMute={() => console.log('Mute chat')}
+                    onClearHistory={() => console.log('Clear history')}
+                    onlineCount={onlineCountFromChat} 
+                    isInteractUsers={permissionMask[0] === "1"}/>
 
-                {props.type === "channel" ? (
+                {props.type === "channel" && (
                     <TopicsDrawer
                         isVisible={isDrawerVisible}
                         drawerAnim={drawerAnim}
@@ -774,8 +1124,6 @@ export function ChatView(props: {
                         onSelectTopic={selectTopic}
                         onClose={closeDrawer}
                     />
-                ) : (
-                    <View></View>
                 )}
             </View>
         </KeyboardAvoidingView>
@@ -786,9 +1134,6 @@ const styles = StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: '#0a0c10',
-    },
-    clickMesageItem: {
-        backgroundColor: "#ffffff00"
     },
     headerWrapper: {
         height: HEADER_HEIGHT,
@@ -812,11 +1157,38 @@ const styles = StyleSheet.create({
         padding: 0,
         margin: 0,
     },
+    messageWrapper: {
+        marginVertical: 2,
+    },
     popupContainer: {
         position: 'absolute',
         zIndex: 999,
         elevation: 999,
         padding: 0,
         margin: 0,
+    },
+    swipeableContainer: {
+        backgroundColor: 'transparent',
+        marginVertical: 2,
+    },
+    replySwipeAction: {
+        backgroundColor: '#4ecdc4',
+        justifyContent: 'center',
+        alignItems: 'center',
+        width: 100,
+        height: '100%',
+        borderRadius: 18,
+        marginVertical: 4,
+        marginRight: 4,
+    },
+    replySwipeContent: {
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    replySwipeText: {
+        color: '#0a0c10',
+        fontSize: 14,
+        fontFamily: 'MyCustomFont',
+        fontWeight: '600',
     },
 });

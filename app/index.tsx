@@ -33,7 +33,7 @@ const App = () => {
     "MyCustomFont": require("@/assets/fonts/Eitai.otf") 
   });
 
-  const [communities, setСommunities] = useState<StartСommunitiesData[]>([]);
+  const [communities, setCommunities] = useState<StartСommunitiesData[]>([]);
   const [loading, setLoading] = useState(true);
   const [currentChatId, setCurrentChatId] = useState<string>("main");
   const [currentChatData, setCurrentChatData] = useState<StartСommunitiesData | null>(null);
@@ -57,7 +57,7 @@ const App = () => {
   const fetchChats = async () => {
     try {
       await new Promise(resolve => setTimeout(resolve, 500));
-      setСommunities(mockCommunitiesData);
+      setCommunities(mockCommunitiesData);
     } catch (error) {
       console.error(error);
       Alert.alert('Error', 'Failed to load chats');

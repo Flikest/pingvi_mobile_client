@@ -1,6 +1,6 @@
-import { YourAsset } from "@/dto/dto";
 import { useState } from "react";
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { YourAsset } from "../../../dto/dto";
 import { AssetCard } from "../assetCard/assetCard";
 
 const yourAssetsStyle = StyleSheet.create({

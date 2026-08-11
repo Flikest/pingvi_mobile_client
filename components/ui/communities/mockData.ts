@@ -6,8 +6,8 @@ export const mockCommunitiesData: StartСommunitiesData[] = [
     type: "personal_chat",
     communities: {
       id: "personal_1",
-      user1_id: "current_user",
-      user2_id: "alex_smith",
+      user_id: "alex_smith",
+      name: "Alex Smith",
       unread_messagests: 0,
       avatar: ["https://i.pinimg.com/564x/bc/a6/22/bca6227c346551d9cb63a33ac9297598.jpg"],
       created_at: "2026-06-01T10:00:00Z",
@@ -23,8 +23,8 @@ export const mockCommunitiesData: StartСommunitiesData[] = [
     type: "personal_chat",
     communities: {
       id: "personal_2",
-      user1_id: "maria_johnson",
-      user2_id: "current_user",
+      user_id: "maria_johnson",
+      name: "Maria Johnson",
       avatar: [],
       created_at: "2026-06-02T11:00:00Z",
       updated_at: "2026-06-08T14:20:00Z"
@@ -39,8 +39,8 @@ export const mockCommunitiesData: StartСommunitiesData[] = [
     type: "personal_chat",
     communities: {
       id: "personal_3",
-      user1_id: "current_user",
-      user2_id: "emma_watson",
+      user_id: "emma_watson",
+      name: "Emma Watson",
       avatar: ["https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTH93KDm4dF2wBSU_SU7naZXU48vFz4B6pNmw&s", "https://i.pinimg.com/564x/bc/a6/22/bca6227c346551d9cb63a33ac9297598.jpg"],
       created_at: "2026-06-03T09:00:00Z",
       updated_at: "2026-06-08T12:00:00Z"
@@ -117,7 +117,7 @@ export const mockCommunitiesData: StartСommunitiesData[] = [
       name: "Tech News Daily",
       description: "Latest tech updates and innovations",
       owner_id: "tech_guru",
-      icon_url: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRxDSjeWJpJCnud26x_qDoCnmArdo-TqwmvfA&s",
+      icon_url: "https://yt3.googleusercontent.com/ytc/AIdro_nIhCflWem7CC-FE_svgBaPbgiI8BG1Nd9F42xmOZ8JqG4=s900-c-k-c0x00ffffff-no-rj",
       is_public: true,
       created_at: "2026-04-01T08:00:00Z",
       updated_at: "2026-06-08T17:00:00Z"

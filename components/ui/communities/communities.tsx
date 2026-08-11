@@ -27,6 +27,11 @@ const truncateMessage = (message: string, maxLength: number = 45) => {
   return message.substring(0, maxLength) + '...';
 };
 
+const truncateName = (name: string, maxLength: number = 20) => {
+  if (name.length <= maxLength) return name;
+  return name.substring(0, maxLength) + '...';
+};
+
 export function CommunitiesList(props: {
   communities: StartСommunitiesData[];
   onClick: (community: StartСommunitiesData) => void;
@@ -44,7 +49,7 @@ export function CommunitiesList(props: {
   const filteredCommunities = props.communities.filter(community => {
     if (community.type === 'personal_chat') {
       const personalChat = community.communities as PersonalChat;
-      const username = `User ${personalChat.user1_id === 'current_user' ? personalChat.user2_id : personalChat.user1_id}`;
+      const username = `${personalChat.user_id}`;
       return username.toLowerCase().includes(searchQuery.toLowerCase());
     } else if (community.type === 'group') {
       const group = community.communities as Group;
@@ -250,20 +255,22 @@ function CommunitiesCard(props: {communities: StartСommunitiesData}) {
   switch (type) {
     case "personal_chat": {
       const personalChat = communities as PersonalChat;
-      const username = `User ${personalChat.user1_id === 'current_user' ? personalChat.user2_id : personalChat.user1_id}`;
+      const username = `${personalChat.name}`;
       const avatarUrl = personalChat.avatar[0] !== undefined ? personalChat.avatar[0] : "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS_hkWMCbaE_m72r2zEd7wjFUJWDo7Iuj7-YQ&s";
       
       return (
         <View style={styles.cardContainer}>
           <View style={styles.personalChatContainer}>
             <View style={styles.avatarContainer}>
-              <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+              <Image source={{ uri: avatarUrl }} style={styles.avatarCircle} />
               <View style={styles.onlineBadge} />
             </View>
             
             <View style={styles.infoContainer}>
               <View style={styles.headerRow}>
-                <Text style={styles.username}>{username}</Text>
+                <Text style={styles.username} numberOfLines={1}>
+                  {truncateName(username)}
+                </Text>
                 <Text style={styles.time}>{formatMessageTime(sended_at)}</Text>
               </View>
               
@@ -284,22 +291,21 @@ function CommunitiesCard(props: {communities: StartСommunitiesData}) {
           <View style={styles.groupContainer}>
             <View style={styles.avatarContainer}>
               {group.avatar_links && group.avatar_links[0].startsWith('http') ? (
-                <Image source={{ uri: group.avatar_links[0] }} style={styles.avatar} />
+                <Image source={{ uri: group.avatar_links[0] }} style={styles.avatarCircle} />
               ) : (
-                <View style={styles.avatarPlaceholder}>
+                <View style={styles.avatarPlaceholderCircle}>
                   <Text style={styles.avatarPlaceholderText}>
                     {group.name.charAt(0).toUpperCase()}
                   </Text>
                 </View>
               )}
-              <View style={styles.typeBadge}>
-                <Text style={styles.typeBadgeText}>👥</Text>
-              </View>
             </View>
             
             <View style={styles.infoContainer}>
               <View style={styles.headerRow}>
-                <Text style={styles.username}>{group.name}</Text>
+                <Text style={styles.username} numberOfLines={1}>
+                  {truncateName(group.name)}
+                </Text>
                 <Text style={styles.time}>{formatMessageTime(sended_at)}</Text>
               </View>
               
@@ -320,22 +326,21 @@ function CommunitiesCard(props: {communities: StartСommunitiesData}) {
           <View style={styles.chanelContainer}>
             <View style={styles.avatarContainer}>
               {channel.icon_url && channel.icon_url.startsWith('http') ? (
-                <Image source={{ uri: channel.icon_url }} style={styles.avatar} />
+                <Image source={{ uri: channel.icon_url }} style={styles.avatarSquare} />
               ) : (
-                <View style={styles.avatarPlaceholder}>
+                <View style={styles.avatarPlaceholderSquare}>
                   <Text style={styles.avatarPlaceholderText}>
                     {channel.name.charAt(0).toUpperCase()}
                   </Text>
                 </View>
               )}
-              <View style={styles.typeBadge}>
-                <Text style={styles.typeBadgeText}>📢</Text>
-              </View>
             </View>
             
             <View style={styles.infoContainer}>
               <View style={styles.headerRow}>
-                <Text style={styles.username}>{channel.name}</Text>
+                <Text style={styles.username} numberOfLines={1}>
+                  {truncateName(channel.name)}
+                </Text>
                 <Text style={styles.time}>{formatMessageTime(sended_at)}</Text>
               </View>
               
@@ -345,7 +350,7 @@ function CommunitiesCard(props: {communities: StartСommunitiesData}) {
               
               {channel.description && (
                 <Text style={styles.channelDescription} numberOfLines={1}>
-                  {channel.description}
+                  {truncateMessage(channel.description, 35)}
                 </Text>
               )}
             </View>
@@ -453,36 +458,56 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     padding: 16,
+    minHeight: 84, // Фиксированная минимальная высота
   },
   
   groupContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 16,
+    minHeight: 84,
   },
   
   chanelContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 16,
+    minHeight: 84,
   },
   
   avatarContainer: {
     position: 'relative',
     marginRight: 12,
+    flexShrink: 0, // Аватар не сжимается
   },
   
-  avatar: {
+  avatarCircle: {
     width: 52,
     height: 52,
     borderRadius: 26,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
   },
   
-  avatarPlaceholder: {
+  avatarPlaceholderCircle: {
     width: 52,
     height: 52,
     borderRadius: 26,
+    backgroundColor: '#4ecdc4',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  
+  avatarSquare: {
+    width: 52,
+    height: 52,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+  },
+  
+  avatarPlaceholderSquare: {
+    width: 52,
+    height: 52,
+    borderRadius: 12,
     backgroundColor: '#4ecdc4',
     justifyContent: 'center',
     alignItems: 'center',
@@ -506,42 +531,26 @@ const styles = StyleSheet.create({
     borderColor: '#14181f',
   },
   
-  typeBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: '#14181f',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  
-  typeBadgeText: {
-    fontSize: 12,
-  },
-  
   infoContainer: {
     flex: 1,
+    minWidth: 0, // Важно для правильного обрезания текста
   },
   
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: 4,
   },
   
   username: {
-    fontSize: 16,
+    fontSize: 15,
     fontFamily: 'MyCustomFont',
     color: '#ffffff',
     fontWeight: '600',
     letterSpacing: 0.3,
     flex: 1,
+    marginRight: 8,
   },
   
   time: {
@@ -549,7 +558,7 @@ const styles = StyleSheet.create({
     fontFamily: 'MyCustomFont',
     color: '#6b7280',
     letterSpacing: 0.2,
-    marginLeft: 8,
+    flexShrink: 0, // Время не сжимается
   },
   
   lastMessage: {
@@ -564,7 +573,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontFamily: 'MyCustomFont',
     color: '#5a5f6e',
-    marginTop: 4,
+    marginTop: 2,
     letterSpacing: 0.2,
   },
   

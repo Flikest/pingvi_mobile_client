@@ -1,8 +1,11 @@
+import { Ionicons } from '@expo/vector-icons';
+import AntDesign from '@expo/vector-icons/AntDesign';
 import Entypo from '@expo/vector-icons/Entypo';
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useState } from "react";
+import FontAwesome from '@expo/vector-icons/FontAwesome';
+import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { Channel, Group, PersonalChat, Topic } from "../../../dto/messenger";
+import { useUsersInChat } from "../../../store/useUsersInChat";
 import { ImageView } from '../imageView/imageView';
 
 export function HeaderFormation(props: {
@@ -11,10 +14,12 @@ export function HeaderFormation(props: {
     topic?: Topic | null;
     permission?: string;
     CURRENT_USER_ID: string;
+    openChatInfo: () => void
     onBack?: () => void;
-    onOpenTopics?: () => void; // Добавлен новый пропс
+    onOpenTopics?: () => void;
 }) {
     const [imageViewerVisible, setImageViewerVisible] = useState<boolean>(false);
+    const usersInChat = useUsersInChat((state) => state.usersInChat);
 
     const getChannelName = () => {
         if (props.type === "channel") {
@@ -27,7 +32,7 @@ export function HeaderFormation(props: {
         }
         if (props.type === "personal_chat") {
             const personalChat = props.community as PersonalChat;
-            return props.CURRENT_USER_ID === personalChat.user1_id ? personalChat.user2_id : personalChat.user1_id;
+            return personalChat.name
         }
         return "Чат";
     };
@@ -60,45 +65,57 @@ export function HeaderFormation(props: {
                             source={{ uri: imageUrl }}
                             style={styles.avatar}
                         />
-                        <View style={styles.avatarRing} />
                     </View>
                 </Pressable>
                 
-                <View style={styles.headerInfo}>
-                    <Text style={styles.headerTitle}>{getChannelName()}</Text>
-                    
-                    {props.type === "channel" && props.topic && (
-                        <Text style={styles.topicName} numberOfLines={1}>
-                            💬 {props.topic.name}
-                        </Text>
-                    )}
-                    
-                    {props.type === "personal_chat" && (
-                        <View style={styles.statusContainer}>
-                            <View style={styles.onlineDot} />
-                            <Text style={styles.userStatus}>онлайн</Text>
-                        </View>
-                    )}
+                <TouchableOpacity
+                    onPress={props.openChatInfo}
+                >
+                    <View style={styles.headerInfo}>
+                        <Text style={styles.headerTitle}>{getChannelName()}</Text>
+                        {props.type === "channel" && props.topic && props.topic.topic_type === "text" && (
+                            <Text style={styles.topicName} numberOfLines={1}>
+                                <AntDesign name="message" size={13} color="white" />
+                                {` ${props.topic.name}`}
+                            </Text>
+                        )}
+
+                        {props.type === "channel" && props.topic && props.topic.topic_type === "voice" && (
+                            <Text style={styles.topicName} numberOfLines={1}>
+                               <FontAwesome name="microphone" size={13} color="white"  />
+                                {` ${props.topic.name}`}
+                            </Text>
+                        )}
+
+                        {props.type === "personal_chat" && (
+                            <View style={styles.statusContainer}>
+                                <View style={styles.onlineDot} />
+                                <Text style={styles.userStatus}>онлайн</Text>
+                            </View>
+                        )}
+                    </View>
+                </TouchableOpacity>
                 </View>
-            </View>
+
+            
 
             <View style={styles.headerRight}>
                 {props.type !== "channel" ? (
                     <TouchableOpacity style={styles.headerIconButtonTransparent}>
-                        <Image source={require("@/assets/images/call.png")} style={styles.headerIcon} />
+                        <Ionicons name="call" size={21} color="#ffffff" />
                     </TouchableOpacity>
                 ) : (
                     <TouchableOpacity 
                         style={styles.headerIconButtonTransparent}
-                        onPress={props.onOpenTopics} // Вызов открытия топиков
+                        onPress={props.onOpenTopics}
                     >
-                        <MaterialIcons name="topic" size={24} color="white" />
+                        <Ionicons name="layers" size={21} color="#ffffff" />
                     </TouchableOpacity>
                 )}
                 
                 {props.type !== "channel" ? (
                     <TouchableOpacity style={styles.headerIconButtonTransparent}>
-                        <Image source={require("@/assets/images/video-call.jpg")} style={styles.headerIcon} />
+                        <AntDesign name="video-camera" size={21} color="#ffffff" />
                     </TouchableOpacity>
                 ) : null}
                 
@@ -147,19 +164,8 @@ const styles = StyleSheet.create({
         height: 48,
         borderRadius: 24,
         borderWidth: 2,
-        borderColor: '#4ecdc4',
+        borderColor: '#00e1ff',
         backgroundColor: 'rgba(255, 255, 255, 0.03)',
-    },
-    
-    avatarRing: {
-        position: 'absolute',
-        width: 54,
-        height: 54,
-        borderRadius: 27,
-        borderWidth: 2,
-        borderColor: 'rgba(78, 205, 196, 0.3)',
-        top: -3,
-        left: -3,
     },
     
     headerInfo: {
@@ -215,16 +221,10 @@ const styles = StyleSheet.create({
     },
     
     headerIconButtonTransparent: {
-        padding: 8,
+        padding: 2,
         borderRadius: 0,
         backgroundColor: 'transparent',
         borderWidth: 0,
         borderColor: 'transparent',
-    },
-    
-    headerIcon: {
-        width: 20,
-        height: 20,
-        tintColor: '#ffffff',
     },
 });

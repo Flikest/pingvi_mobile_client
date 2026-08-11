@@ -1,8 +1,8 @@
 import { Canvas, Group, useCanvasSize } from '@shopify/react-native-skia';
-import React, { memo, useMemo } from 'react';
+import React, { memo, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
+import { runOnJS, useAnimatedReaction, useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { CandleDataset } from '../../../dto/dto';
 import { useSettings } from '../../../hooks/useSettings';
 import { ToolBar } from '../toolbar/toolbar';
@@ -28,32 +28,16 @@ const styles = StyleSheet.create({
         flex: 1,
         height: 400,
     },
-    pricePanel: {
-        width: 60,
-        backgroundColor: "#1E1E2E",
-        borderTopRightRadius: 12,
-        borderBottomRightRadius: 12,
-        justifyContent: "space-between",
-        paddingVertical: 10,
-        alignItems: "flex-end",
-        paddingRight: 8,
-    },
-    priceText: {
-        color: "#AAAAAA",
-        fontSize: 10,
-        fontWeight: "500",
-    },
-    hitSlop: {
-        position: 'absolute',
-        right: 0,
-        backgroundColor: 'rgba(255, 0, 0, 0.64)',
-        borderWidth: 1,
-        borderColor: 'red',
-    },
 });
 
 const ChartComponent = (
-    props: {data: CandleDataset[], timeframe?: string, chartType: string},
+    props: {
+        data: CandleDataset[],
+        timeframe?: string,
+        chartType: string,
+        uponReachingLeftEdge: () => CandleDataset[],
+        onDataUpdate?: (newData: CandleDataset[]) => void,
+    },
 ) => {
     const candleWidth = 10;
     const spacing = 2;
@@ -61,11 +45,12 @@ const ChartComponent = (
     const leftMargin = candleWidth * 2;
 
     const { ref, size } = useCanvasSize();
-    
-    const { settings } = useSettings()
+    const { settings } = useSettings();
 
-    const touchX = useSharedValue(0);
-    const touchY = useSharedValue(0);
+    const dataRef = useRef(props.data);
+    useEffect(() => {
+        dataRef.current = props.data;
+    }, [props.data]);
 
     const cameraX = useSharedValue(0);
     const cameraY = useSharedValue(20);
@@ -81,21 +66,27 @@ const ChartComponent = (
     const pinchStartScaleX = useSharedValue(1);
     const pinchStartScaleY = useSharedValue(1);
 
-    const { prices, minPrice, maxPrice } = useMemo(() => {
+    const isLoadingMore = useSharedValue(false);
+    const cameraOffset = useSharedValue(0);
+    
+    const pendingAddCount = useSharedValue(0);
+
+    const { minPrice, maxPrice } = useMemo(() => {
+        if (props.data.length === 0) {
+            return { minPrice: 0, maxPrice: 0 };
+        }
         const pricesArray = props.data.flatMap(c => [c.high, c.low, c.open, c.close]);
         const min = Math.min(...pricesArray);
         const max = Math.max(...pricesArray);
-        return { prices: pricesArray, minPrice: min, maxPrice: max };
+        return { minPrice: min, maxPrice: max };
     }, [props.data]);
 
     const timeframe = props.timeframe ?? '1m';
-
 
     const screenToWorld = (screenX: number, screenY: number) => {
         'worklet';
         const worldX = (screenX - cameraX.value) / scaleX.value;
         const worldY = (screenY - cameraY.value) / scaleY.value;
-        console.log(cameraX.value)
         return { x: worldX, y: worldY };
     };
 
@@ -108,23 +99,16 @@ const ChartComponent = (
         cameraY.value = props.data[props.data.length - 1].high + size.height/2;
     };
 
-    React.useEffect(() => {
-        moveToLastCandle();
+    useEffect(() => {
+        if (props.data.length > 0) {
+            moveToLastCandle();
+        }
     }, [size.width]);
-
-    const screenTouchX = useSharedValue(-100);
-    const screenTouchY = useSharedValue(-100);
 
     const touch = Gesture.Tap()
         .onEnd((e) => {
             'worklet';
-            
-            screenTouchX.value = e.x;
-            screenTouchY.value = e.y;
-            
-            const worldPos = screenToWorld(e.x, e.y);
-            touchX.value = worldPos.x;
-            touchY.value = worldPos.y;
+            screenToWorld(e.x, e.y);
         });
 
     const pan = Gesture.Pan()
@@ -140,34 +124,32 @@ const ChartComponent = (
         });
 
     const pinch = Gesture.Pinch()
-    .onStart((e) => {
+        .onStart((e) => {
             "worklet";
             pinchStartScaleX.value = scaleX.value;
             pinchStartScaleY.value = scaleY.value;
-
             pinchStartX.value = cameraX.value;
             pinchStartY.value = cameraY.value;
         })
-    .onUpdate((e) => {
-        "worklet";
-        const newScaleX = Math.max(0.3, Math.min(5, pinchStartScaleX.value * e.scale));
-        const newScaleY = Math.max(0.3, Math.min(5, pinchStartScaleY.value * e.scale));
-        const focalX = e.focalX;
-        const focalY = e.focalY;
-        const worldX = (focalX - pinchStartX.value) / pinchStartScaleX.value;
-        const worldY = (focalY - pinchStartY.value) / pinchStartScaleY.value;
+        .onUpdate((e) => {
+            "worklet";
+            const newScaleX = Math.max(0.3, Math.min(5, pinchStartScaleX.value * e.scale));
+            const newScaleY = Math.max(0.3, Math.min(5, pinchStartScaleY.value * e.scale));
+            const focalX = e.focalX;
+            const focalY = e.focalY;
+            const worldX = (focalX - pinchStartX.value) / pinchStartScaleX.value;
+            const worldY = (focalY - pinchStartY.value) / pinchStartScaleY.value;
             
-        scaleX.value = newScaleX;
-        scaleY.value = newScaleY;
-
-        cameraX.value = focalX - worldX * newScaleX;
-        cameraY.value = focalY - worldY * newScaleY;
-    });
+            scaleX.value = newScaleX;
+            scaleY.value = newScaleY;
+            cameraX.value = focalX - worldX * newScaleX;
+            cameraY.value = focalY - worldY * newScaleY;
+        });
 
     const gesturesChart = Gesture.Simultaneous(pan, pinch, touch);
     
     const transformCandles = useDerivedValue(() => [
-        { translateX: cameraX.value },
+        { translateX: cameraX.value + cameraOffset.value },
         { translateY: cameraY.value },
         { scaleY: scaleY.value },
         { scaleX: scaleX.value },
@@ -179,7 +161,7 @@ const ChartComponent = (
     ]);
 
     const transformDates = useDerivedValue(() => [
-        { translateX: cameraX.value },
+        { translateX: cameraX.value + cameraOffset.value },
         { scaleX: scaleX.value }
     ]);
 
@@ -195,7 +177,7 @@ const ChartComponent = (
                         colorBullishCandle={settings.bullishBarColor}
                         colorBearishCandle={settings.bearishBarColor}
                     />
-                )
+                );
             case "bars":
                 return (
                     <Bars 
@@ -207,9 +189,68 @@ const ChartComponent = (
                         colorBullish={settings.bullishBarColor} 
                         colorBearish={settings.bearishBarColor}
                     />
-                )
+                );
+            default:
+                return null;
         }
     }
+
+    const loadMoreDataJS = () => {
+        if (isLoadingMore.value) return;
+        
+        isLoadingMore.value = true;
+
+        try {
+            const newData = props.uponReachingLeftEdge();
+            
+            if (newData && newData.length > 0) {
+                
+                const addedWidth = newData.length * (candleWidth + spacing);
+                
+                cameraOffset.value = cameraOffset.value - addedWidth;
+                pendingAddCount.value = newData.length;
+                
+                if (props.onDataUpdate) {
+                    const updatedData = [...newData, ...props.data];
+                    props.onDataUpdate(updatedData);
+                }
+            }
+        } catch (error) {
+            console.error('Error:', error);
+        } finally {
+            setTimeout(() => {
+                isLoadingMore.value = false;
+            }, 200);
+        }
+    };
+
+    useAnimatedReaction(
+        () => {
+            return {
+                cameraX: cameraX.value,
+                dataLength: props.data.length,
+                offset: cameraOffset.value,
+            };
+        },
+        (current) => {
+            'worklet';
+            
+            if (isLoadingMore.value || current.dataLength === 0) {
+                return;
+            }
+
+            const dataWidth = current.dataLength * (candleWidth + spacing);
+            const threshold = dataWidth * 0.1;
+            
+            const effectiveX = current.cameraX + current.offset;
+            
+            if (effectiveX > -threshold) {
+                runOnJS(loadMoreDataJS)();
+            }
+        }
+    );
+
+    const memoizedData = useMemo(() => props.data, [props.data]);
 
     return (
         <View style={styles.container}>
@@ -221,10 +262,9 @@ const ChartComponent = (
                             ref={ref}
                             style={{ width: '100%', height: 400, backgroundColor: '#0a0c10' }}
                         >
-
                             <Group transform={transformDates}>
                                 <DatesBar 
-                                    data={props.data} 
+                                    data={memoizedData}
                                     canvasWidth={size.width} 
                                     canvasHeight={size.height} 
                                     candleWidth={candleWidth} 
@@ -238,7 +278,7 @@ const ChartComponent = (
 
                             <Group transform={transformPrice}>
                                 <PriceBar 
-                                    data={props.data}
+                                    data={memoizedData}
                                     canvasHeight={size.height}
                                     canvasWidth={size.width}
                                     priceMin={minPrice}
@@ -263,12 +303,11 @@ const ChartComponent = (
 ChartComponent.displayName = 'Chart';
 
 export const Chart = memo(ChartComponent, (prevProps, nextProps) => {
-  // Кастомное сравнение для memo
-  if (prevProps.data !== nextProps.data) return false;
-  if (prevProps.timeframe !== nextProps.timeframe) return false;
-  if (prevProps.chartType !== nextProps.chartType) return false;
-  return true;
+    if (prevProps.data.length !== nextProps.data.length) return false;
+    if (prevProps.data !== nextProps.data) return false;
+    if (prevProps.timeframe !== nextProps.timeframe) return false;
+    if (prevProps.chartType !== nextProps.chartType) return false;
+    return true;
 });
 
 Chart.displayName = 'Memo(Chart)';
-

@@ -181,7 +181,6 @@ export function DatesBar(props: {
     const fontSize = 10;
     const font = useFont(require('@/assets/fonts/Eitai.otf'), fontSize);
     
-    // Все метки с их базовой информацией (не зависит от scale)
     const allLabels = useMemo(() => {
         return props.data.map((bar, index) => {
             let timeValue: dayjs.Dayjs;
@@ -220,7 +219,6 @@ export function DatesBar(props: {
         return null;
     }
 
-    // КЛЮЧЕВОЕ ИЗМЕНЕНИЕ: вычисляем видимые элементы в рендере, используя текущий scale
     const currentScale = props.scaleX?.value ?? 1;
     const effectiveBarWidth = (props.candleWidth + props.spacing) * currentScale;
     const interval = getOptimalInterval(effectiveBarWidth, props.timeframe);
@@ -228,7 +226,6 @@ export function DatesBar(props: {
     const majorItems: any[] = [];
     const minorItems: any[] = [];
     
-    // ОБЯЗАТЕЛЬНО добавляем первый и последний элемент
     const firstItem = allLabels[0];
     const lastItem = allLabels[allLabels.length - 1];
     
@@ -259,12 +256,10 @@ export function DatesBar(props: {
     let allCandidates = [...majorItems, ...minorItems];
     allCandidates.sort((a, b) => a.x - b.x);
     
-    // Динамическая минимальная дистанция
     const minDistance = effectiveBarWidth < 30 ? 40 : effectiveBarWidth < 50 ? 55 : 70;
     const visibleItems: any[] = [];
     
     for (const item of allCandidates) {
-        // Первый и последний всегда показываем
         if (item.isMandatory) {
             visibleItems.push(item);
             continue;
@@ -300,7 +295,6 @@ export function DatesBar(props: {
                             text={item.text}
                             font={font}
                             color={item.tier === "major" ? "#ffffff" : "#9CA3AF"}
-                            size={finalFontSize}
                         />
                         <Line
                             p1={{ x: item.x, y: 0 }}
