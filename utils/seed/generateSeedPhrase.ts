@@ -1,15 +1,28 @@
-import { generateMnemonic, validateMnemonic } from '@scure/bip39';
-import { wordlist } from '@scure/bip39/wordlists/english.js';
+// 1. Сначала импортируем полифил случайных чисел (строго до импорта ethers!)
+import 'react-native-get-random-values';
 
-export async function generateSeedPhrase() {
-    const mnemonic = generateMnemonic(wordlist, 128);
+// 2. Импортируем ethers
+import { ethers } from 'ethers';
 
-    const isValid = validateMnemonic(mnemonic, wordlist);
-
-    if (!isValid) {
-        throw new Error("erorr with validate mnemonic")
+/**
+ * Генерирует сид-фразу (мнемонику) из 12 слов
+ */
+export const generateSeedPhrase = (): string => {
+  try {
+    // В ethers v6 Wallet.createRandom() работает синхронно
+    const randomWallet = ethers.Wallet.createRandom();
+    
+    // Получаем фразу из объекта Mnemonic
+    const mnemonicPhrase = randomWallet.mnemonic?.phrase;
+    
+    if (!mnemonicPhrase) {
+      throw new Error("Mnemonic object is empty or undefined");
     }
-
-    return mnemonic
-}
-
+    
+    console.log("Seed phrase generated successfully");
+    return mnemonicPhrase;
+  } catch (error) {
+    console.error("Error generating seed phrase:", error);
+    throw new Error("Failed to generate seed phrase");
+  }
+};

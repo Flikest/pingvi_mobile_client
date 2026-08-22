@@ -1,4 +1,4 @@
-import { Canvas, Group, useCanvasSize } from '@shopify/react-native-skia';
+import { Canvas, Group, useCanvasRef } from '@shopify/react-native-skia';
 import React, { memo, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -8,6 +8,11 @@ import { useSettings } from '../../../hooks/useSettings';
 import { ToolBar } from '../toolbar/toolbar';
 import { Bars } from './chartType/Bars';
 import { Candles } from './chartType/Candles';
+import { HollowCandles } from './chartType/EmptyCandles';
+import { LineChart } from './chartType/Line';
+import { LineWithDots } from './chartType/LineWithDots';
+import { RenkoChart } from './chartType/Renko';
+import { StepChart } from './chartType/SteppedLine';
 import { DatesBar } from './datesBar';
 import { PriceBar } from './priceBar';
 
@@ -44,8 +49,18 @@ const ChartComponent = (
     const bottomPadding = 20;
     const leftMargin = candleWidth * 2;
 
-    const { ref, size } = useCanvasSize();
+    const ref = useCanvasRef();
+    const [size, setSize] = React.useState({ width: 400, height: 400 });
+    
+    const onLayout = (event: any) => {
+        const { width, height } = event.nativeEvent.layout;
+        if (width > 0 && height > 0) {
+            setSize({ width, height });
+        }
+    };
+
     const { settings } = useSettings();
+
 
     const dataRef = useRef(props.data);
     useEffect(() => {
@@ -182,14 +197,75 @@ const ChartComponent = (
                 return (
                     <Bars 
                         data={props.data} 
-                        spacingBetweenBars={spacing} 
+                        spacingBetweenBars={spacing+5} 
                         barWidth={candleWidth} 
+                        canvasHeight={size.height}
+                        canvasWidth={size.width}
+                        colorBullishBar={settings.bullishBarColor} 
+                        colorBearishBar={settings.bearishBarColor}
+                        
+                    />
+                );
+            case "empty_candles":
+                return (
+                    <HollowCandles 
+                        data={props.data}
+                        spacingBetweenCandles={spacing} 
+                        candleWidth={candleWidth} 
+                        canvasHeight={size.height} 
+                        canvasWidth={size.width} 
+                        colorBullishCandle={settings.bullishBarColor} 
+                        colorBearishCandle={settings.bearishBarColor}
+                    />
+                )
+            case "line": 
+                return (
+                    <LineChart 
+                        data={props.data}
+            canvasHeight={size.height} 
+            canvasWidth={size.width} 
+            color={props.data[props.data.length-1]?.close > props.data[props.data.length-1]?.open ? settings.bullishBarColor : settings.bearishBarColor}
+            strokeWidth={2}
+                    />
+                )
+            case "line_with_dots":
+                return (
+                    <LineWithDots 
+                        data={props.data}
+                        canvasHeight={size.height} 
+                        canvasWidth={size.width} 
+                        color={props.data[props.data.length-1].close > props.data[props.data.length-1].open ? settings.bullishBarColor : settings.bearishBarColor}
+                    />
+                )
+            case "stepped_line":
+                return (
+                    <StepChart 
+                        data={props.data}
+                        canvasHeight={size.height} 
+                        canvasWidth={size.width} 
+                        color={props.data[props.data.length-1].close > props.data[props.data.length-1].open ? settings.bullishBarColor : settings.bearishBarColor}
+                        strokeWidth={5}
+                        dotRadius={8} 
+                        dotColor={props.data[props.data.length-1].close > props.data[props.data.length-1].open ? settings.bullishBarColor : settings.bearishBarColor}
+                        valueKey={"close"}
+                        showDots={true}
+                        stepType={"default"}
+                    />
+                )
+            case "renko":
+                return (
+                    <RenkoChart 
+                        data={props.data}
+                        brickSize={10} // Ценовой шаг в пунктах, НЕ в пикселях!
+                        blockWidth={20} // Ширина блока в пикселях
+                        spacingBetweenBlocks={2} // Расстояние между блоками в пикселях
                         canvasHeight={size.height} 
                         canvasWidth={size.width} 
                         colorBullish={settings.bullishBarColor} 
                         colorBearish={settings.bearishBarColor}
+                        showWicks={true}
                     />
-                );
+                )
             default:
                 return null;
         }

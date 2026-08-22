@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import AntDesign from '@expo/vector-icons/AntDesign';
 import Entypo from '@expo/vector-icons/Entypo';
+import Feather from '@expo/vector-icons/Feather';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, TouchableOpacity, View } from "react-native";
@@ -32,9 +33,10 @@ export function HeaderFormation(props: {
         }
         if (props.type === "personal_chat") {
             const personalChat = props.community as PersonalChat;
-            return personalChat.name
+            const otherUser = usersInChat.get(personalChat.user_id);
+            return otherUser?.name || personalChat.user_id;
         }
-        return "Чат";
+        return "Chat";
     };
 
     const getAvatar = () => {
@@ -115,7 +117,7 @@ export function HeaderFormation(props: {
                 
                 {props.type !== "channel" ? (
                     <TouchableOpacity style={styles.headerIconButtonTransparent}>
-                        <AntDesign name="video-camera" size={21} color="#ffffff" />
+                        <Feather name="video" size={21} color="#ffff" />
                     </TouchableOpacity>
                 ) : null}
                 

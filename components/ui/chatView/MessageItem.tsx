@@ -47,7 +47,7 @@ const MessageItemComponent = ({
             case blockType.Message:
                 return (
                     <View key={index} style={styles.textBlockContainer}>
-                        <MarkdownMessage 
+                        <MarkdownMessage
                             text={block.message}
                             isMyMessage={isMy}
                             myMessageColor={settings.myMessageTextColor}
@@ -69,7 +69,12 @@ const MessageItemComponent = ({
             case blockType.Video:
                 return <VideoMessagePlayer key={index} uris={block.message} />;
             case blockType.InvestChart:
-                return <InvestChartMessage key={index} data={CHAT_CHART_MOCK_DATA} chartType={"japanese_candles"}/>
+                return <InvestChartMessage 
+                  key={index} 
+                  data={CHAT_CHART_MOCK_DATA} 
+                  chartType={"japanese_candles"}
+                  uponReachingLeftEdge={() => CHAT_CHART_MOCK_DATA}
+                />
             default:
                 return null;
         }
@@ -95,14 +100,13 @@ const MessageItemComponent = ({
         block.type === blockType.Image || block.type === blockType.Video
     );
 
-    // Функция для получения текста из блоков reply сообщения
     const getReplyPreviewText = (replyMsg: Message): string => {
         try {
             const replyBlocks: any[] = JSON.parse(replyMsg.message);
             const textBlock = replyBlocks.find((block: any) => block.type === blockType.Message);
-            return textBlock?.message || 'Сообщение';
+            return textBlock?.message || 'Message';
         } catch {
-            return 'Сообщение';
+            return 'Message';
         }
     };
 
@@ -118,12 +122,12 @@ const MessageItemComponent = ({
             );
             if (mediaBlock) {
                 switch (mediaBlock.type) {
-                    case blockType.Image: return '📷 Фото';
-                    case blockType.Video: return '📹 Видео';
-                    case blockType.Voice: return '🎤 Голосовое';
-                    case blockType.Audio: return '🎵 Аудио';
-                    case blockType.Sticker: return '😊 Стикер';
-                    default: return 'Медиа';
+                    case blockType.Image: return 'photo';
+                    case blockType.Video: return 'video';
+                    case blockType.Voice: return 'voice';
+                    case blockType.Audio: return 'audio';
+                    case blockType.Sticker: return 'sticker';
+                    default: return 'media';
                 }
             }
             return null;
@@ -187,14 +191,30 @@ const MessageItemComponent = ({
 MessageItemComponent.displayName = 'MessageItem';
 
 export const MessageItem = memo(MessageItemComponent, (prevProps, nextProps) => {
-  if (prevProps.isSystem !== nextProps.isSystem) return false;
-  if (prevProps.item.id !== nextProps.item.id) return false;
-  if (prevProps.userName !== nextProps.userName) return false;
-  if (prevProps.avatar !== nextProps.avatar) return false;
-  if (prevProps.reactions !== nextProps.reactions) return false;
-  if (prevProps.replyMessage?.id !== nextProps.replyMessage?.id) return false;
-  return true;
+    // Сравниваем все важные пропсы
+    if (prevProps.isSystem !== nextProps.isSystem) return false;
+    if (prevProps.item.id !== nextProps.item.id) return false;
+    if (prevProps.item.message !== nextProps.item.message) return false; // ← ВАЖНО: сравниваем содержимое
+    if (prevProps.item.updated_at !== nextProps.item.updated_at) return false; // ← ВАЖНО: сравниваем время обновления
+    if (prevProps.userName !== nextProps.userName) return false;
+    if (prevProps.avatar !== nextProps.avatar) return false;
+    if (prevProps.nickNameColor !== nextProps.nickNameColor) return false;
+    
+    // Сравниваем реакции (глубокое сравнение)
+    const prevReactions = prevProps.reactions || [];
+    const nextReactions = nextProps.reactions || [];
+    if (prevReactions.length !== nextReactions.length) return false;
+    for (let i = 0; i < prevReactions.length; i++) {
+        if (prevReactions[i].id !== nextReactions[i]?.id) return false;
+    }
+    
+    // Сравниваем reply сообщение
+    if (prevProps.replyMessage?.id !== nextProps.replyMessage?.id) return false;
+    if (prevProps.replyMessage?.message !== nextProps.replyMessage?.message) return false;
+    
+    return true;
 });
+
 
 MessageItem.displayName = 'Memo(MessageItem)';
 

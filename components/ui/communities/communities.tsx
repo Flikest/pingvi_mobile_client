@@ -2,7 +2,7 @@ import Feather from '@expo/vector-icons/Feather';
 import dayjs from "dayjs";
 import 'dayjs/locale/ru';
 import { useRef, useState } from "react";
-import { Animated, Image, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Animated, Image, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { Channel, Group, PersonalChat, StartСommunitiesData } from "../../../dto/messenger";
 import { CreateCommunity } from "../modals/createCommunity";
 
@@ -28,8 +28,40 @@ const truncateMessage = (message: string, maxLength: number = 45) => {
 };
 
 const truncateName = (name: string, maxLength: number = 20) => {
+  if (!name) return "Unknown";
   if (name.length <= maxLength) return name;
   return name.substring(0, maxLength) + '...';
+};
+
+type FilterType = 'all' | 'personal_chat' | 'group' | 'channel';
+type SortType = 'recent' | 'oldest' | 'alphabetical';
+
+const getCommunityName = (community: StartСommunitiesData): string => {
+  if (community.type === 'personal_chat') {
+    const personalChat = community.communities as PersonalChat;
+    return personalChat.name || '';
+  } else if (community.type === 'group') {
+    const group = community.communities as Group;
+    return group.name;
+  } else if (community.type === 'channel') {
+    const channel = community.communities as Channel;
+    return channel.name;
+  }
+  return '';
+};
+
+const getCommunityId = (community: StartСommunitiesData): string => {
+  if (community.type === 'personal_chat') {
+    const personalChat = community.communities as PersonalChat;
+    return String(personalChat.id || personalChat.user_id);
+  } else if (community.type === 'group') {
+    const group = community.communities as Group;
+    return String(group.id);
+  } else if (community.type === 'channel') {
+    const channel = community.communities as Channel;
+    return String(channel.id);
+  }
+  return String(community.communities.id || Math.random());
 };
 
 export function CommunitiesList(props: {
@@ -41,29 +73,58 @@ export function CommunitiesList(props: {
   const [isModalVisible, setIsModalVisible] = useState<boolean>(false);
   const [isAtTop, setIsAtTop] = useState(true);
   const [isFocused, setIsFocused] = useState(false);
+  const [filterType, setFilterType] = useState<FilterType>('all');
+  const [sortType, setSortType] = useState<SortType>('recent');
+  const [isFilterModalVisible, setIsFilterModalVisible] = useState<boolean>(false);
   
   const buttonAnim = useRef(new Animated.Value(1)).current;
   const searchAnim = useRef(new Animated.Value(1)).current;
   const inputAnim = useRef(new Animated.Value(0)).current;
 
-  const filteredCommunities = props.communities.filter(community => {
-    if (community.type === 'personal_chat') {
-      const personalChat = community.communities as PersonalChat;
-      const username = `${personalChat.user_id}`;
-      return username.toLowerCase().includes(searchQuery.toLowerCase());
-    } else if (community.type === 'group') {
-      const group = community.communities as Group;
-      return group.name.toLowerCase().includes(searchQuery.toLowerCase());
-    } else if (community.type === 'channel') {
-      const channel = community.communities as Channel;
-      return channel.name.toLowerCase().includes(searchQuery.toLowerCase());
-    }
-    return false;
-  });
+  const filterByType = (community: StartСommunitiesData) => {
+    if (filterType === 'all') return true;
+    return community.type === filterType;
+  };
 
-  const sortedCommunities = [...filteredCommunities].sort((a, b) => 
-    dayjs(b.sended_at).unix() - dayjs(a.sended_at).unix()
-  );
+  const filterBySearch = (community: StartСommunitiesData) => {
+    if (!searchQuery.trim()) return true;
+    const query = searchQuery.toLowerCase().trim();
+    
+    // Поиск по имени
+    const name = getCommunityName(community).toLowerCase();
+    if (name.includes(query)) return true;
+    
+    // Поиск по типу
+    const typeMap: Record<string, string> = {
+      'personal_chat': 'personal',
+      'group': 'group',
+      'channel': 'channel'
+    };
+    const typeLabel = typeMap[community.type] || '';
+    if (typeLabel.includes(query)) return true;
+    
+    return false;
+  };
+
+  const sortCommunities = (a: StartСommunitiesData, b: StartСommunitiesData) => {
+    switch (sortType) {
+      case 'recent':
+        return dayjs(b.sended_at).unix() - dayjs(a.sended_at).unix();
+      case 'oldest':
+        return dayjs(a.sended_at).unix() - dayjs(b.sended_at).unix();
+      case 'alphabetical': {
+        const nameA = getCommunityName(a);
+        const nameB = getCommunityName(b);
+        return nameA.localeCompare(nameB);
+      }
+      default:
+        return 0;
+    }
+  };
+
+  const filteredAndSortedCommunities = props.communities
+    .filter(community => filterByType(community) && filterBySearch(community))
+    .sort(sortCommunities);
 
   const handleScroll = (event: any) => {
     const offsetY = event.nativeEvent.contentOffset.y;
@@ -115,23 +176,47 @@ export function CommunitiesList(props: {
     }).start();
   };
 
+  const getFilterLabel = (filter: FilterType) => {
+    switch (filter) {
+      case 'all': return 'All';
+      case 'personal_chat': return 'Personal';
+      case 'group': return 'Groups';
+      case 'channel': return 'Channels';
+    }
+  };
+
+  const getSortLabel = (sort: SortType) => {
+    switch (sort) {
+      case 'recent': return 'Recent';
+      case 'oldest': return 'Oldest';
+      case 'alphabetical': return 'A-Z';
+    }
+  };
+
+  const getFilterCount = () => {
+    if (filterType === 'all' && sortType === 'recent') return 0;
+    let count = 0;
+    if (filterType !== 'all') count++;
+    if (sortType !== 'recent') count++;
+    return count;
+  };
+
+  const hasActiveFilters = filterType !== 'all' || sortType !== 'recent';
+  const hasSearchQuery = searchQuery.length > 0;
+  const searchWrapperHeight = hasActiveFilters ? 90 : 60;
+
   return (
     <View style={styles.container}>
       <Animated.View 
         style={[
           styles.searchWrapper,
           {
+            height: searchWrapperHeight,
             transform: [
               {
                 translateY: searchAnim.interpolate({
                   inputRange: [0, 1],
-                  outputRange: [-100, 0],
-                }),
-              },
-              {
-                scale: searchAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0.8, 1],
+                  outputRange: [-searchWrapperHeight, 0],
                 }),
               },
             ],
@@ -158,7 +243,7 @@ export function CommunitiesList(props: {
           >
             <Feather 
               name="search" 
-              size={20} 
+              size={18} 
               color={isFocused ? '#4ecdc4' : '#6b7280'} 
               style={styles.searchIcon} 
             />
@@ -173,45 +258,106 @@ export function CommunitiesList(props: {
             />
             {searchQuery.length > 0 && (
               <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearButton}>
-                <Feather name="x" size={18} color="#6b7280" />
+                <Feather name="x" size={16} color="#6b7280" />
               </TouchableOpacity>
             )}
           </Animated.View>
           
           <TouchableOpacity 
-            style={styles.filterButton} 
+            style={[
+              styles.filterButton,
+              getFilterCount() > 0 && styles.filterButtonActive
+            ]} 
             activeOpacity={0.7}
+            onPress={() => setIsFilterModalVisible(true)}
           >
             <Feather 
               name="filter" 
-              size={22} 
-              color={searchQuery.length > 0 ? '#4ecdc4' : '#ffffff'} 
+              size={20} 
+              color={getFilterCount() > 0 ? '#4ecdc4' : '#ffffff'} 
             />
+            {getFilterCount() > 0 && (
+              <View style={styles.filterBadge}>
+                <Text style={styles.filterBadgeText}>{getFilterCount()}</Text>
+              </View>
+            )}
           </TouchableOpacity>
         </View>
+
+        {hasActiveFilters && (
+          <ScrollView 
+            horizontal 
+            showsHorizontalScrollIndicator={false}
+            style={styles.filterChipsContainer}
+            contentContainerStyle={styles.filterChipsContent}
+          >
+            {filterType !== 'all' && (
+              <View style={styles.filterChip}>
+                <Text style={styles.filterChipText}>Type: {getFilterLabel(filterType)}</Text>
+                <TouchableOpacity 
+                  onPress={() => setFilterType('all')}
+                  style={styles.filterChipRemove}
+                >
+                  <Feather name="x" size={12} color="#6b7280" />
+                </TouchableOpacity>
+              </View>
+            )}
+            {sortType !== 'recent' && (
+              <View style={styles.filterChip}>
+                <Text style={styles.filterChipText}>Sort: {getSortLabel(sortType)}</Text>
+                <TouchableOpacity 
+                  onPress={() => setSortType('recent')}
+                  style={styles.filterChipRemove}
+                >
+                  <Feather name="x" size={12} color="#6b7280" />
+                </TouchableOpacity>
+              </View>
+            )}
+            {hasActiveFilters && (
+              <TouchableOpacity 
+                style={styles.filterChipClear}
+                onPress={() => {
+                  setFilterType('all');
+                  setSortType('recent');
+                }}
+              >
+                <Text style={styles.filterChipClearText}>Clear all</Text>
+              </TouchableOpacity>
+            )}
+          </ScrollView>
+        )}
       </Animated.View>
 
       <ScrollView 
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingTop: searchWrapperHeight + 8 }
+        ]}
         onScroll={handleScroll}
         scrollEventThrottle={16}
       >
-        {sortedCommunities.length === 0 ? (
+        {filteredAndSortedCommunities.length === 0 ? (
           <View style={styles.emptyContainer}>
+            <Feather name="inbox" size={40} color="#4a4f5e" />
             <Text style={styles.emptyText}>No communities found</Text>
-            <Text style={styles.emptySubText}>Tap + to create a new chat or channel</Text>
+            <Text style={styles.emptySubText}>
+              {hasSearchQuery ? 'Try adjusting your search or filters' : 'Tap + to create a new chat or channel'}
+            </Text>
           </View>
         ) : (
-          sortedCommunities.map((community, index) => (
-            <TouchableOpacity 
-              key={`${community.type}_${community.communities.id}_${index}`}
-              onPress={() => props.onClick(community)}
-              activeOpacity={0.7}
-            >
-              <CommunitiesCard communities={community} />
-            </TouchableOpacity>
-          ))
+          filteredAndSortedCommunities.map((community, index) => {
+            const id = getCommunityId(community);
+            return (
+              <TouchableOpacity 
+                key={`${community.type}_${id}_${index}`}
+                onPress={() => props.onClick(community)}
+                activeOpacity={0.7}
+              >
+                <CommunitiesCard communities={community} />
+              </TouchableOpacity>
+            );
+          })
         )}
       </ScrollView>
 
@@ -240,6 +386,93 @@ export function CommunitiesList(props: {
         </TouchableOpacity>
       </Animated.View>
 
+      <Modal
+        visible={isFilterModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setIsFilterModalVisible(false)}
+      >
+        <TouchableOpacity 
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setIsFilterModalVisible(false)}
+        >
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Filters</Text>
+              <TouchableOpacity 
+                onPress={() => setIsFilterModalVisible(false)}
+                style={styles.modalClose}
+              >
+                <Feather name="x" size={22} color="#ffffff" />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.modalSection}>
+              <Text style={styles.modalSectionTitle}>Type</Text>
+              <View style={styles.filterOptions}>
+                {(['all', 'personal_chat', 'group', 'channel'] as FilterType[]).map((type) => (
+                  <TouchableOpacity
+                    key={type}
+                    style={[
+                      styles.filterOption,
+                      filterType === type && styles.filterOptionActive
+                    ]}
+                    onPress={() => setFilterType(type)}
+                  >
+                    <Text style={[
+                      styles.filterOptionText,
+                      filterType === type && styles.filterOptionTextActive
+                    ]}>
+                      {getFilterLabel(type)}
+                    </Text>
+                    {filterType === type && (
+                      <Feather name="check" size={16} color="#4ecdc4" />
+                    )}
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+
+            <View style={styles.modalSection}>
+              <Text style={styles.modalSectionTitle}>Sort by</Text>
+              <View style={styles.filterOptions}>
+                {(['recent', 'oldest', 'alphabetical'] as SortType[]).map((sort) => (
+                  <TouchableOpacity
+                    key={sort}
+                    style={[
+                      styles.filterOption,
+                      sortType === sort && styles.filterOptionActive
+                    ]}
+                    onPress={() => setSortType(sort)}
+                  >
+                    <Text style={[
+                      styles.filterOptionText,
+                      sortType === sort && styles.filterOptionTextActive
+                    ]}>
+                      {getSortLabel(sort)}
+                    </Text>
+                    {sortType === sort && (
+                      <Feather name="check" size={16} color="#4ecdc4" />
+                    )}
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </View>
+
+            <TouchableOpacity 
+              style={styles.resetButton}
+              onPress={() => {
+                setFilterType('all');
+                setSortType('recent');
+              }}
+            >
+              <Text style={styles.resetButtonText}>Reset all filters</Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
       <CreateCommunity
         visible={isModalVisible}
         onClose={() => setIsModalVisible(false)}
@@ -255,12 +488,17 @@ function CommunitiesCard(props: {communities: StartСommunitiesData}) {
   switch (type) {
     case "personal_chat": {
       const personalChat = communities as PersonalChat;
-      const username = `${personalChat.name}`;
-      const avatarUrl = personalChat.avatar[0] !== undefined ? personalChat.avatar[0] : "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS_hkWMCbaE_m72r2zEd7wjFUJWDo7Iuj7-YQ&s";
+      const username = personalChat.name || '';
+      const avatarUrl = personalChat.avatar && personalChat.avatar.length > 0 
+        ? personalChat.avatar[0] 
+        : "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS_hkWMCbaE_m72r2zEd7wjFUJWDo7Iuj7-YQ&s";
+      
+      // Если нет имени, не показываем чат
+      if (!username) return null;
       
       return (
         <View style={styles.cardContainer}>
-          <View style={styles.personalChatContainer}>
+          <View style={styles.cardContent}>
             <View style={styles.avatarContainer}>
               <Image source={{ uri: avatarUrl }} style={styles.avatarCircle} />
               <View style={styles.onlineBadge} />
@@ -288,9 +526,9 @@ function CommunitiesCard(props: {communities: StartСommunitiesData}) {
       
       return (
         <View style={styles.cardContainer}>
-          <View style={styles.groupContainer}>
+          <View style={styles.cardContent}>
             <View style={styles.avatarContainer}>
-              {group.avatar_links && group.avatar_links[0].startsWith('http') ? (
+              {group.avatar_links && group.avatar_links.length > 0 && group.avatar_links[0].startsWith('http') ? (
                 <Image source={{ uri: group.avatar_links[0] }} style={styles.avatarCircle} />
               ) : (
                 <View style={styles.avatarPlaceholderCircle}>
@@ -323,7 +561,7 @@ function CommunitiesCard(props: {communities: StartСommunitiesData}) {
       
       return (
         <View style={styles.cardContainer}>
-          <View style={styles.chanelContainer}>
+          <View style={styles.cardContent}>
             <View style={styles.avatarContainer}>
               {channel.icon_url && channel.icon_url.startsWith('http') ? (
                 <Image source={{ uri: channel.icon_url }} style={styles.avatarSquare} />
@@ -377,15 +615,16 @@ const styles = StyleSheet.create({
     right: 0,
     zIndex: 10,
     backgroundColor: '#0a0c10',
-    paddingTop: 15,
+    overflow: 'hidden',
+    paddingTop: 8,
   },
   
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingBottom: 16,
-    gap: 12,
+    paddingBottom: 6,
+    gap: 10,
   },
   
   searchInputWrapper: {
@@ -393,9 +632,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#14181f',
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    height: 48,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    height: 44,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.06)',
     shadowColor: '#4ecdc4',
@@ -406,7 +645,7 @@ const styles = StyleSheet.create({
   },
   
   searchIcon: {
-    marginRight: 12,
+    marginRight: 10,
   },
   
   searchInput: {
@@ -414,7 +653,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: 'MyCustomFont',
     color: '#ffffff',
-    paddingVertical: 12,
+    paddingVertical: 8,
     paddingHorizontal: 0,
   },
   
@@ -424,23 +663,94 @@ const styles = StyleSheet.create({
   },
   
   filterButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
+    width: 44,
+    height: 44,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: 'transparent',
+    position: 'relative',
+  },
+  
+  filterButtonActive: {
+    backgroundColor: 'rgba(78, 205, 196, 0.1)',
+  },
+  
+  filterBadge: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    backgroundColor: '#4ecdc4',
+    borderRadius: 8,
+    minWidth: 14,
+    height: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 3,
+  },
+  
+  filterBadgeText: {
+    color: '#0a0c10',
+    fontSize: 8,
+    fontWeight: '700',
+  },
+  
+  filterChipsContainer: {
+    maxHeight: 30,
+    marginBottom: 4,
+  },
+  
+  filterChipsContent: {
+    paddingHorizontal: 16,
+    gap: 6,
+    paddingBottom: 4,
+  },
+  
+  filterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(78, 205, 196, 0.15)',
+    borderRadius: 16,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(78, 205, 196, 0.3)',
+    height: 26,
+  },
+  
+  filterChipText: {
+    color: '#4ecdc4',
+    fontSize: 11,
+    fontFamily: 'MyCustomFont',
+    marginRight: 3,
+  },
+  
+  filterChipRemove: {
+    padding: 2,
+    marginLeft: 2,
+  },
+  
+  filterChipClear: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    height: 26,
+    justifyContent: 'center',
+  },
+  
+  filterChipClearText: {
+    color: '#6b7280',
+    fontSize: 11,
+    fontFamily: 'MyCustomFont',
   },
   
   scrollContent: {
     paddingHorizontal: 16,
-    paddingBottom: 30,
-    paddingTop: 80,
+    paddingBottom: 20,
   },
   
   cardContainer: {
-    marginBottom: 12,
-    borderRadius: 16,
+    marginBottom: 10,
+    borderRadius: 14,
     backgroundColor: '#14181f',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.05)',
@@ -449,98 +759,84 @@ const styles = StyleSheet.create({
       width: 0,
       height: 2,
     },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 3,
+    shadowOpacity: 0.15,
+    shadowRadius: 3,
+    elevation: 2,
   },
   
-  personalChatContainer: {
+  cardContent: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 16,
-    minHeight: 84, // Фиксированная минимальная высота
-  },
-  
-  groupContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 16,
-    minHeight: 84,
-  },
-  
-  chanelContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 16,
-    minHeight: 84,
+    padding: 14,
+    minHeight: 72,
   },
   
   avatarContainer: {
     position: 'relative',
     marginRight: 12,
-    flexShrink: 0, // Аватар не сжимается
+    flexShrink: 0,
   },
   
   avatarCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
   },
   
   avatarPlaceholderCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: '#4ecdc4',
     justifyContent: 'center',
     alignItems: 'center',
   },
   
   avatarSquare: {
-    width: 52,
-    height: 52,
-    borderRadius: 12,
+    width: 48,
+    height: 48,
+    borderRadius: 10,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
   },
   
   avatarPlaceholderSquare: {
-    width: 52,
-    height: 52,
-    borderRadius: 12,
+    width: 48,
+    height: 48,
+    borderRadius: 10,
     backgroundColor: '#4ecdc4',
     justifyContent: 'center',
     alignItems: 'center',
   },
   
   avatarPlaceholderText: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '600',
     color: '#0a0c10',
   },
   
   onlineBadge: {
     position: 'absolute',
-    bottom: 2,
-    right: 2,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
+    bottom: 1,
+    right: 1,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
     backgroundColor: '#4ecdc4',
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderColor: '#14181f',
   },
   
   infoContainer: {
     flex: 1,
-    minWidth: 0, // Важно для правильного обрезания текста
+    minWidth: 0,
   },
   
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: 3,
   },
   
   username: {
@@ -548,25 +844,22 @@ const styles = StyleSheet.create({
     fontFamily: 'MyCustomFont',
     color: '#ffffff',
     fontWeight: '600',
-    letterSpacing: 0.3,
     flex: 1,
     marginRight: 8,
   },
   
   time: {
-    fontSize: 12,
+    fontSize: 11,
     fontFamily: 'MyCustomFont',
     color: '#6b7280',
-    letterSpacing: 0.2,
-    flexShrink: 0, // Время не сжимается
+    flexShrink: 0,
   },
   
   lastMessage: {
     fontSize: 13,
     fontFamily: 'MyCustomFont',
     color: '#8b8f9c',
-    letterSpacing: 0.2,
-    lineHeight: 18,
+    lineHeight: 17,
   },
   
   channelDescription: {
@@ -574,58 +867,152 @@ const styles = StyleSheet.create({
     fontFamily: 'MyCustomFont',
     color: '#5a5f6e',
     marginTop: 2,
-    letterSpacing: 0.2,
   },
   
   emptyContainer: {
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 60,
+    gap: 10,
   },
   
   emptyText: {
     fontSize: 16,
     fontFamily: 'MyCustomFont',
     color: '#6b7280',
-    marginBottom: 8,
   },
   
   emptySubText: {
-    fontSize: 14,
+    fontSize: 13,
     fontFamily: 'MyCustomFont',
     color: '#4a4f5e',
+    textAlign: 'center',
   },
   
   floatingButton: {
     position: 'absolute',
-    bottom: 60,
+    bottom: 40,
     right: 24,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     backgroundColor: '#4ecdc4',
     shadowColor: '#000',
     shadowOffset: {
       width: 0,
       height: 4,
     },
-    shadowOpacity: 0.3,
-    shadowRadius: 6,
-    elevation: 8,
+    shadowOpacity: 0.25,
+    shadowRadius: 5,
+    elevation: 6,
   },
   
   floatingButtonTouch: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     justifyContent: 'center',
     alignItems: 'center',
   },
   
   floatingButtonText: {
-    fontSize: 32,
+    fontSize: 30,
     color: '#0a0c10',
     fontWeight: '600',
-    marginTop: -2,
+    marginTop: -1,
+  },
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  
+  modalContent: {
+    backgroundColor: '#14181f',
+    borderRadius: 18,
+    padding: 24,
+    width: '100%',
+    maxWidth: 380,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 18,
+  },
+  
+  modalTitle: {
+    fontSize: 20,
+    fontFamily: 'MyCustomFont',
+    color: '#ffffff',
+    fontWeight: '600',
+  },
+  
+  modalClose: {
+    padding: 4,
+  },
+  
+  modalSection: {
+    marginBottom: 18,
+  },
+  
+  modalSectionTitle: {
+    fontSize: 12,
+    fontFamily: 'MyCustomFont',
+    color: '#8b8f9c',
+    marginBottom: 10,
+    letterSpacing: 0.3,
+    textTransform: 'uppercase',
+  },
+  
+  filterOptions: {
+    gap: 6,
+  },
+  
+  filterOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  
+  filterOptionActive: {
+    borderColor: '#4ecdc4',
+    backgroundColor: 'rgba(78, 205, 196, 0.1)',
+  },
+  
+  filterOptionText: {
+    fontSize: 14,
+    fontFamily: 'MyCustomFont',
+    color: '#8b8f9c',
+  },
+  
+  filterOptionTextActive: {
+    color: '#ffffff',
+  },
+  
+  resetButton: {
+    marginTop: 6,
+    paddingVertical: 10,
+    alignItems: 'center',
+    borderRadius: 10,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+  },
+  
+  resetButtonText: {
+    fontSize: 13,
+    fontFamily: 'MyCustomFont',
+    color: '#6b7280',
   },
 });

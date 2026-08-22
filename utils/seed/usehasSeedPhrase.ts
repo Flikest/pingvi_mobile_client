@@ -1,28 +1,22 @@
 import { useEffect, useState } from "react";
-import * as Keychain from 'react-native-keychain';
+import { hasWalletInKeychain } from "./walletStorage";
 
 export function useHasSeedPhrase() {
-    const [hasSeedPhrase, setHasSeedPhrase] = useState<boolean | undefined>(undefined);
+  const [hasSeedPhrase, setHasSeedPhrase] = useState<boolean | undefined>(undefined);
 
-    useEffect(() => {
-        const checkKeychain = async () => {
-            try {
-                if (!Keychain || typeof Keychain.getGenericPassword !== 'function') {
-                    console.log('Keychain not available yet');
-                    setHasSeedPhrase(false);
-                    return;
-                }
+  useEffect(() => {
+    const checkKeychain = async () => {
+      try {
+        const exists = await hasWalletInKeychain();
+        setHasSeedPhrase(exists);
+      } catch (error) {
+        console.error('Error checking keychain:', error);
+        setHasSeedPhrase(false);
+      }
+    };
 
-                const credentials = await Keychain.getGenericPassword({ service: 'service_key' });
-                setHasSeedPhrase(credentials !== false);
-            } catch (error) {
-                console.error('Error checking keychain:', error);
-                setHasSeedPhrase(false);
-            }
-        };
+    checkKeychain();
+  }, []);
 
-        checkKeychain();
-    }, []);
-
-    return hasSeedPhrase;
+  return hasSeedPhrase;
 }

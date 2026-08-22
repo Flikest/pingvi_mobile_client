@@ -135,11 +135,6 @@ const styles = StyleSheet.create({
     }
 });
 
-enum Chapters {
-    CHART,
-    TA,
-}
-
 const CoinPage = () => {
     const { width, height } = useWindowDimensions();
     const exchange = "Binance";

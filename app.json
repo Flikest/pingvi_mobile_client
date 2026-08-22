@@ -27,19 +27,32 @@
       "favicon": "./assets/images/PingVi.png"
     },
     "plugins": [
-  "expo-router",
-  [
-    "expo-build-properties",
-    {
-      "android": {
-        "newArchEnabled": true
-      },
-      "ios": {
-        "newArchEnabled": true
-      }
-    }
-  ]
-],
+      "expo-router",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "newArchEnabled": true,
+            "cppFlags": "-std=c++20"
+          },
+          "ios": {
+            "newArchEnabled": true
+          }
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow $(PRODUCT_NAME) to access your camera",
+          "microphonePermission": "Allow $(PRODUCT_NAME) to access your microphone",
+          "recordAudioAndroid": true,
+          "barcodeScannerEnabled": false
+        }
+      ],
+      "expo-secure-store",
+      "expo-font",
+      "expo-video"
+    ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": false

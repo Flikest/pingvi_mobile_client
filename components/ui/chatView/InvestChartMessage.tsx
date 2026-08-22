@@ -20,13 +20,17 @@ interface InvestChartMessageProps {
   chartType: string;
   symbol?: string;
   timeframe?: string;
+  uponReachingLeftEdge?: () => CandleDataset[];
+  onDataUpdate?: (newData: CandleDataset[]) => void;
 }
 
 const InvestChartMessageComponent = ({ 
   data, 
   chartType, 
   symbol = 'BTC/USDT',
-  timeframe = '1h'
+  timeframe = '1h',
+  uponReachingLeftEdge = () => [],
+  onDataUpdate
 }: InvestChartMessageProps) => {
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -81,6 +85,8 @@ const InvestChartMessageComponent = ({
           <Chart 
             data={data} 
             chartType={chartType} 
+            uponReachingLeftEdge={uponReachingLeftEdge}
+            onDataUpdate={onDataUpdate}
           />
         </View>
       </TouchableOpacity>
@@ -123,6 +129,8 @@ const InvestChartMessageComponent = ({
               <Chart 
                 data={data} 
                 chartType={chartType}
+                uponReachingLeftEdge={uponReachingLeftEdge}
+                onDataUpdate={onDataUpdate}
               />
             </View>
           </GestureHandlerRootView>

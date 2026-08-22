@@ -1,138 +1,146 @@
-import { Group, Rect } from "@shopify/react-native-skia";
+import { Group, Line } from "@shopify/react-native-skia";
 import { CandleDataset } from "../../../../dto/dto";
+import { PriceCoordinateTransform } from "../priceCoordinateTransform";
 
 type Bar = {
     x: number;
-    y: number;
-    height: number;
-    width: number;
+    highY: number;
+    lowY: number;
+    openY: number;
+    closeY: number;
     color: string;
 }
 
-export class PriceCoordinateTransform {
-    private minValue: number;
-    private maxValue: number;
-    private canvasHeight: number;
+export class BarsBuilder {
+    public barWidth: number;
+    public spacingBetweenBars: number;
+    public canvasHeight: number;
+    public canvasWidth: number;
+    public coefficient: number;
+    private priceTransform: PriceCoordinateTransform;
 
-    constructor(minValue: number, maxValue: number, canvasHeight: number) {
-        this.minValue = minValue;
-        this.maxValue = maxValue;
+    constructor(
+        barWidth: number,
+        spacingBetweenBars: number,
+        canvasHeight: number,
+        canvasWidth: number,
+        coefficient: number,
+        minPrice: number,
+        maxPrice: number,
+    ) {
+        this.barWidth = barWidth;
+        this.spacingBetweenBars = spacingBetweenBars;
         this.canvasHeight = canvasHeight;
+        this.canvasWidth = canvasWidth;
+        this.coefficient = coefficient;
+        this.priceTransform = new PriceCoordinateTransform(minPrice, maxPrice, canvasHeight);
     }
-
-    public priceToY(price: number): number {
-        const range = this.maxValue - this.minValue;
-        if (range === 0) return this.canvasHeight / 2;
-        return this.canvasHeight - ((price - this.minValue) / range) * this.canvasHeight;
+    
+    private priceToY(price: number): number {
+        return this.priceTransform.priceToY(price);
     }
+    
+    public abscissa(index: number): number {
+        return index * (this.barWidth + this.spacingBetweenBars) + this.barWidth / 2;
+    };
+    
+    public barData(open: number, close: number, high: number, low: number): {
+        highY: number,
+        lowY: number,
+        openY: number,
+        closeY: number,
+        isBullish: boolean
+    } {
+        return {
+            highY: this.priceToY(high),
+            lowY: this.priceToY(low),
+            openY: this.priceToY(open),
+            closeY: this.priceToY(close),
+            isBullish: close > open
+        };
+    };
 }
 
 export function Bars(props: {
-    data: CandleDataset[];
-    spacingBetweenBars: number;
+    data: CandleDataset[]
+    spacingBetweenBars: number
     barWidth: number;
     canvasHeight: number;
     canvasWidth: number;
-    colorBullish: string;
-    colorBearish: string;
-    showRealBody?: boolean; // true - показывать только тело (open-close), false - показывать полный бар
+    colorBullishBar: string;
+    colorBearishBar: string;
+    tickWidth?: number; // Добавляем возможность настройки ширины засечек
 }) {
-    // Находим глобальные min/max для правильного масштабирования
-    const allPrices = props.data.flatMap(c => [c.high, c.low]);
-    const globalMin = Math.min(...allPrices);
-    const globalMax = Math.max(...allPrices);
-    const padding = (globalMax - globalMin) * 0.1;
+    const allPrices = props.data.flatMap(d => [d.high, d.low]);
+    const minPrice = Math.min(...allPrices);
+    const maxPrice = Math.max(...allPrices);
 
-    const priceTransform = new PriceCoordinateTransform(
-        globalMin - padding, 
-        globalMax + padding, 
-        props.canvasHeight
+    const barsBuilder = new BarsBuilder(
+        props.barWidth, 
+        props.spacingBetweenBars, 
+        props.canvasHeight, 
+        props.canvasWidth,
+        1,
+        minPrice,
+        maxPrice
     );
 
     const bars: Bar[] = [];
 
     for (let i = 0; i < props.data.length; i++) {
-        const candle = props.data[i];
-        const isBullish = candle.close >= candle.open;
-        const color = isBullish ? props.colorBullish : props.colorBearish;
+        const data = props.data[i];
+        const { highY, lowY, openY, closeY, isBullish } = barsBuilder.barData(
+            data.open, 
+            data.close, 
+            data.high, 
+            data.low
+        );
         
-        const x = i * (props.barWidth + props.spacingBetweenBars);
-        const centerX = x + props.barWidth / 2;
-
-        // Преобразуем цены в координаты Y
-        const openY = priceTransform.priceToY(candle.open);
-        const closeY = priceTransform.priceToY(candle.close);
-        const highY = priceTransform.priceToY(candle.high);
-        const lowY = priceTransform.priceToY(candle.low);
-
-        // Верхняя и нижняя точки тела (open-close)
-        const bodyTopY = Math.min(openY, closeY);
-        const bodyBottomY = Math.max(openY, closeY);
-        const bodyHeight = Math.abs(closeY - openY);
-
-        if (props.showRealBody) {
-            // Только тело (как в TradingView при включенной опции "Show real body")
-            bars.push({
-                x: x,
-                y: bodyTopY,
-                height: Math.max(bodyHeight, 1),
-                width: props.barWidth,
-                color: color
-            });
-        } else {
-            // Полный бар с фитилями (как в TradingView по умолчанию)
-            // Рисуем тело
-            if (bodyHeight > 0) {
-                bars.push({
-                    x: x,
-                    y: bodyTopY,
-                    height: Math.max(bodyHeight, 1),
-                    width: props.barWidth,
-                    color: color
-                });
-            }
-
-            // Рисуем верхний фитиль (high - верх тела)
-            if (highY < bodyTopY) {
-                const wickHeight = bodyTopY - highY;
-                bars.push({
-                    x: centerX - 0.5,
-                    y: highY,
-                    height: wickHeight,
-                    width: 1,
-                    color: color
-                });
-            }
-
-            // Рисуем нижний фитиль (низ тела - low)
-            if (lowY > bodyBottomY) {
-                const wickHeight = lowY - bodyBottomY;
-                bars.push({
-                    x: centerX - 0.5,
-                    y: bodyBottomY,
-                    height: wickHeight,
-                    width: 1,
-                    color: color
-                });
-            }
-        }
+        bars.push({
+            x: barsBuilder.abscissa(i),
+            highY: highY,
+            lowY: lowY,
+            openY: openY,
+            closeY: closeY,
+            color: isBullish ? props.colorBullishBar : props.colorBearishBar
+        });
     }
+
+    // Ширина засечек - теперь больше и настраиваемая
+    const tickWidth = props.tickWidth || Math.max(props.barWidth * 0.6, 4);
+    const halfTick = tickWidth / 2;
 
     return (
         <>
             {bars.map((bar: Bar, index: number) => {
                 return (
                     <Group key={`bar-${index}`}>
-                        <Rect
-                            x={bar.x} 
-                            y={bar.y} 
-                            height={bar.height}
-                            width={bar.width} 
-                            color={bar.color} 
+                        {/* Вертикальная линия от high до low - делаем чуть толще */}
+                        <Line 
+                            p1={{ x: bar.x, y: bar.highY }} 
+                            p2={{ x: bar.x, y: bar.lowY }}
+                            color={bar.color}
+                            strokeWidth={1.5}
+                        />
+
+                        {/* Левая засечка (open) - делаем толще */}
+                        <Line 
+                            p1={{ x: bar.x - halfTick*2-1, y: bar.openY }} 
+                            p2={{ x: bar.x, y: bar.openY }}
+                            color={bar.color}
+                            strokeWidth={2}
+                        />
+
+                        {/* Правая засечка (close) - делаем толще */}
+                        <Line 
+                            p1={{ x: bar.x, y: bar.closeY }} 
+                            p2={{ x: bar.x + halfTick*2-1, y: bar.closeY }}
+                            color={bar.color}
+                            strokeWidth={2}
                         />
                     </Group>
                 );
             })}
         </>
-    );
+    )
 }

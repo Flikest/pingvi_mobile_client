@@ -1,6 +1,6 @@
-import { RecomendedAsset } from "@/dto/dto";
 import { Dimensions, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SvgUri } from "react-native-svg";
+import { RecomendedAsset } from "../../../dto/dto";
 import { truncateName } from "../assetCard/assetCard";
 import { BezierCurve } from "../charts/bezierCurve";
 
@@ -259,6 +259,7 @@ function RecomendedAssetCard({ recomendedAsset }: { recomendedAsset: RecomendedA
                     width={chartWidth}
                     height={58}
                     background={"transparent"}
+                    showLegend={false}
                 />
             </View>
 

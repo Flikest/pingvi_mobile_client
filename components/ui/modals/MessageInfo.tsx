@@ -1,20 +1,19 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
     Dimensions,
-    FlatList,
     Image,
-    Modal,
     StyleSheet,
     Text,
     TouchableOpacity,
     TouchableWithoutFeedback,
-    View
+    View,
 } from 'react-native';
 import { Message, Reaction } from '../../../dto/messenger';
 import { formatMessageTime } from '../../../shared/timeFormat';
 import { useReactionsInChat } from '../../../store/useReactions';
 import { useUsersInChat } from '../../../store/useUsersInChat';
+import { CompactEmojiPicker } from './CompactEmojiPicker';
 
 interface MessageInfoPopupProps {
     visible: boolean;
@@ -27,120 +26,8 @@ interface MessageInfoPopupProps {
     onDelete: () => void;
 }
 
-// Категории эмодзи (как в Telegram)
-const REACTION_CATEGORIES = [
-    { id: 'popular', name: '🔥', emojis: ['❤️', '👍', '😂', '😮', '😢', '🔥', '🎉', '💯'] },
-    { id: 'smileys', name: '😊', emojis: ['😊', '😍', '🥰', '😘', '🥹', '😇', '🤗', '🫶', '🤭', '😺', '🐱'] },
-    { id: 'gestures', name: '👋', emojis: ['👍', '👎', '👏', '🙌', '🤝', '🙏', '💪', '👀', '🫡'] },
-    { id: 'animals', name: '🐶', emojis: ['🐶', '🐱', '🐺', '🦊', '🐨', '🐼', '🐸', '🐵', '🦄', '🐉'] },
-    { id: 'hearts', name: '❤️', emojis: ['❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '💕', '💗', '💖'] },
-    { id: 'objects', name: '🎁', emojis: ['🎁', '🎂', '🎈', '🎉', '✨', '🌟', '⭐', '🌈', '⚡', '🔥'] },
-    { id: 'symbols', name: '💯', emojis: ['💯', '✅', '❌', '⭕', '❗', '❓', '💢', '💥', '💫', '🌀'] },
-    { id: 'nature', name: '🌸', emojis: ['🌸', '🌺', '🌻', '🌹', '🌷', '🌿', '🍀', '🌲', '🌳', '🌴'] },
-];
-
+const QUICK_REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🔥'];
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-
-// Компонент для выбора всех реакций - открывается на месте родителя
-const AllReactionsPicker: React.FC<{
-    visible: boolean;
-    position: { x: number; y: number };
-    onSelect: (emoji: string) => void;
-    onClose: () => void;
-}> = ({ visible, position, onSelect, onClose }) => {
-    const [selectedCategory, setSelectedCategory] = useState('popular');
-    const flatListRef = useRef<FlatList>(null);
-
-    if (!visible) return null;
-
-    // Получаем эмодзи для выбранной категории
-    const currentCategory = REACTION_CATEGORIES.find(cat => cat.id === selectedCategory);
-    const currentEmojis = currentCategory?.emojis || REACTION_CATEGORIES[0].emojis;
-
-    const handleCategorySelect = (categoryId: string) => {
-        setSelectedCategory(categoryId);
-        // Прокручиваем к началу списка при смене категории
-        flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
-    };
-
-    const renderEmojiItem = ({ item }: { item: string }) => (
-        <TouchableOpacity
-            onPress={() => {
-                onSelect(item);
-                onClose();
-            }}
-            style={styles.pickerEmojiButton}
-            activeOpacity={0.7}
-        >
-            <Text style={styles.pickerEmoji}>{item}</Text>
-        </TouchableOpacity>
-    );
-
-    const renderCategoryItem = ({ item }: { item: typeof REACTION_CATEGORIES[0] }) => (
-        <TouchableOpacity
-            onPress={() => handleCategorySelect(item.id)}
-            style={[
-                styles.categoryButton,
-                selectedCategory === item.id && styles.categoryButtonActive
-            ]}
-        >
-            <Text style={[
-                styles.categoryEmoji,
-                selectedCategory === item.id && styles.categoryEmojiActive
-            ]}>
-                {item.name}
-            </Text>
-        </TouchableOpacity>
-    );
-
-    return (
-        <Modal
-            visible={visible}
-            transparent={true}
-            animationType="fade"
-            onRequestClose={onClose}
-        >
-            <TouchableWithoutFeedback onPress={onClose}>
-                <View style={styles.modalOverlay}>
-                    <TouchableWithoutFeedback onPress={(e) => e.stopPropagation()}>
-                        <View style={[
-                            styles.pickerContainer,
-                            { 
-                                position: 'absolute',
-                                left: position.x,
-                                top: position.y,
-                            }
-                        ]}>
-                            {/* Категории эмодзи (ленточка как в Telegram) */}
-                            <View style={styles.categoriesContainer}>
-                                <FlatList
-                                    data={REACTION_CATEGORIES}
-                                    renderItem={renderCategoryItem}
-                                    keyExtractor={(item) => item.id}
-                                    horizontal
-                                    showsHorizontalScrollIndicator={false}
-                                    contentContainerStyle={styles.categoriesList}
-                                />
-                            </View>
-
-                            {/* Эмодзи для выбранной категории */}
-                            <FlatList
-                                ref={flatListRef}
-                                data={currentEmojis}
-                                renderItem={renderEmojiItem}
-                                keyExtractor={(item) => item}
-                                numColumns={6}
-                                contentContainerStyle={styles.emojisGrid}
-                                showsVerticalScrollIndicator={true}
-                                indicatorStyle="white"
-                            />
-                        </View>
-                    </TouchableWithoutFeedback>
-                </View>
-            </TouchableWithoutFeedback>
-        </Modal>
-    );
-};
 
 export const MessageInfoPopup: React.FC<MessageInfoPopupProps> = ({
     visible,
@@ -154,74 +41,70 @@ export const MessageInfoPopup: React.FC<MessageInfoPopupProps> = ({
 }) => {
     const usersInChat = useUsersInChat((state) => state.usersInChat);
     const reactionsInChat = useReactionsInChat((state) => state.reactions);
-    
     const [isExpanded, setIsExpanded] = useState(false);
-    const [showAllReactions, setShowAllReactions] = useState(false);
+    const [showEmojiPicker, setShowEmojiPicker] = useState(false);
 
     useEffect(() => {
         if (!visible) {
             setIsExpanded(false);
-            setShowAllReactions(false);
+            setShowEmojiPicker(false);
         }
-    }, [visible, message?.id]);
+    }, [visible]);
 
     if (!visible) return null;
 
-    const quickReactions = ['❤️', '👍', '😂', '😮', '😢', '🔥'];
-
     const handleSelectReaction = (emoji: string) => {
         onSendReaction(emoji);
-        setShowAllReactions(false);
+        setShowEmojiPicker(false);
     };
 
-    // Если открыт пикер всех реакций - скрываем основной попап
-    if (showAllReactions) {
+    // Если открыт пикер эмодзи
+    if (showEmojiPicker) {
         return (
-            <AllReactionsPicker
-                visible={showAllReactions}
+            <CompactEmojiPicker
+                visible={showEmojiPicker}
                 position={position}
                 onSelect={handleSelectReaction}
-                onClose={() => setShowAllReactions(false)}
+                onClose={() => setShowEmojiPicker(false)}
             />
         );
     }
 
+    const messageReactions = reactionsInChat.get(message.id) || [];
+
     return (
-        <View style={[styles.popupContainer, { left: position.x, top: position.y }]}>
-            <View style={styles.popup}>
-                <View style={styles.triangle} />
-                
-                {/* Блок с быстрыми реакциями */}
-                <View style={styles.reactionsBlock}>
-                    <View style={styles.reactionsRow}>
-                        {quickReactions.map((emoji) => (
-                            <TouchableOpacity
-                                key={emoji}
-                                onPress={() => handleSelectReaction(emoji)}
-                                style={styles.reactionButton}
-                            >
-                                <Text style={styles.reactionEmoji}>{emoji}</Text>
-                            </TouchableOpacity>
-                        ))}
-                        {/* Кнопка для открытия всех реакций */}
-                        <TouchableOpacity
-                            onPress={() => setShowAllReactions(true)}
-                            style={[styles.reactionButton, styles.moreReactionsButton]}
-                        >
-                            <Ionicons name="add" size={22} color="#707579" />
-                        </TouchableOpacity>
-                    </View>
-                </View>
+        <TouchableWithoutFeedback onPress={onClose}>
+            <View style={styles.overlay}>
+                <TouchableWithoutFeedback onPress={e => e.stopPropagation()}>
+                    <View style={[styles.popup, { left: position.x, top: position.y - 10 }]}>
+                        <View style={styles.triangle} />
 
-                <View style={{ height: 5 }} />
+                        {/* Быстрые реакции */}
+                        <View style={styles.reactionsBlock}>
+                            <View style={styles.reactionsRow}>
+                                {QUICK_REACTIONS.map((emoji) => (
+                                    <TouchableOpacity
+                                        key={emoji}
+                                        onPress={() => handleSelectReaction(emoji)}
+                                        style={styles.reactionButton}
+                                    >
+                                        <Text style={styles.reactionEmoji}>{emoji}</Text>
+                                    </TouchableOpacity>
+                                ))}
+                                <TouchableOpacity
+                                    onPress={() => setShowEmojiPicker(true)}
+                                    style={[styles.reactionButton, styles.moreReactionsButton]}
+                                >
+                                    <Ionicons name="add" size={22} color="#707579" />
+                                </TouchableOpacity>
+                            </View>
+                        </View>
 
-                {/* Блок с уже поставленными реакциями */}
-                <View style={styles.sendedReactionBlock}>
-                    {(() => {
-                        const messageReactions = reactionsInChat.get(message.id) || [];
+                        <View style={{ height: 5 }} />
 
-                        if (messageReactions.length === 0) {
-                            return (
+                        {/* Список реакций */}
+                        <View style={styles.sendedReactionBlock}>
+                            {messageReactions.length === 0 ? (
                                 <View style={styles.emptyStateContainer}>
                                     <View style={styles.iconCircle}>
                                         <Ionicons name="eye-off-outline" size={20} color="#707579" />
@@ -230,94 +113,93 @@ export const MessageInfoPopup: React.FC<MessageInfoPopupProps> = ({
                                         This message has not yet been viewed.
                                     </Text>
                                 </View>
-                            );
-                        }
+                            ) : (
+                                <View>
+                                    {messageReactions.slice(0, isExpanded ? undefined : 3).map((reaction: Reaction, index: number) => {
+                                        const user = usersInChat.get(reaction.UserID);
+                                        const avatarUri = user?.avatar && user.avatar.length > 0
+                                            ? user.avatar[0]
+                                            : 'https://via.placeholder.com/40/24303f/FFFFFF?text=?';
 
-                        const displayedReactions = isExpanded 
-                            ? messageReactions 
-                            : messageReactions.slice(0, 5);
-
-                        return (
-                            <View>
-                                {displayedReactions.map((reaction: Reaction, index: number) => {
-                                    const user = usersInChat.get(reaction.UserID);
-                                    const avatarUri = user?.avatar && user.avatar.length > 0
-                                        ? user.avatar[0]
-                                        : 'https://via.placeholder.com/40/24303f/FFFFFF?text=?';
-
-                                    return (
-                                        <View key={index} style={styles.userReactionRow}>
-                                            <Image source={{ uri: avatarUri }} style={styles.avatar} />
-                                            <View style={styles.userReactionInfo}>
-                                                <Text style={styles.userName} numberOfLines={1}>
-                                                    {user?.name || "Загрузка..."}
-                                                </Text>
-                                                <View style={styles.reactionDetail}>
-                                                    <Text style={styles.userReactionText}>{reaction.Reaction}</Text>
-                                                    <Text style={styles.userReactionTime}>• {formatMessageTime(reaction.SendedAt)}</Text>
+                                        return (
+                                            <View key={index} style={styles.userReactionRow}>
+                                                <Image source={{ uri: avatarUri }} style={styles.avatar} />
+                                                <View style={styles.userReactionInfo}>
+                                                    <Text style={styles.userName} numberOfLines={1}>
+                                                        {user?.name || "Загрузка..."}
+                                                    </Text>
+                                                    <View style={styles.reactionDetail}>
+                                                        <Text style={styles.userReactionText}>{reaction.Reaction}</Text>
+                                                        <Text style={styles.userReactionTime}>• {formatMessageTime(reaction.SendedAt)}</Text>
+                                                    </View>
                                                 </View>
                                             </View>
-                                        </View>
-                                    );
-                                })}
+                                        );
+                                    })}
 
-                                {messageReactions.length > 5 && (
-                                    <TouchableOpacity 
-                                        style={styles.expandButton} 
-                                        onPress={() => setIsExpanded(!isExpanded)}
-                                        activeOpacity={0.7}
-                                    >
-                                        <Text style={styles.expandButtonText}>
-                                            {isExpanded ? "Collapse" : `Show more (${messageReactions.length - 5})`}
-                                        </Text>
-                                        <Ionicons 
-                                            name={isExpanded ? "chevron-up" : "chevron-down"} 
-                                            size={16} 
-                                            color="#5288c1" 
-                                        />
-                                    </TouchableOpacity>
-                                )}
-                            </View>
-                        );
-                    })()}
-                </View>
+                                    {messageReactions.length > 3 && (
+                                        <TouchableOpacity 
+                                            style={styles.expandButton} 
+                                            onPress={() => setIsExpanded(!isExpanded)}
+                                            activeOpacity={0.7}
+                                        >
+                                            <Text style={styles.expandButtonText}>
+                                                {isExpanded ? "Collapse" : `Show more (${messageReactions.length - 3})`}
+                                            </Text>
+                                            <Ionicons 
+                                                name={isExpanded ? "chevron-up" : "chevron-down"} 
+                                                size={16} 
+                                                color="#5288c1" 
+                                            />
+                                        </TouchableOpacity>
+                                    )}
+                                </View>
+                            )}
+                        </View>
 
-                {/* Блок с действиями */}
-                <View style={styles.actionsBlock}>
-                    <TouchableOpacity onPress={onCopy} style={styles.actionButton}>
-                        <Ionicons name="copy-outline" size={20} color="#aaaaaa" />
-                        <Text style={styles.actionText}>Copy</Text>
-                    </TouchableOpacity>
-                    
-                    {message?.is_my && (
-                        <TouchableOpacity onPress={onEdit} style={[styles.actionButton, styles.actionButtonBorder]}>
-                            <Ionicons name="create-outline" size={20} color="#aaaaaa" />
-                            <Text style={styles.actionText}>Edit</Text>
-                        </TouchableOpacity>
-                    )}
-                    
-                    <TouchableOpacity onPress={onDelete} style={[styles.actionButton, styles.actionButtonBorder]}>
-                        <Ionicons name="trash-outline" size={20} color="#ff453a" />
-                        <Text style={[styles.actionText, styles.deleteText]}>Delete</Text>
-                    </TouchableOpacity>
-                </View>
+                        {/* Действия */}
+                        <View style={styles.actionsBlock}>
+                            <TouchableOpacity onPress={onCopy} style={styles.actionButton}>
+                                <Ionicons name="copy-outline" size={20} color="#aaaaaa" />
+                                <Text style={styles.actionText}>Copy</Text>
+                            </TouchableOpacity>
+                            
+                            {message?.is_my && (
+                                <TouchableOpacity onPress={onEdit} style={[styles.actionButton, styles.actionButtonBorder]}>
+                                    <Ionicons name="create-outline" size={20} color="#aaaaaa" />
+                                    <Text style={styles.actionText}>Edit</Text>
+                                </TouchableOpacity>
+                            )}
+                            
+                            <TouchableOpacity onPress={onDelete} style={[styles.actionButton, styles.actionButtonBorder]}>
+                                <Ionicons name="trash-outline" size={20} color="#ff453a" />
+                                <Text style={[styles.actionText, styles.deleteText]}>Delete</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </TouchableWithoutFeedback>
             </View>
-        </View>
+        </TouchableWithoutFeedback>
     );
 };
 
 const styles = StyleSheet.create({
-    popupContainer: {
-        position: 'absolute',
-        zIndex: 999,
-        elevation: 999,
+    overlay: {
+        flex: 1,
+        backgroundColor: 'rgba(0,0,0,0.2)',
     },
     popup: {
+        position: 'absolute',
+        backgroundColor: '#17212b',
         borderRadius: 14,
         padding: 0,
-        minWidth: 250,
-        maxWidth: 260,
-        position: 'relative',
+        minWidth: 200,
+        maxWidth: 240,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+        elevation: 8,
     },
     triangle: {
         position: 'absolute',
@@ -477,63 +359,5 @@ const styles = StyleSheet.create({
     },
     deleteText: {
         color: '#ff453a',
-    },
-    modalOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0, 0, 0, 0.3)',
-    },
-    pickerContainer: {
-        backgroundColor: '#17212b',
-        borderRadius: 14,
-        width: 280,
-        maxHeight: SCREEN_HEIGHT * 0.5,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 8 },
-        shadowOpacity: 0.5,
-        shadowRadius: 12,
-        elevation: 10,
-        overflow: 'hidden',
-    },
-    categoriesContainer: {
-        borderBottomWidth: StyleSheet.hairlineWidth,
-        borderBottomColor: '#24303f',
-        paddingVertical: 4,
-    },
-    categoriesList: {
-        paddingHorizontal: 8,
-        paddingVertical: 4,
-    },
-    categoryButton: {
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        marginHorizontal: 2,
-        borderRadius: 12,
-        backgroundColor: 'transparent',
-    },
-    categoryButtonActive: {
-        backgroundColor: '#24303f',
-    },
-    categoryEmoji: {
-        fontSize: 20,
-        opacity: 0.5,
-    },
-    categoryEmojiActive: {
-        opacity: 1,
-    },
-    emojisGrid: {
-        paddingVertical: 8,
-        paddingHorizontal: 4,
-    },
-    pickerEmojiButton: {
-        width: 42,
-        height: 42,
-        justifyContent: 'center',
-        alignItems: 'center',
-        margin: 2,
-        borderRadius: 8,
-        backgroundColor: 'transparent',
-    },
-    pickerEmoji: {
-        fontSize: 24,
     },
 });

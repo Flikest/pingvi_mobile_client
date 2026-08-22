@@ -98,7 +98,7 @@ const style = StyleSheet.create({
 
     searchAssets: {
         alignSelf: "center",
-        backgroundColor: "rgba(255, 255, 255, 0.10)", // Увеличил прозрачность с 0.05 до 0.10
+        backgroundColor: "rgba(255, 255, 255, 0.10)",
         width: "80%",
         paddingHorizontal: 20,
         paddingVertical: 14,
@@ -108,8 +108,8 @@ const style = StyleSheet.create({
         color: "#FFFFFF",
         marginTop: 5,
         marginBottom: 5,
-        borderWidth: 1.5, // Увеличил с 1 до 1.5 для лучшей видимости
-        borderColor: "rgba(255, 255, 255, 0.15)", // Увеличил с 0.08 до 0.15
+        borderWidth: 1.5, 
+        borderColor: "rgba(255, 255, 255, 0.15)",
         shadowColor: "rgba(78, 205, 197, 0)",
         shadowOffset: { width: 0, height: 0 },
         shadowOpacity: 0.5,
@@ -218,7 +218,6 @@ function Wallet() {
 
     const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
         const currentOffsetY = event.nativeEvent.contentOffset.y;
-        // Определяем направление скролла
         const isDown = currentOffsetY > lastScrollY.current && currentOffsetY > 50;
         
         if (isDown !== !isTapBarVisible) {
@@ -240,7 +239,7 @@ function Wallet() {
         <View style={{backgroundColor: "#0a0c10", flex: 1}}>
             <Header />
             
-            {seedPhrase === true && (
+            {seedPhrase !== true && (
                 <View style={style.overlayContent}>
                     <ProposalToCreateWallet />
                 </View>

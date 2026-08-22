@@ -2,7 +2,7 @@ import dayjs from 'dayjs';
 import 'dayjs/locale/ru';
 
 // Устанавливаем русский язык для дат
-dayjs.locale('ru');
+dayjs.locale('en');
 
 export const formatMessageTime = (unixTimeStr: string) => {
     if (!unixTimeStr) return "";

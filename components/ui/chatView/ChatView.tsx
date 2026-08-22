@@ -1,6 +1,8 @@
+import Clipboard from '@react-native-clipboard/clipboard';
 import dayjs from "dayjs";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+    Alert,
     Animated,
     BackHandler,
     Dimensions,
@@ -17,7 +19,7 @@ import {
 import { Swipeable } from 'react-native-gesture-handler';
 import { useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Channel, ChannelMember, Group, Message, PersonalChat, Topic } from "../../../dto/messenger";
+import { Block, Channel, ChannelMember, Group, Message, PersonalChat, Topic } from "../../../dto/messenger";
 import { useChannelMembers } from "../../../store/useChannelMembers";
 import { useReactionsInChat } from "../../../store/useReactions";
 import { useUsersInChat } from "../../../store/useUsersInChat";
@@ -60,6 +62,11 @@ export function ChatView(props: {
 
     const [popupPosition, setPopupPosition] = useState({ x: 0, y: 0 });
     const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
+
+    const [editMessageData, setEditMessageData] = useState<{
+        id: string;
+        blocks: Block[];
+    } | null>(null);
 
     const [chatInfoVisable, setChatInfoVisable] = useState<boolean>(false)
     const [onlineCountFromChat, setOnlineCountFromChat] = useState<number>(1)
@@ -105,6 +112,10 @@ export function ChatView(props: {
         if (messages.length > 0 && isAtBottom) {
             setTimeout(scrollToEnd, 100);
         }
+    }, [messages]);
+
+    useEffect(() => {
+        console.log('📝 Messages updated:', messages.map(m => ({ id: m.id, updated_at: m.updated_at })));
     }, [messages]);
 
     useEffect(() => {
@@ -665,10 +676,28 @@ export function ChatView(props: {
             {
                 id: "200005",
                 chat_id: selectedTopicId || props.community.id,
-                sender_id: "00000000-0000-0000-0000-000000000000",
-                message: JSON.stringify([{ type: "text", message: "user drochila has left the chat." }]),
-                is_my: true,
-                reply_to_id: "",
+                sender_id: CURRENT_USER_ID,
+                message: JSON.stringify([{
+                        type: "text",
+                        message: "$$x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$$"
+                    }
+                ]),
+                is_my: false,
+                reply_to_id: "selectedTopicId || props.community.id",
+                created_at: Date.now().toString(),
+                updated_at: "",
+            },
+            {
+                id: "200006",
+                chat_id: selectedTopicId || props.community.id,
+                sender_id: CURRENT_USER_ID,
+                message: JSON.stringify([{
+                        type: "text",
+                        message: "https://ru.pinterest.com/"
+                    }
+                ]),
+                is_my: false,
+                reply_to_id: "selectedTopicId || props.community.id",
                 created_at: Date.now().toString(),
                 updated_at: "",
             },
@@ -749,6 +778,145 @@ export function ChatView(props: {
         setReplyRoleColor(null);
     };
 
+    const startEditing = (message: Message) => {
+        console.log('🔄 Starting edit for message:', message.id);
+        
+        try {
+            // Парсим блоки сообщения
+            const blocks = JSON.parse(message.message);
+            console.log('📦 Blocks:', blocks);
+            
+            // Проверяем, что блоки - это массив
+            if (!Array.isArray(blocks)) {
+                console.error('Blocks is not an array:', blocks);
+                return;
+            }
+            
+            setEditMessageData({
+                id: message.id,
+                blocks: blocks,
+            });
+            
+            // Закрываем popup
+            closePopup();
+            
+            // Закрываем свайпы
+            swipeableRefs.current.forEach((ref) => {
+                if (ref) ref.close();
+            });
+            
+            // Прокручиваем к низу, чтобы показать input
+            setTimeout(() => {
+                scrollToEnd(true);
+            }, 200);
+            
+        } catch (error) {
+            console.error('❌ Error parsing message for edit:', error);
+            Alert.alert('Error', 'Failed to parse message for editing.');
+        }
+    };
+
+    const handleCopyMessage = useCallback(() => {
+        if (!selectedMessage) return;
+        
+        console.log('📋 Copying message:', selectedMessage.id);
+        
+        try {
+            // Парсим блоки сообщения
+            const blocks = JSON.parse(selectedMessage.message);
+            console.log('📦 Blocks:', blocks);
+
+            // Извлекаем текст из текстовых блоков
+            const textBlocks = blocks
+                .filter((block: any) => block.type === 'text')
+                .map((block: any) => block.message)
+                .join('\n');
+
+            console.log('📝 Text to copy:', textBlocks);
+
+            if (textBlocks.trim()) {
+                // Копируем текст
+                Clipboard.setString(textBlocks);
+                console.log('✅ Text copied successfully');
+            } else {
+                const mediaTypes = blocks
+                    .filter((block: any) => block.type !== 'text')
+                    .map((block: any) => {
+                        switch(block.type) {
+                            case 'image': return '📷 Image';
+                            case 'video': return '📹 Video';
+                            case 'voice': return '🎤 Voice';
+                            case 'audio': return '🎵 Audio';
+                            case 'ring': return '📹 Ring';
+                            case 'sticker': return '😊 Sticker';
+                            default: return block.type;
+                        }
+                    })
+                    .join(', ');
+                
+                Clipboard.setString(`Media message: ${mediaTypes}`);
+                Alert.alert('Copied!', 'Media info copied to clipboard.');
+            }
+
+            // Закрываем popup после копирования
+            closePopup();
+        } catch (error) {
+            console.error('❌ Error copying message:', error);
+
+            // Fallback: копируем сырое сообщение
+            try {
+                Clipboard.setString(selectedMessage.message);
+                Alert.alert('Copied!', 'Raw message copied.');
+                closePopup();
+            } catch (fallbackError) {
+                Alert.alert('Error', 'Failed to copy message.');
+            }
+        }
+    }, [selectedMessage, chatInfoVisable]);
+
+
+    // Функция для сохранения отредактированного сообщения
+    const handleEditMessage = (messageId: string, blocks: Block[]) => {
+        console.log('✏️ Editing message:', messageId, blocks);
+        
+        // Обновляем сообщение в списке
+        setMessages(prevMessages => {
+            const updatedMessages = prevMessages.map(msg => {
+                if (msg.id === messageId) {
+                    const updatedMessage = {
+                        ...msg,
+                        message: JSON.stringify(blocks),
+                        updated_at: String(dayjs().valueOf()),
+                    };
+                    console.log('✅ Updated message:', updatedMessage);
+                    return updatedMessage;
+                }
+                return msg;
+            });
+            return updatedMessages;
+        });
+
+        // Очищаем режим редактирования
+        cancelEdit();
+
+        // Прокручиваем к низу, чтобы увидеть обновленное сообщение
+        setTimeout(() => {
+            scrollToEnd(true);
+        }, 100);
+    };
+
+
+    const handleEditMessageFromPopup = () => {
+        if (!selectedMessage) return;
+        startEditing(selectedMessage);
+    };
+
+    // Функция для отмены редактирования
+    const cancelEdit = () => {
+        setEditMessageData(null);
+    };
+
+
     const groupTopicsByDirectory = () => {
         const directories: { [key: string]: Topic[] } = {};
 
@@ -798,7 +966,7 @@ export function ChatView(props: {
             is_my: true,
             reply_to_id: replyMessage?.id || "",
             created_at: String(dayjs().valueOf()),
-            updated_at: String(dayjs().valueOf()),
+            updated_at: "",
         };
 
         setMessages(prev => [...prev, newMessage]);
@@ -877,17 +1045,6 @@ export function ChatView(props: {
         closePopup();
     };
 
-    const handleCopyMessage = () => {
-        if (!selectedMessage) return;
-        console.log('Copy message:', selectedMessage.id);
-        closePopup();
-    };
-
-    const handleEditMessage = () => {
-        if (!selectedMessage) return;
-        console.log('Edit message:', selectedMessage.id);
-        closePopup();
-    };
 
     const handleDeleteMessage = () => {
         if (!selectedMessage) return;
@@ -898,42 +1055,46 @@ export function ChatView(props: {
 
     // Рендер сообщения
     const renderMessage = useCallback((msg: Message) => {
-        const isSystem = msg.sender_id === "00000000-0000-0000-0000-000000000000";
-        
-        // Находим данные пользователя
-        const user = usersInChat.get(msg.sender_id);
-        const replyMsg = msg.reply_to_id 
-            ? messages.find((m: Message) => m.id === msg.reply_to_id) ?? null
-            : null;
-        const replyUserName = msg.reply_to_id && replyMsg
-            ? getUserNameByMesageId(msg.reply_to_id)
-            : null;
-        const replyRoleColorValue = msg.reply_to_id && replyMsg
-            ? getRoleColorByMesageId(msg.reply_to_id)
-            : null;
+    const isSystem = msg.sender_id === "00000000-0000-0000-0000-000000000000";
+    
+    // Находим данные пользователя
+    const user = usersInChat.get(msg.sender_id);
+    const replyMsg = msg.reply_to_id 
+        ? messages.find((m: Message) => m.id === msg.reply_to_id) ?? null
+        : null;
+    const replyUserName = msg.reply_to_id && replyMsg
+        ? getUserNameByMesageId(msg.reply_to_id)
+        : null;
+    const replyRoleColorValue = msg.reply_to_id && replyMsg
+        ? getRoleColorByMesageId(msg.reply_to_id)
+        : null;
 
-        const messageContent = (
-            <TouchableOpacity
-                onPress={(event) => {
-                    handleMessagePress(event, msg);
-                    setSelectedMessage(msg);
-                }}
-                activeOpacity={1}
-                style={styles.messagePressable}
-            >
-                <MessageItem
-                    item={msg}
-                    reactions={reactions.get(msg.id)}
-                    avatar={user?.avatar?.[0]}
-                    userName={user?.name}
-                    nickNameColor={props.type === "channel" ? getRoleColor(msg.sender_id) : ""}
-                    isSystem={isSystem}
-                    replyMessage={replyMsg}
-                    replyUserName={replyUserName}
-                    replyRoleColor={replyRoleColorValue}
-                />
-            </TouchableOpacity>
-        );
+    // Получаем реакции для сообщения
+    const messageReactions = reactions.get(msg.id) || [];
+
+    const messageContent = (
+        <TouchableOpacity
+            onPress={(event) => {
+                handleMessagePress(event, msg);
+                setSelectedMessage(msg);
+            }}
+            activeOpacity={1}
+            style={styles.messagePressable}
+        >
+            <MessageItem
+                item={msg}
+                reactions={messageReactions}
+                avatar={user?.avatar?.[0]}
+                userName={user?.name}
+                nickNameColor={props.type === "channel" ? getRoleColor(msg.sender_id) : ""}
+                isSystem={isSystem}
+                replyMessage={replyMsg}
+                replyUserName={replyUserName}
+                replyRoleColor={replyRoleColorValue}
+                key={msg.id} // ← ВАЖНО: ключ для перерендера
+            />
+        </TouchableOpacity>
+    );
 
         // Для системных сообщений без свайпа
         if (isSystem) {
@@ -1083,7 +1244,11 @@ export function ChatView(props: {
                             } : null}
                             replyRoleColor={replyRoleColor}
                             onSend={onSendMessage}
+                            onEditMessage={handleEditMessage}
                             onCancelReply={cancelReply}
+                            editMessageData={editMessageData}
+                            onCancelEdit={cancelEdit}
+                            permissionsToChat={"111111"}
                         />
                     </KeyboardAvoidingView>
                 </View>
@@ -1097,7 +1262,7 @@ export function ChatView(props: {
                             onClose={closePopup}
                             onSendReaction={handleReactionSelect}
                             onCopy={handleCopyMessage}
-                            onEdit={handleEditMessage}
+                            onEdit={handleEditMessageFromPopup}
                             onDelete={handleDeleteMessage}
                         />
                     </View>

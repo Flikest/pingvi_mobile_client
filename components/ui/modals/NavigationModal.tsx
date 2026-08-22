@@ -23,7 +23,6 @@ interface NavigationModalProps {
 
 const navItems = [
     { path: '/wallet', label: 'Wallet', icon: 'wallet' },
-    { path: '/market', label: 'Market', icon: 'trending-up' },
     { path: '/profile', label: 'Profile', icon: 'person' },
 ];
 

@@ -1,7 +1,7 @@
-import { YourAsset } from "@/dto/dto";
 import { Link } from "expo-router";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SvgUri } from "react-native-svg";
+import { YourAsset } from "../../../dto/dto";
 import { BezierCurve } from "../charts/bezierCurve";
 
 // TODO: перенести в другой файл
@@ -231,9 +231,10 @@ export function AssetCard(asset: YourAsset) {
                                     width={82}
                                     height={48}
                                     background="transparent"
-                                    color={changeColor}
                                     strokeWidth={2}
-                                    showShadow={false}
+                                    showCursor={false}
+                                    showArea={false}
+                                    showLegend={false}
                                 />
                             </View>
                         </View>

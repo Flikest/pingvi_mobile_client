@@ -9,7 +9,7 @@ interface VoiceMessagePlayerProps {
   messageId?: string;
 }
 
-const BARS_COUNT = 20;
+const BARS_COUNT = 25;
 const WAVEFORM_WIDTH = 120; 
 
 export default function VoiceMessagePlayer({ uri, messageId }: VoiceMessagePlayerProps) {
