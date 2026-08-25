@@ -77,7 +77,7 @@ export function ChatView(props: {
     const usersInChat = useUsersInChat((state) => state.usersInChat);
 
     const initChannelMembers = useChannelMembers((state) => state.initChannelMembers);
-    const membersInChat = useChannelMembers((state) => state.channelMembers)
+    const membersInChat = useChannelMembers((state) => state.members)
 
     const initRoles = useChannelMembers((state) => state.initRoles);
     const rolesInChat = useChannelMembers((state) => state.roles)
@@ -221,7 +221,7 @@ export function ChatView(props: {
                 is_private: false,
                 last_time_entered: Date.now().toString(),
                 created_at: Date.now().toString(),
-                updated_at: ""
+                updated_at: "",
             },
             {
                 id: "1245230941273",
@@ -234,7 +234,7 @@ export function ChatView(props: {
                 is_private: false,
                 last_time_entered: Date.now().toString(),
                 created_at: Date.now().toString(),
-                updated_at: ""
+                updated_at: "",
             },
             {
                 id: "29421099821349827",
@@ -247,7 +247,7 @@ export function ChatView(props: {
                 is_private: false,
                 last_time_entered: Date.now().toString(),
                 created_at: Date.now().toString(),
-                updated_at: ""
+                updated_at: "",
             },
             {
                 id: "4982134929412970",
@@ -260,72 +260,7 @@ export function ChatView(props: {
                 is_private: true,
                 last_time_entered: Date.now().toString(),
                 created_at: Date.now().toString(),
-                updated_at: ""
-            },
-            {
-                id: "4982134929412970",
-                name: "pubertal ulcer",
-                avatar: ["https://avatars.dzeninfra.ru/get-zen_doc/271828/pub_6a56155d35254f60a9784090_6a5615e2949d6777d974d12c/scale_1200"],
-                email: "pubertal_ulcer@gmail.com",
-                phone_number: "+77777777777",
-                profile_status: "🍑",
-                risk_profile: "medium",
-                is_private: true,
-                last_time_entered: Date.now().toString(),
-                created_at: Date.now().toString(),
-                updated_at: ""
-            },
-            {
-                id: "4982134929412970",
-                name: "pubertal ulcer",
-                avatar: ["https://avatars.dzeninfra.ru/get-zen_doc/271828/pub_6a56155d35254f60a9784090_6a5615e2949d6777d974d12c/scale_1200"],
-                email: "pubertal_ulcer@gmail.com",
-                phone_number: "+77777777777",
-                profile_status: "🍑",
-                risk_profile: "medium",
-                is_private: true,
-                last_time_entered: Date.now().toString(),
-                created_at: Date.now().toString(),
-                updated_at: ""
-            },
-            {
-                id: "4982134929412970",
-                name: "pubertal ulcer",
-                avatar: ["https://avatars.dzeninfra.ru/get-zen_doc/271828/pub_6a56155d35254f60a9784090_6a5615e2949d6777d974d12c/scale_1200"],
-                email: "pubertal_ulcer@gmail.com",
-                phone_number: "+77777777777",
-                profile_status: "🍑",
-                risk_profile: "medium",
-                is_private: true,
-                last_time_entered: Date.now().toString(),
-                created_at: Date.now().toString(),
-                updated_at: ""
-            },
-            {
-                id: "4982134929412970",
-                name: "pubertal ulcer",
-                avatar: ["https://avatars.dzeninfra.ru/get-zen_doc/271828/pub_6a56155d35254f60a9784090_6a5615e2949d6777d974d12c/scale_1200"],
-                email: "pubertal_ulcer@gmail.com",
-                phone_number: "+77777777777",
-                profile_status: "🍑",
-                risk_profile: "medium",
-                is_private: true,
-                last_time_entered: Date.now().toString(),
-                created_at: Date.now().toString(),
-                updated_at: ""
-            },
-            {
-                id: "4982134929412970",
-                name: "pubertal ulcer",
-                avatar: ["https://avatars.dzeninfra.ru/get-zen_doc/271828/pub_6a56155d35254f60a9784090_6a5615e2949d6777d974d12c/scale_1200"],
-                email: "pubertal_ulcer@gmail.com",
-                phone_number: "+77777777777",
-                profile_status: "🍑",
-                risk_profile: "medium",
-                is_private: true,
-                last_time_entered: Date.now().toString(),
-                created_at: Date.now().toString(),
-                updated_at: ""
+                updated_at: "",
             },
         ])
     }
@@ -391,7 +326,7 @@ export function ChatView(props: {
                     channel_id: selectedTopicId || props.community.id,
                     user_id: "1245230941273",
                     is_bot: false,
-                    is_muted: true,
+                    is_muted: false,
                     role_id: "role_member",
                     nickname: "Hot chick",
                     joined_at: Date.now().toString(),
@@ -782,11 +717,9 @@ export function ChatView(props: {
         console.log('🔄 Starting edit for message:', message.id);
         
         try {
-            // Парсим блоки сообщения
             const blocks = JSON.parse(message.message);
             console.log('📦 Blocks:', blocks);
             
-            // Проверяем, что блоки - это массив
             if (!Array.isArray(blocks)) {
                 console.error('Blocks is not an array:', blocks);
                 return;
@@ -797,15 +730,12 @@ export function ChatView(props: {
                 blocks: blocks,
             });
             
-            // Закрываем popup
             closePopup();
             
-            // Закрываем свайпы
             swipeableRefs.current.forEach((ref) => {
                 if (ref) ref.close();
             });
             
-            // Прокручиваем к низу, чтобы показать input
             setTimeout(() => {
                 scrollToEnd(true);
             }, 200);
@@ -822,11 +752,9 @@ export function ChatView(props: {
         console.log('📋 Copying message:', selectedMessage.id);
         
         try {
-            // Парсим блоки сообщения
             const blocks = JSON.parse(selectedMessage.message);
             console.log('📦 Blocks:', blocks);
 
-            // Извлекаем текст из текстовых блоков
             const textBlocks = blocks
                 .filter((block: any) => block.type === 'text')
                 .map((block: any) => block.message)
@@ -835,7 +763,6 @@ export function ChatView(props: {
             console.log('📝 Text to copy:', textBlocks);
 
             if (textBlocks.trim()) {
-                // Копируем текст
                 Clipboard.setString(textBlocks);
                 console.log('✅ Text copied successfully');
             } else {
@@ -858,12 +785,10 @@ export function ChatView(props: {
                 Alert.alert('Copied!', 'Media info copied to clipboard.');
             }
 
-            // Закрываем popup после копирования
             closePopup();
         } catch (error) {
             console.error('❌ Error copying message:', error);
 
-            // Fallback: копируем сырое сообщение
             try {
                 Clipboard.setString(selectedMessage.message);
                 Alert.alert('Copied!', 'Raw message copied.');
@@ -872,14 +797,12 @@ export function ChatView(props: {
                 Alert.alert('Error', 'Failed to copy message.');
             }
         }
-    }, [selectedMessage, chatInfoVisable]);
+    }, [selectedMessage]);
 
 
-    // Функция для сохранения отредактированного сообщения
     const handleEditMessage = (messageId: string, blocks: Block[]) => {
         console.log('✏️ Editing message:', messageId, blocks);
         
-        // Обновляем сообщение в списке
         setMessages(prevMessages => {
             const updatedMessages = prevMessages.map(msg => {
                 if (msg.id === messageId) {
@@ -896,10 +819,8 @@ export function ChatView(props: {
             return updatedMessages;
         });
 
-        // Очищаем режим редактирования
         cancelEdit();
 
-        // Прокручиваем к низу, чтобы увидеть обновленное сообщение
         setTimeout(() => {
             scrollToEnd(true);
         }, 100);
@@ -911,7 +832,6 @@ export function ChatView(props: {
         startEditing(selectedMessage);
     };
 
-    // Функция для отмены редактирования
     const cancelEdit = () => {
         setEditMessageData(null);
     };
@@ -1053,11 +973,9 @@ export function ChatView(props: {
         closePopup();
     };
 
-    // Рендер сообщения
     const renderMessage = useCallback((msg: Message) => {
     const isSystem = msg.sender_id === "00000000-0000-0000-0000-000000000000";
     
-    // Находим данные пользователя
     const user = usersInChat.get(msg.sender_id);
     const replyMsg = msg.reply_to_id 
         ? messages.find((m: Message) => m.id === msg.reply_to_id) ?? null
@@ -1069,7 +987,6 @@ export function ChatView(props: {
         ? getRoleColorByMesageId(msg.reply_to_id)
         : null;
 
-    // Получаем реакции для сообщения
     const messageReactions = reactions.get(msg.id) || [];
 
     const messageContent = (
@@ -1091,12 +1008,11 @@ export function ChatView(props: {
                 replyMessage={replyMsg}
                 replyUserName={replyUserName}
                 replyRoleColor={replyRoleColorValue}
-                key={msg.id} // ← ВАЖНО: ключ для перерендера
+                key={msg.id}
             />
         </TouchableOpacity>
     );
 
-        // Для системных сообщений без свайпа
         if (isSystem) {
             return (
                 <View key={msg.id} style={styles.messageWrapper}>
@@ -1105,7 +1021,6 @@ export function ChatView(props: {
             );
         }
 
-        // Для обычных сообщений со свайпом
     return (
         <Swipeable
             key={msg.id}
@@ -1131,17 +1046,14 @@ export function ChatView(props: {
             overshootRight={false}
             friction={1}
             onSwipeableOpen={() => {
-                // Закрываем все другие открытые свайпы
                 swipeableRefs.current.forEach((ref, id) => {
                     if (id !== msg.id && ref) {
                         ref.close();
                     }
                 });
                 
-                // Выполняем действие "ответить"
                 handleReplyToMessage(msg);
                 
-                // Закрываем свайп
                 const ref = swipeableRefs.current.get(msg.id);
                 if (ref) {
                     ref.close();
@@ -1267,6 +1179,7 @@ export function ChatView(props: {
                         />
                     </View>
                 )}
+                
                 <ChatInfoFormation 
                     visible={chatInfoVisable}
                     type={props.type}
@@ -1277,7 +1190,8 @@ export function ChatView(props: {
                     onMute={() => console.log('Mute chat')}
                     onClearHistory={() => console.log('Clear history')}
                     onlineCount={onlineCountFromChat} 
-                    isInteractUsers={permissionMask[0] === "1"}/>
+                    isInteractUsers={permissionMask[0] === "1"}
+                />
 
                 {props.type === "channel" && (
                     <TopicsDrawer

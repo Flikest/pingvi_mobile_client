@@ -40,7 +40,7 @@ const App = () => {
   const [currentChatId, setCurrentChatId] = useState<string>("main");
   const [currentChatData, setCurrentChatData] = useState<StartСommunitiesData | null>(null);
 
-  const [showActionModal, setShowActionModal] = useState(true);
+  const [showActionModal, setShowActionModal] = useState(false);
 
   useEffect(() => {
     if (Platform.OS === 'android') {

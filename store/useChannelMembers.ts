@@ -1,8 +1,8 @@
 import { create } from 'zustand';
 import { ChannelMember, GroupMember, Role } from '../dto/messenger';
 
-type ChannelMembersState = {
-    channelMembers: Map<string, ChannelMember | GroupMember>;
+type membersState = {
+    members: Map<string, ChannelMember | GroupMember>;
     roles: Map<string, Role>;
     initChannelMembers: (members: ChannelMember[] | GroupMember[]) => void;
     initRoles: (roles: Role[]) => void;
@@ -13,13 +13,13 @@ type ChannelMembersState = {
     getMemberRole: (memberId: string) => Role | undefined;
 };
 
-export const useChannelMembers = create<ChannelMembersState>((set, get) => ({
-    channelMembers: new Map(),
+export const useChannelMembers = create<membersState>((set, get) => ({
+    members: new Map(),
     roles: new Map(),
 
     initChannelMembers: (members: ChannelMember[] | GroupMember[]) => 
         set(() => ({
-            channelMembers: new Map(members.map(member => [member.user_id, member]))
+            members: new Map(members.map(member => [member.user_id, member]))
         })),
 
     initRoles: (roles: Role[]) => 
@@ -29,9 +29,9 @@ export const useChannelMembers = create<ChannelMembersState>((set, get) => ({
 
     setChannelMember: (member: ChannelMember | GroupMember) => 
         set((state) => {
-            const newMap = new Map(state.channelMembers);
+            const newMap = new Map(state.members);
             newMap.set(member.user_id, member);
-            return { channelMembers: newMap };
+            return { members: newMap };
         }),
 
     setRole: (role: Role) => 
@@ -43,9 +43,9 @@ export const useChannelMembers = create<ChannelMembersState>((set, get) => ({
 
     removeChannelMember: (memberId: string) => 
         set((state) => {
-            const newMap = new Map(state.channelMembers);
+            const newMap = new Map(state.members);
             newMap.delete(memberId);
-            return { channelMembers: newMap };
+            return { members: newMap };
         }),
 
     removeRole: (roleId: string) => 
@@ -57,7 +57,7 @@ export const useChannelMembers = create<ChannelMembersState>((set, get) => ({
 
     getMemberRole: (memberId: string) => {
         const state = get();
-        const member = state.channelMembers.get(memberId);
+        const member = state.members.get(memberId);
         if (!member || !('role_id' in member)) return undefined;
         return state.roles.get(member.role_id);
     },

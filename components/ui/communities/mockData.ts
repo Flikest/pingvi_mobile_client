@@ -108,8 +108,6 @@ export const mockCommunitiesData: StartСommunitiesData[] = [
     is_muted: false,
     unread_messages: 0
   },
-  
-  // Каналы
   {
     type: "channel",
     communities: {
