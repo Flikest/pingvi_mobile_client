@@ -1,3 +1,5 @@
+import { ActionModal, modalType } from "@/components/ui/modals/ActionModal";
+import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { useFonts } from "expo-font";
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from "react";
@@ -37,6 +39,8 @@ const App = () => {
   const [loading, setLoading] = useState(true);
   const [currentChatId, setCurrentChatId] = useState<string>("main");
   const [currentChatData, setCurrentChatData] = useState<StartСommunitiesData | null>(null);
+
+  const [showActionModal, setShowActionModal] = useState(true);
 
   useEffect(() => {
     if (Platform.OS === 'android') {
@@ -108,10 +112,11 @@ const App = () => {
                 onClick={handleCommunityClick} 
               />
             )}
+            <ActionModal type={modalType.high} icon={<FontAwesome name="linux" size={24} color="black" />} message={"You got kicked out of the wankers channel"} visible={showActionModal} onClose={() => setShowActionModal(false)} onOk={() => setShowActionModal(false)}/>
           </View>
-
         </View>
       </GestureHandlerRootView>
+
     </SafeAreaProvider>
   );
 };
