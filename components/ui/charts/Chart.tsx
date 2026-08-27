@@ -360,6 +360,7 @@ const ChartComponent = (
                                     priceMin={minPrice}
                                     priceMax={maxPrice}
                                     scaleY={scaleY}
+                                    cameraY={cameraY}
                                     colorBullishCandle={settings.bullishBarColor}
                                     colorBearishCandle={settings.bearishBarColor}
                                 />

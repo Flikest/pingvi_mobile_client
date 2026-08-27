@@ -1,5 +1,6 @@
 import { DashPathEffect, Group, Line, Rect, Text as SkiaText, useFont } from "@shopify/react-native-skia";
-import { SharedValue } from "react-native-reanimated";
+import { useCallback, useMemo, useState } from "react";
+import { runOnJS, SharedValue, useAnimatedReaction } from "react-native-reanimated";
 import { CandleDataset } from "../../../dto/dto";
 import { PriceCoordinateTransform } from "./priceCoordinateTransform";
 
@@ -38,6 +39,13 @@ const getOptimalPriceStep = (
     return niceStep;
 };
 
+const getDecimalPlaces = (step: number): number => {
+    if (step >= 1) return 2;
+    if (step >= 0.1) return 3;
+    if (step >= 0.01) return 4;
+    return 5;
+};
+
 export function PriceBar(props: {
     data: CandleDataset[];
     canvasHeight: number;
@@ -47,69 +55,87 @@ export function PriceBar(props: {
     colorBullishCandle: string;
     colorBearishCandle: string;
     scaleY?: SharedValue<number>;
+    cameraY?: SharedValue<number>;
 }) {
     const padding = 10;
     const fontSize = 10;
     const ITEM_HEIGHT = padding + fontSize;
     const font = useFont(require('@/assets/fonts/Eitai.otf'), fontSize);
-    
+    const [viewportTick, setViewportTick] = useState(0);
+
+    const bumpViewport = useCallback(() => {
+        setViewportTick((tick) => tick + 1);
+    }, []);
+
+    useAnimatedReaction(
+        () => ({
+            cameraY: props.cameraY?.value ?? 0,
+            scaleY: props.scaleY?.value ?? 1,
+        }),
+        () => {
+            runOnJS(bumpViewport)();
+        }
+    );
+
+    const priceTransform = useMemo(
+        () => new PriceCoordinateTransform(props.priceMin, props.priceMax, props.canvasHeight),
+        [props.priceMin, props.priceMax, props.canvasHeight]
+    );
+
+    const { priceLabels, priceStep } = useMemo(() => {
+        void viewportTick;
+
+        const currentScaleY = props.scaleY?.value ?? 1;
+        const currentCameraY = props.cameraY?.value ?? 0;
+
+        const topWorldY = -currentCameraY / currentScaleY;
+        const bottomWorldY = (props.canvasHeight - currentCameraY) / currentScaleY;
+
+        const topPrice = priceTransform.yToPrice(topWorldY);
+        const bottomPrice = priceTransform.yToPrice(bottomWorldY);
+
+        const minVisiblePrice = Math.min(topPrice, bottomPrice);
+        const maxVisiblePrice = Math.max(topPrice, bottomPrice);
+        const visiblePriceRange = Math.max(maxVisiblePrice - minVisiblePrice, Number.EPSILON);
+
+        const buffer = visiblePriceRange * 0.5;
+        const extendedMin = minVisiblePrice - buffer;
+        const extendedMax = maxVisiblePrice + buffer;
+
+        const step = getOptimalPriceStep(visiblePriceRange, currentScaleY, props.canvasHeight);
+        const startPrice = Math.floor(extendedMin / step) * step;
+        const labels: PriceLabel[] = [];
+
+        for (let price = startPrice; price <= extendedMax + step; price += step) {
+            labels.push({
+                price,
+                y: priceTransform.priceToY(price),
+            });
+        }
+
+        return { priceLabels: labels, priceStep: step };
+    }, [
+        viewportTick,
+        priceTransform,
+        props.canvasHeight,
+        props.scaleY,
+        props.cameraY,
+    ]);
+
     if (!font || props.data.length === 0) {
         return null;
     }
 
     const lastCandle = props.data[props.data.length - 1];
     const isBearish = lastCandle.open > lastCandle.close;
-    
-    const priceTransform = new PriceCoordinateTransform(
-        props.priceMin,
-        props.priceMax,
-        props.canvasHeight
-    );
-    
     const priceToY = (price: number) => priceTransform.priceToY(price);
-    
-    const currentScaleY = props.scaleY?.value ?? 1;
-    
-    const adjustedMinPrice = priceTransform.getMinPrice();
-    const adjustedMaxPrice = priceTransform.getMaxPrice();
-    
-    const mainPriceRange = adjustedMaxPrice - adjustedMinPrice;
-    const priceStep = getOptimalPriceStep(mainPriceRange, currentScaleY, props.canvasHeight);
-    
-    const labelsAbove = 10;
-    const labelsBelow = 10;
-    const labelMinPrice = adjustedMinPrice - (priceStep * labelsBelow);
-    const labelMaxPrice = adjustedMaxPrice + (priceStep * labelsAbove);
-    
-    const startPrice = Math.floor(labelMinPrice / priceStep) * priceStep;
-    const priceLabels: PriceLabel[] = [];
-    
-    for (let price = startPrice; price <= labelMaxPrice + priceStep; price += priceStep) {
-        console.info(priceLabels.push({
-            price,
-            y: priceToY(price),
-        }));
-    }
-
-    const visibleLabels = priceLabels.filter(label => {
-        const y = label.y;
-        return y >= -props.canvasHeight * 0.1 && y <= props.canvasHeight * 1.1;
-    });
-    
-    const getDecimalPlaces = (step: number): number => {
-        if (step >= 1) return 2;
-        if (step >= 0.1) return 3;
-        if (step >= 0.01) return 4;
-        return 5;
-    };
-    
     const decimalPlaces = getDecimalPlaces(priceStep);
     const rightPadding = props.canvasWidth * 0.18;
     const textRightMargin = 8;
     
     return (
         <Group>
-            {visibleLabels.map((label, index) => {
+            {priceLabels.map((label, index) => {
                 const priceText = label.price.toFixed(decimalPlaces);
                 
                 return (
