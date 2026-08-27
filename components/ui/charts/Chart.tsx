@@ -47,7 +47,6 @@ const ChartComponent = (
     const candleWidth = 10;
     const spacing = 2;
     const bottomPadding = 20;
-    const leftMargin = candleWidth * 2;
 
     const ref = useCanvasRef();
     const [size, setSize] = React.useState({ width: 400, height: 400 });
@@ -106,19 +105,39 @@ const ChartComponent = (
     };
 
     const moveToLastCandle = () => {
-        'worklet';
-        if (props.data.length === 0 || size.width === 0) return;
-        
-        const lastCandleX = (props.data.length - 1) * (candleWidth + spacing) + leftMargin + candleWidth;
-        cameraX.value = -lastCandleX + size.width - size.width/2;
-        cameraY.value = props.data[props.data.length - 1].high + size.height/2;
+        if (props.data.length === 0 || size.width === 0 || size.height === 0) return;
+
+        const lastCandle = props.data[props.data.length - 1];
+        const lastCandleCenterX =
+            (props.data.length - 1) * (candleWidth + spacing) + candleWidth / 2;
+
+        cameraX.value = -lastCandleCenterX + size.width / 2;
+
+        // Must match PriceCoordinateTransform.priceToY:
+        // worldY = canvasHeight * -(price - paddedMin) / paddedRange  (negative upward)
+        const priceRange = maxPrice - minPrice;
+        if (priceRange <= 0) {
+            cameraY.value = size.height / 2;
+            return;
+        }
+
+        const padding = priceRange * 0.1;
+        const paddedMin = minPrice - padding;
+        const paddedRange = priceRange + padding * 2;
+
+        const targetPrice = (lastCandle.high + lastCandle.low) / 2;
+        const worldY = size.height * -((targetPrice - paddedMin) / paddedRange);
+
+        // screenY = worldY * scaleY + cameraY  →  center target on screen
+        cameraY.value = size.height / 2 - worldY * scaleY.value;
     };
+
 
     useEffect(() => {
         if (props.data.length > 0) {
             moveToLastCandle();
         }
-    }, [size.width]);
+    }, [size.width, size.height]);
 
     const touch = Gesture.Tap()
         .onEnd((e) => {

@@ -165,7 +165,7 @@ const assets: YourAsset[] = [
 ];
 
 const mockPrices: number[] = Array.from({ length: 100 }, () => 
-  Number((Math.random() * 990 + 10).toFixed(2))
+  Number((Math.random() * 999 + 10).toFixed(2))
 );
 
 enum InfoGraphikTypeEnum {
@@ -239,7 +239,7 @@ function Wallet() {
         <View style={{backgroundColor: "#0a0c10", flex: 1}}>
             <Header />
             
-            {seedPhrase !== true && (
+            {seedPhrase !== false && (
                 <View style={style.overlayContent}>
                     <ProposalToCreateWallet />
                 </View>

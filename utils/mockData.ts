@@ -3,7 +3,7 @@ import { CandleDataset } from '../dto/dto';
 export const generateMockData = (intervalSeconds: number, count: number): CandleDataset[] => {
     const startTime = 1704101400;
     const data: CandleDataset[] = [];
-    let price = 100;
+    let price = 0.5;
     
     for (let i = 0; i < count; i++) {
         const change = (Math.random() - 0.5) * 2;

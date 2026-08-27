@@ -131,7 +131,7 @@ export function PriceBar(props: {
     const priceToY = (price: number) => priceTransform.priceToY(price);
     const decimalPlaces = getDecimalPlaces(priceStep);
     const rightPadding = props.canvasWidth * 0.18;
-    const textRightMargin = 8;
+    const textRightMargin = 20;
     
     return (
         <Group>
@@ -151,7 +151,7 @@ export function PriceBar(props: {
                         <SkiaText
                             text={priceText}
                             font={font}
-                            x={props.canvasWidth - rightPadding + textRightMargin}
+                            x={props.canvasWidth - rightPadding - textRightMargin}
                             y={label.y + fontSize / 3}
                             color="#9CA3AF"
                         />
@@ -171,9 +171,9 @@ export function PriceBar(props: {
                 </Line>
                 
                 <Rect
-                    x={props.canvasWidth - rightPadding}
+                    x={props.canvasWidth - rightPadding - textRightMargin - 10}
                     y={priceToY(lastCandle.close) - ITEM_HEIGHT / 2}
-                    width={rightPadding - 10}
+                    width={rightPadding + 10}
                     height={ITEM_HEIGHT}
                     color={isBearish ? props.colorBearishCandle : props.colorBullishCandle}
                 
@@ -182,7 +182,7 @@ export function PriceBar(props: {
                 <SkiaText
                     text={lastCandle.close.toFixed(decimalPlaces)}
                     font={font}
-                    x={props.canvasWidth - rightPadding + textRightMargin}
+                    x={props.canvasWidth - rightPadding - textRightMargin}
                     y={priceToY(lastCandle.close) + fontSize / 3}
                     color="#0a0c10"
                 />

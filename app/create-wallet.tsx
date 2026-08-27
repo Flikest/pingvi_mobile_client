@@ -16,7 +16,6 @@ function CreateWallet({ navigation }: any) {
   const [walletKeys, setWalletKeys] = useState<WalletKeys | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(false)
 
-  // Шаг 1: Генерация только сид-фразы
   const generateSeed = async () => {
     try {
       setIsLoading(true)
@@ -37,17 +36,14 @@ function CreateWallet({ navigation }: any) {
     }
   }
 
-  // Шаг 2: Создание кошелька из сид-фразы
   const createWallet = async () => {
     try {
       setIsLoading(true)
       console.log("Creating wallet from mnemonic...")
       
-      // Генерируем ключи из сид-фразы
       const keys = generateWalletKeys(mnemonic)
       setWalletKeys(keys)
       
-      // Сохраняем в Keychain
       const saved = await saveWalletToKeychain(
         keys.privateKey,
         keys.mnemonic,
