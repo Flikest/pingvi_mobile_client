@@ -14,7 +14,7 @@ import { Header } from "../components/ui/header/header";
 import { Home } from "../components/ui/home/home";
 import { InflationMap } from "../components/ui/inflationMap/inflationMap";
 import { RecomendedAssets } from "../components/ui/recomendedAssets/recomendedAssets";
-import { StartСommunitiesData } from "../dto/messenger";
+import { StartСommunitiesData } from "../dto/chats";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 

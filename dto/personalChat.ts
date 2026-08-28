@@ -1,5 +1,5 @@
 export type PersonalChat = {
-	iD: string 
+	id: string 
 	user_id: string 
 	createdAt: string 
 	updatedAt: string 

@@ -1,3 +1,8 @@
+import { Channel, ChannelMember } from '@/dto/channels';
+import { Group } from '@/dto/group';
+import { Message } from '@/dto/messages';
+import { PersonalChat } from '@/dto/personalChat';
+import { Topic } from '@/dto/topics';
 import Clipboard from '@react-native-clipboard/clipboard';
 import dayjs from "dayjs";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -19,7 +24,6 @@ import {
 import { Swipeable } from 'react-native-gesture-handler';
 import { useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Block, Channel, ChannelMember, Group, Message, PersonalChat, Topic } from "../../../dto/messenger";
 import { useChannelMembers } from "../../../store/useChannelMembers";
 import { useReactionsInChat } from "../../../store/useReactions";
 import { useUsersInChat } from "../../../store/useUsersInChat";
@@ -27,7 +31,7 @@ import { MessageInfoPopup } from "../modals/MessageInfo";
 import { ChatInfoFormation } from "./ChatInfoFormation";
 import { DateSeparator } from "./DateSeparator";
 import { HeaderFormation } from "./HeaderFormation";
-import { InputFormation } from "./InputFormation";
+import { Block, InputFormation } from "./InputFormation";
 import { MessageItem } from "./MessageItem";
 import { TopicsDrawer } from "./TopicsDrawer";
 import { CHANNEL_TOPICS, CURRENT_USER_ID } from "./types";
@@ -430,6 +434,7 @@ export function ChatView(props: {
                 sender_id: CURRENT_USER_ID,
                 message: JSON.stringify([{ type: "text", message: "**Жирный текст** и __курсив__ и ~~зачеркивание~~ и `код` и ```блок кода```" }]),
                 is_my: true,
+                is_system: false,
                 reply_to_id: "",
                 created_at: Date.now().toString(),
                 updated_at: Date.now().toString(),
@@ -472,6 +477,7 @@ export function ChatView(props: {
                     }
                 ]),
                 is_my: false,
+                is_system: false,
                 reply_to_id: "",
                 created_at: new Date(2001, 8, 11, 13, 15).getTime().toString(),
                 updated_at: "",
@@ -482,6 +488,7 @@ export function ChatView(props: {
                 sender_id: "4982134929412970",
                 message: JSON.stringify([{ type: "text", message: "Простое сообщение без форматирования" }]),
                 is_my: false,
+                is_system: false,
                 reply_to_id: "",
                 created_at: new Date(2001, 8, 11, 13, 23).getTime().toString(),
                 updated_at: "",
@@ -492,6 +499,7 @@ export function ChatView(props: {
                 sender_id: CURRENT_USER_ID+"1",
                 message: JSON.stringify([{ type: "image", message: ["https://i.pinimg.com/1200x/80/41/61/8041616e313acea5c7f75d59245d9643.jpg",]}]),
                 is_my: false,
+                is_system: false,
                 reply_to_id: "",
                 created_at: new Date(2001, 8, 11, 13, 25).getTime().toString(),
                 updated_at: "",
@@ -502,6 +510,7 @@ export function ChatView(props: {
                 sender_id: CURRENT_USER_ID,
                 message: JSON.stringify([{ type: "voice", message: "https://samplelib.com/mp3/sample-9s.mp3" }]),
                 is_my: true,
+                is_system: false,
                 reply_to_id: "",
                 created_at: Date.now().toString(),
                 updated_at: "",
@@ -512,6 +521,7 @@ export function ChatView(props: {
                 sender_id: CURRENT_USER_ID,
                 message: JSON.stringify([{type:"video", message: ["https://samplelib.com/mp4/sample-15s.mp4", "https://samplelib.com/mp4/sample-15s.mp4", "https://samplelib.com/mp4/sample-15s.mp4", "https://samplelib.com/mp4/sample-15s.mp4", "https://samplelib.com/mp4/sample-15s.mp4"]}]),
                 is_my: true,
+                is_system: false,
                 reply_to_id: "",
                 created_at: Date.now().toString(),
                 updated_at: "",
@@ -522,6 +532,7 @@ export function ChatView(props: {
                 sender_id: CURRENT_USER_ID,
                 message: JSON.stringify([{type:"image", message: ["https://i.pinimg.com/736x/fe/36/18/fe361875a7911fdf32e7cee297ee573f.jpg", "https://i.pinimg.com/736x/9e/17/0c/9e170cf03d95a726bedb4dd7dfbb8366.jpg", "https://i.pinimg.com/736x/18/79/86/187986ae105aa91dd97e8a7a59450bd7.jpg", "https://i.pinimg.com/736x/fe/36/18/fe361875a7911fdf32e7cee297ee573f.jpg", "https://i.pinimg.com/736x/9e/17/0c/9e170cf03d95a726bedb4dd7dfbb8366.jpg"]}]),
                 is_my: true,
+                is_system: false,
                 reply_to_id: "",
                 created_at: Date.now().toString(),
                 updated_at: "",
@@ -560,6 +571,7 @@ export function ChatView(props: {
                     }
                 ]),
                 is_my: true,
+                is_system: false,
                 reply_to_id: "",
                 created_at: Date.now().toString(),
                 updated_at: "",
@@ -574,6 +586,7 @@ export function ChatView(props: {
                     },
                 ]),
                 is_my: true,
+                is_system: false,
                 reply_to_id: "",
                 created_at: Date.now().toString(),
                 updated_at: "",
@@ -584,6 +597,7 @@ export function ChatView(props: {
                 sender_id: CURRENT_USER_ID,
                 message: JSON.stringify([{ type: "text", message: "проверка сообщения без форматирования!" }]),
                 is_my: false,
+                is_system: false,
                 reply_to_id: "",
                 created_at: Date.now().toString(),
                 updated_at: "",
@@ -594,6 +608,7 @@ export function ChatView(props: {
                 sender_id: CURRENT_USER_ID+"1",
                 message: JSON.stringify([{ type: "text", message: "проверка сообщения без форматирования!" }]),
                 is_my: true,
+                is_system: false,
                 reply_to_id: "100003",
                 created_at: Date.now().toString(),
                 updated_at: "",
@@ -603,7 +618,8 @@ export function ChatView(props: {
                 chat_id: selectedTopicId || props.community.id,
                 sender_id: "00000000-0000-0000-0000-000000000000",
                 message: JSON.stringify([{ type: "text", message: "example of a system message" }]),
-                is_my: true,
+                is_my: false,
+                is_system: true,
                 reply_to_id: "",
                 created_at: Date.now().toString(),
                 updated_at: "",
@@ -618,6 +634,7 @@ export function ChatView(props: {
                     }
                 ]),
                 is_my: false,
+                is_system: false,
                 reply_to_id: "selectedTopicId || props.community.id",
                 created_at: Date.now().toString(),
                 updated_at: "",
@@ -632,6 +649,7 @@ export function ChatView(props: {
                     }
                 ]),
                 is_my: false,
+                is_system: false,
                 reply_to_id: "selectedTopicId || props.community.id",
                 created_at: Date.now().toString(),
                 updated_at: "",
@@ -884,6 +902,7 @@ export function ChatView(props: {
             sender_id: CURRENT_USER_ID,
             message: JSON.stringify(blocks),
             is_my: true,
+            is_system: false,
             reply_to_id: replyMessage?.id || "",
             created_at: String(dayjs().valueOf()),
             updated_at: "",

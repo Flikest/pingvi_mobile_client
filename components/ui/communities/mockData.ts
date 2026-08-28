@@ -67,8 +67,8 @@ export const mockCommunitiesData: StartСommunitiesData[] = [
     },
     last_message: "New update released! Check it out 🚀",
     sended_at: "2026-06-08T16:00:00Z",
-    is_bot: false,
     is_muted: false,
+    is_bot: false,
     unread_messages: 0
   },
   {
