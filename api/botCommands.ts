@@ -17,7 +17,7 @@ export async function createBotCommand(body: CreateBotCommandRequest) {
 export async function getBotCommandsById(bot_id: string) {
     const { headers } = await formirateHeader("application/json")
 
-    const response = await fetch(baseBotsUrl + `/${bot_id}`, {
+    const response = await fetch(baseBotsUrl + `/commands/${bot_id}`, {
         method: "GET",
         headers,
     })
@@ -28,7 +28,7 @@ export async function getBotCommandsById(bot_id: string) {
 export async function updateBotCommand(body: BotComand) {
     const { headers } = await formirateHeader("application/json")
 
-    const response = await fetch(``, {
+    const response = await fetch(baseBotsUrl + "commands/update", {
         method: "PUT",
         headers,
         body: JSON.stringify(body)
@@ -40,7 +40,7 @@ export async function updateBotCommand(body: BotComand) {
 export async function deleteBotCommand(bot_id: string, command_id: string) {
     const { headers } = await formirateHeader("application/json")
     
-    const response = await fetch(``, {
+    const response = await fetch(baseBotsUrl + `commands/delete/${bot_id}/${command_id}`, {
         method: "DELETE",
         headers,
     })
