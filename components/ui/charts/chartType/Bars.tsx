@@ -1,5 +1,6 @@
 import { Group, Line } from "@shopify/react-native-skia";
 import { CandleDataset } from "../../../../dto/dto";
+import { timeToBarX } from "../chartLayout";
 import { PriceCoordinateTransform } from "../priceCoordinateTransform";
 
 type Bar = {
@@ -18,6 +19,9 @@ export class BarsBuilder {
     public canvasWidth: number;
     public coefficient: number;
     private priceTransform: PriceCoordinateTransform;
+    private timeOrigin: number;
+    private barInterval: number;
+    private barStep: number;
 
     constructor(
         barWidth: number,
@@ -27,12 +31,17 @@ export class BarsBuilder {
         coefficient: number,
         minPrice: number,
         maxPrice: number,
+        timeOrigin: number,
+        barInterval: number,
     ) {
         this.barWidth = barWidth;
         this.spacingBetweenBars = spacingBetweenBars;
         this.canvasHeight = canvasHeight;
         this.canvasWidth = canvasWidth;
         this.coefficient = coefficient;
+        this.timeOrigin = timeOrigin;
+        this.barInterval = barInterval;
+        this.barStep = barWidth + spacingBetweenBars;
         this.priceTransform = new PriceCoordinateTransform(minPrice, maxPrice, canvasHeight);
     }
     
@@ -40,8 +49,8 @@ export class BarsBuilder {
         return this.priceTransform.priceToY(price);
     }
     
-    public abscissa(index: number): number {
-        return index * (this.barWidth + this.spacingBetweenBars) + this.barWidth / 2;
+    public abscissa(time: number): number {
+        return timeToBarX(time, this.timeOrigin, this.barInterval, this.barStep) + this.barWidth / 2;
     };
     
     public barData(open: number, close: number, high: number, low: number): {
@@ -69,20 +78,22 @@ export function Bars(props: {
     canvasWidth: number;
     colorBullishBar: string;
     colorBearishBar: string;
-    tickWidth?: number; // Добавляем возможность настройки ширины засечек
+    tickWidth?: number;
+    timeOrigin: number;
+    barInterval: number;
+    priceMin: number;
+    priceMax: number;
 }) {
-    const allPrices = props.data.flatMap(d => [d.high, d.low]);
-    const minPrice = Math.min(...allPrices);
-    const maxPrice = Math.max(...allPrices);
-
     const barsBuilder = new BarsBuilder(
         props.barWidth, 
         props.spacingBetweenBars, 
         props.canvasHeight, 
         props.canvasWidth,
         1,
-        minPrice,
-        maxPrice
+        props.priceMin,
+        props.priceMax,
+        props.timeOrigin,
+        props.barInterval,
     );
 
     const bars: Bar[] = [];
@@ -97,7 +108,7 @@ export function Bars(props: {
         );
         
         bars.push({
-            x: barsBuilder.abscissa(i),
+            x: barsBuilder.abscissa(data.time),
             highY: highY,
             lowY: lowY,
             openY: openY,

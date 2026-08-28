@@ -1,5 +1,6 @@
 import { Group, Line, Rect } from "@shopify/react-native-skia";
 import { CandleDataset } from "../../../../dto/dto";
+import { timeToBarX } from "../chartLayout";
 import { PriceCoordinateTransform } from "../priceCoordinateTransform";
 
 type Candle = {
@@ -19,6 +20,9 @@ export class CandlesticBuilder {
     public canvasWidth: number;
     public coefficient: number;
     private priceTransform: PriceCoordinateTransform;
+    private timeOrigin: number;
+    private barInterval: number;
+    private barStep: number;
 
     constructor(
         candleWidth: number,
@@ -28,12 +32,17 @@ export class CandlesticBuilder {
         coefficient: number,
         minPrice: number,
         maxPrice: number,
+        timeOrigin: number,
+        barInterval: number,
     ) {
         this.candleWidth = candleWidth;
         this.spacingBetweenCandles = spacingBetweenCandles;
         this.canvasHeight = canvasHeight;
         this.canvasWidth = canvasWidth;
         this.coefficient = coefficient;
+        this.timeOrigin = timeOrigin;
+        this.barInterval = barInterval;
+        this.barStep = candleWidth + spacingBetweenCandles;
         this.priceTransform = new PriceCoordinateTransform(minPrice, maxPrice, canvasHeight);
     }
     
@@ -41,8 +50,8 @@ export class CandlesticBuilder {
         return this.priceTransform.priceToY(price);
     }
     
-    public abscissa(index: number, isShadow: boolean): number {
-        const x = index * (this.candleWidth + this.spacingBetweenCandles);
+    public abscissa(time: number, isShadow: boolean): number {
+        const x = timeToBarX(time, this.timeOrigin, this.barInterval, this.barStep);
         if (isShadow) {
             return x + this.candleWidth / 2;
         }
@@ -83,19 +92,21 @@ export function Candles(props: {
     canvasWidth: number;
     colorBullishCandle: string;
     colorBearishCandle: string;
+    timeOrigin: number;
+    barInterval: number;
+    priceMin: number;
+    priceMax: number;
 }) {
-    const allPrices = props.data.flatMap(d => [d.high, d.low]);
-    const minPrice = Math.min(...allPrices);
-    const maxPrice = Math.max(...allPrices);
-
     const candlesticBuilder = new CandlesticBuilder(
         props.candleWidth, 
         props.spacingBetweenCandles, 
         props.canvasHeight, 
         props.canvasWidth,
         1,
-        minPrice,
-        maxPrice
+        props.priceMin,
+        props.priceMax,
+        props.timeOrigin,
+        props.barInterval,
     );
 
     const candle: Candle[] = [];
@@ -106,10 +117,10 @@ export function Candles(props: {
         const {y1, y2} = candlesticBuilder.candleShadow(data.high, data.low);
         
         candle.push({
-            bodyX: candlesticBuilder.abscissa(i, false),
+            bodyX: candlesticBuilder.abscissa(data.time, false),
             bodyY: y,
             bodyHeight: Math.max(height, 1),
-            shadowX: candlesticBuilder.abscissa(i, true),
+            shadowX: candlesticBuilder.abscissa(data.time, true),
             shadowY1: y1,
             shadowY2: y2,
             color: isBullish ? props.colorBullishCandle : props.colorBearishCandle
@@ -120,7 +131,7 @@ export function Candles(props: {
         <>
             {candle.map((c: Candle, index: number) => {
                 return (
-                    <Group key={`candle-${index}`}>
+                    <Group key={`candle-${props.data[index].time}-${index}`}>
                         {/* Тень свечи */}
                         <Line 
                             p1={{ x: c.shadowX, y: c.shadowY1 }} 

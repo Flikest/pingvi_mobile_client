@@ -8,6 +8,7 @@ import dayjs from "dayjs";
 import React, { useMemo } from "react";
 import { SharedValue } from "react-native-reanimated";
 import { CandleDataset } from "../../../dto/dto";
+import { timeToBarX } from "./chartLayout";
 
 const getTimeFormat = (timeframe: string): string => {
     switch(timeframe) {
@@ -177,6 +178,8 @@ export function DatesBar(props: {
     bottomPadding: number;
     timeframe: string;
     scaleX?: SharedValue<number>;
+    timeOrigin: number;
+    barInterval: number;
 }) {
     const fontSize = 10;
     const font = useFont(require('@/assets/fonts/Eitai.otf'), fontSize);
@@ -205,14 +208,19 @@ export function DatesBar(props: {
                 text,
                 tier,
                 index,
+                time: typeof timestamp === 'number'
+                    ? (timestamp < 10000000000 ? timestamp : Math.floor(timestamp / 1000))
+                    : Math.floor(timeValue.valueOf() / 1000),
                 timestamp: String(timestamp),
                 timeValue,
             };
         }).filter(Boolean);
     }, [props.data, props.timeframe]);
     
-    const indexToPositionX = (index: number) => {
-        return ((props.candleWidth + props.spacing) * index) + props.candleWidth/2;
+    const barStep = props.candleWidth + props.spacing;
+
+    const indexToPositionX = (time: number) => {
+        return timeToBarX(time, props.timeOrigin, props.barInterval, barStep) + props.candleWidth / 2;
     };
     
     if (!font) {
@@ -233,7 +241,7 @@ export function DatesBar(props: {
         const item = allLabels[i];
         if (!item) continue;
         
-        const x = indexToPositionX(item.index);
+        const x = indexToPositionX(item.time);
         const isMandatory = (firstItem && item.index === firstItem.index) || 
                            (lastItem && item.index === lastItem.index);
         

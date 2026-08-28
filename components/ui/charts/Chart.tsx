@@ -1,18 +1,15 @@
 import { Canvas, Group, useCanvasRef } from '@shopify/react-native-skia';
-import React, { memo, useEffect, useMemo, useRef } from 'react';
+import React, { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS, useAnimatedReaction, useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import { CandleDataset } from '../../../dto/dto';
 import { useSettings } from '../../../hooks/useSettings';
 import { ToolBar } from '../toolbar/toolbar';
+import { getBarInterval, getPriceBounds, timeToBarX } from './chartLayout';
 import { Bars } from './chartType/Bars';
 import { Candles } from './chartType/Candles';
 import { HollowCandles } from './chartType/EmptyCandles';
-import { LineChart } from './chartType/Line';
-import { LineWithDots } from './chartType/LineWithDots';
-import { RenkoChart } from './chartType/Renko';
-import { StepChart } from './chartType/SteppedLine';
 import { DatesBar } from './datesBar';
 import { PriceBar } from './priceBar';
 
@@ -81,19 +78,48 @@ const ChartComponent = (
     const pinchStartScaleY = useSharedValue(1);
 
     const isLoadingMore = useSharedValue(false);
-    const cameraOffset = useSharedValue(0);
-    
-    const pendingAddCount = useSharedValue(0);
+    const leftmostBarX = useSharedValue(0);
 
-    const { minPrice, maxPrice } = useMemo(() => {
-        if (props.data.length === 0) {
-            return { minPrice: 0, maxPrice: 0 };
+    const timeOriginRef = useRef<number | null>(null);
+    const isPrependRef = useRef(false);
+    const priceBoundsRef = useRef<{ min: number; max: number } | null>(null);
+
+    if (timeOriginRef.current === null && props.data.length > 0) {
+        timeOriginRef.current = props.data[0].time;
+    }
+
+    const timeOrigin = timeOriginRef.current ?? props.data[0]?.time ?? 0;
+    const barInterval = useMemo(() => getBarInterval(props.data), [props.data]);
+    const barStep = candleWidth + spacing;
+
+    const rawPriceBounds = useMemo(() => getPriceBounds(props.data), [props.data]);
+
+    const { min, max } = useMemo(() => {
+        if (!priceBoundsRef.current) {
+            priceBoundsRef.current = rawPriceBounds;
+            return rawPriceBounds;
         }
-        const pricesArray = props.data.flatMap(c => [c.high, c.low, c.open, c.close]);
-        const min = Math.min(...pricesArray);
-        const max = Math.max(...pricesArray);
-        return { minPrice: min, maxPrice: max };
-    }, [props.data]);
+
+        if (isPrependRef.current) {
+            isPrependRef.current = false;
+            const expanded = {
+                min: Math.min(priceBoundsRef.current.min, rawPriceBounds.min),
+                max: Math.max(priceBoundsRef.current.max, rawPriceBounds.max),
+            };
+            priceBoundsRef.current = expanded;
+            return expanded;
+        }
+
+        priceBoundsRef.current = rawPriceBounds;
+        return rawPriceBounds;
+    }, [rawPriceBounds]);
+
+    const chartLayoutProps = {
+        timeOrigin,
+        barInterval,
+        priceMin: min,
+        priceMax: max,
+    };
 
     const timeframe = props.timeframe ?? '1m';
 
@@ -109,26 +135,23 @@ const ChartComponent = (
 
         const lastCandle = props.data[props.data.length - 1];
         const lastCandleCenterX =
-            (props.data.length - 1) * (candleWidth + spacing) + candleWidth / 2;
+            timeToBarX(lastCandle.time, timeOrigin, barInterval, barStep) + candleWidth / 2;
 
-        cameraX.value = -lastCandleCenterX + size.width / 2;
+        cameraX.value = size.width / 2 - lastCandleCenterX * scaleX.value;
 
-        // Must match PriceCoordinateTransform.priceToY:
-        // worldY = canvasHeight * -(price - paddedMin) / paddedRange  (negative upward)
-        const priceRange = maxPrice - minPrice;
+        const priceRange = max - min;
         if (priceRange <= 0) {
             cameraY.value = size.height / 2;
             return;
         }
 
         const padding = priceRange * 0.1;
-        const paddedMin = minPrice - padding;
+        const paddedMin = min - padding;
         const paddedRange = priceRange + padding * 2;
 
         const targetPrice = (lastCandle.high + lastCandle.low) / 2;
         const worldY = size.height * -((targetPrice - paddedMin) / paddedRange);
 
-        // screenY = worldY * scaleY + cameraY  →  center target on screen
         cameraY.value = size.height / 2 - worldY * scaleY.value;
     };
 
@@ -138,6 +161,12 @@ const ChartComponent = (
             moveToLastCandle();
         }
     }, [size.width, size.height]);
+
+    useLayoutEffect(() => {
+        if (props.data.length > 0) {
+            leftmostBarX.value = timeToBarX(props.data[0].time, timeOrigin, barInterval, barStep);
+        }
+    }, [props.data, timeOrigin, barInterval, barStep]);
 
     const touch = Gesture.Tap()
         .onEnd((e) => {
@@ -183,7 +212,7 @@ const ChartComponent = (
     const gesturesChart = Gesture.Simultaneous(pan, pinch, touch);
     
     const transformCandles = useDerivedValue(() => [
-        { translateX: cameraX.value + cameraOffset.value },
+        { translateX: cameraX.value },
         { translateY: cameraY.value },
         { scaleY: scaleY.value },
         { scaleX: scaleX.value },
@@ -195,7 +224,7 @@ const ChartComponent = (
     ]);
 
     const transformDates = useDerivedValue(() => [
-        { translateX: cameraX.value + cameraOffset.value },
+        { translateX: cameraX.value },
         { scaleX: scaleX.value }
     ]);
 
@@ -210,6 +239,7 @@ const ChartComponent = (
                         canvasWidth={size.width}
                         colorBullishCandle={settings.bullishBarColor}
                         colorBearishCandle={settings.bearishBarColor}
+                        {...chartLayoutProps}
                     />
                 );
             case "bars":
@@ -222,7 +252,7 @@ const ChartComponent = (
                         canvasWidth={size.width}
                         colorBullishBar={settings.bullishBarColor} 
                         colorBearishBar={settings.bearishBarColor}
-                        
+                        {...chartLayoutProps}
                     />
                 );
             case "empty_candles":
@@ -235,60 +265,13 @@ const ChartComponent = (
                         canvasWidth={size.width} 
                         colorBullishCandle={settings.bullishBarColor} 
                         colorBearishCandle={settings.bearishBarColor}
+                        {...chartLayoutProps}
                     />
-                )
-            case "line": 
-                return (
-                    <LineChart 
-                        data={props.data}
-            canvasHeight={size.height} 
-            canvasWidth={size.width} 
-            color={props.data[props.data.length-1]?.close > props.data[props.data.length-1]?.open ? settings.bullishBarColor : settings.bearishBarColor}
-            strokeWidth={2}
-                    />
-                )
-            case "line_with_dots":
-                return (
-                    <LineWithDots 
-                        data={props.data}
-                        canvasHeight={size.height} 
-                        canvasWidth={size.width} 
-                        color={props.data[props.data.length-1].close > props.data[props.data.length-1].open ? settings.bullishBarColor : settings.bearishBarColor}
-                    />
-                )
-            case "stepped_line":
-                return (
-                    <StepChart 
-                        data={props.data}
-                        canvasHeight={size.height} 
-                        canvasWidth={size.width} 
-                        color={props.data[props.data.length-1].close > props.data[props.data.length-1].open ? settings.bullishBarColor : settings.bearishBarColor}
-                        strokeWidth={5}
-                        dotRadius={8} 
-                        dotColor={props.data[props.data.length-1].close > props.data[props.data.length-1].open ? settings.bullishBarColor : settings.bearishBarColor}
-                        valueKey={"close"}
-                        showDots={true}
-                        stepType={"default"}
-                    />
-                )
-            case "renko":
-                return (
-                    <RenkoChart 
-                        data={props.data}
-                        brickSize={10} // Ценовой шаг в пунктах, НЕ в пикселях!
-                        blockWidth={20} // Ширина блока в пикселях
-                        spacingBetweenBlocks={2} // Расстояние между блоками в пикселях
-                        canvasHeight={size.height} 
-                        canvasWidth={size.width} 
-                        colorBullish={settings.bullishBarColor} 
-                        colorBearish={settings.bearishBarColor}
-                        showWicks={true}
-                    />
-                )
+                );
             default:
                 return null;
-        }
-    }
+        };
+    };
 
     const loadMoreDataJS = () => {
         if (isLoadingMore.value) return;
@@ -299,12 +282,8 @@ const ChartComponent = (
             const newData = props.uponReachingLeftEdge();
             
             if (newData && newData.length > 0) {
-                
-                const addedWidth = newData.length * (candleWidth + spacing);
-                
-                cameraOffset.value = cameraOffset.value - addedWidth;
-                pendingAddCount.value = newData.length;
-                
+                isPrependRef.current = true;
+
                 if (props.onDataUpdate) {
                     const updatedData = [...newData, ...props.data];
                     props.onDataUpdate(updatedData);
@@ -320,26 +299,22 @@ const ChartComponent = (
     };
 
     useAnimatedReaction(
-        () => {
-            return {
-                cameraX: cameraX.value,
-                dataLength: props.data.length,
-                offset: cameraOffset.value,
-            };
-        },
+        () => ({
+            cameraX: cameraX.value,
+            scaleX: scaleX.value,
+            leftmostX: leftmostBarX.value,
+        }),
         (current) => {
             'worklet';
             
-            if (isLoadingMore.value || current.dataLength === 0) {
+            if (isLoadingMore.value) {
                 return;
             }
 
-            const dataWidth = current.dataLength * (candleWidth + spacing);
-            const threshold = dataWidth * 0.1;
+            const visibleLeftWorldX = -current.cameraX / current.scaleX;
+            const threshold = barStep * 3;
             
-            const effectiveX = current.cameraX + current.offset;
-            
-            if (effectiveX > -threshold) {
+            if (visibleLeftWorldX <= current.leftmostX + threshold) {
                 runOnJS(loadMoreDataJS)();
             }
         }
@@ -368,6 +343,8 @@ const ChartComponent = (
                                     bottomPadding={bottomPadding} 
                                     timeframe={timeframe}
                                     scaleX={scaleX}
+                                    timeOrigin={timeOrigin}
+                                    barInterval={barInterval}
                                 />
                             </Group>
 
@@ -376,8 +353,8 @@ const ChartComponent = (
                                     data={memoizedData}
                                     canvasHeight={size.height}
                                     canvasWidth={size.width}
-                                    priceMin={minPrice}
-                                    priceMax={maxPrice}
+                                    priceMin={min}
+                                    priceMax={max}
                                     scaleY={scaleY}
                                     cameraY={cameraY}
                                     colorBullishCandle={settings.bullishBarColor}

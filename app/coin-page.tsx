@@ -14,7 +14,7 @@ import { CandleDataset } from "../dto/dto";
 import { useSettings } from "../hooks/useSettings";
 import { useTradingPairStore } from "../store/useTradingPairStore";
 import { useVisitbeChartSettingsModal } from "../store/useVisibleChartSettingsModal";
-import { generateMockData } from "../utils/mockData";
+import { generateHistoricalMockData, generateMockData } from "../utils/mockData";
 
 const mockData1 = generateMockData(60, 100);
 const styles = StyleSheet.create({
@@ -156,10 +156,17 @@ const CoinPage = () => {
     };
 
     const loadMoreData = () => {
-        console.log('📥 Parent: Loading more data from server...');
-        const newCandles = generateMockData(60, 50);
-        console.log(`📥 Parent: Got ${newCandles.length} new candles`);
-        return newCandles;
+        const firstCandle = chartData[0];
+        const interval = chartData.length > 1
+            ? chartData[1].time - chartData[0].time
+            : 60;
+
+        return generateHistoricalMockData(
+            firstCandle.time,
+            interval,
+            50,
+            firstCandle.open,
+        );
     };
 
     const handleDataUpdate = (newData: CandleDataset[]) => {

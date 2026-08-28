@@ -1,5 +1,6 @@
 import { Group, Line, Rect } from "@shopify/react-native-skia";
 import { CandleDataset } from "../../../../dto/dto";
+import { timeToBarX } from "../chartLayout";
 import { PriceCoordinateTransform } from "../priceCoordinateTransform";
 
 type HollowCandle = {
@@ -21,6 +22,9 @@ export class HollowCandlesBuilder {
     public canvasWidth: number;
     public coefficient: number;
     private priceTransform: PriceCoordinateTransform;
+    private timeOrigin: number;
+    private barInterval: number;
+    private barStep: number;
 
     constructor(
         candleWidth: number,
@@ -30,12 +34,17 @@ export class HollowCandlesBuilder {
         coefficient: number,
         minPrice: number,
         maxPrice: number,
+        timeOrigin: number,
+        barInterval: number,
     ) {
         this.candleWidth = candleWidth;
         this.spacingBetweenCandles = spacingBetweenCandles;
         this.canvasHeight = canvasHeight;
         this.canvasWidth = canvasWidth;
         this.coefficient = coefficient;
+        this.timeOrigin = timeOrigin;
+        this.barInterval = barInterval;
+        this.barStep = candleWidth + spacingBetweenCandles;
         this.priceTransform = new PriceCoordinateTransform(minPrice, maxPrice, canvasHeight);
     }
     
@@ -43,8 +52,8 @@ export class HollowCandlesBuilder {
         return this.priceTransform.priceToY(price);
     }
     
-    public abscissa(index: number, isShadow: boolean): number {
-        const x = index * (this.candleWidth + this.spacingBetweenCandles);
+    public abscissa(time: number, isShadow: boolean): number {
+        const x = timeToBarX(time, this.timeOrigin, this.barInterval, this.barStep);
         if (isShadow) {
             return x + this.candleWidth / 2;
         }
@@ -85,19 +94,21 @@ export function HollowCandles(props: {
     canvasWidth: number;
     colorBullishCandle: string;
     colorBearishCandle: string;
+    timeOrigin: number;
+    barInterval: number;
+    priceMin: number;
+    priceMax: number;
 }) {
-    const allPrices = props.data.flatMap(d => [d.high, d.low]);
-    const minPrice = Math.min(...allPrices);
-    const maxPrice = Math.max(...allPrices);
-
     const candlesBuilder = new HollowCandlesBuilder(
         props.candleWidth, 
         props.spacingBetweenCandles, 
         props.canvasHeight, 
         props.canvasWidth,
         1,
-        minPrice,
-        maxPrice
+        props.priceMin,
+        props.priceMax,
+        props.timeOrigin,
+        props.barInterval,
     );
 
     const hollowCandles: HollowCandle[] = [];
@@ -108,11 +119,11 @@ export function HollowCandles(props: {
         const { y1, y2 } = candlesBuilder.candleShadow(data.high, data.low);
         
         hollowCandles.push({
-            bodyX: candlesBuilder.abscissa(i, false),
+            bodyX: candlesBuilder.abscissa(data.time, false),
             bodyY: y,
             bodyHeight: height,
             bodyWidth: props.candleWidth,
-            shadowX: candlesBuilder.abscissa(i, true),
+            shadowX: candlesBuilder.abscissa(data.time, true),
             shadowY1: y1,
             shadowY2: y2,
             color: isBullish ? props.colorBullishCandle : props.colorBearishCandle,
