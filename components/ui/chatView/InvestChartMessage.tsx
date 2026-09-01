@@ -13,7 +13,7 @@ import { CandleDataset } from '../../../dto/dto';
 import { Chart } from '../charts/Chart';
 
 
-const PREVIEW_HEIGHT = 220;
+const PREVIEW_HEIGHT = 400;
 
 interface InvestChartMessageProps {
   data: CandleDataset[];
@@ -161,6 +161,7 @@ const styles = StyleSheet.create({
     marginVertical: 6,
     borderWidth: 1,
     borderColor: '#2a2a2a',
+    width: '100%', // Гарантируем полную ширину
   },
   previewHeader: {
     flexDirection: 'row',
@@ -169,6 +170,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
     backgroundColor: '#222',
+    width: '100%',
   },
   symbolContainer: {
     flexDirection: 'row',
@@ -202,13 +204,14 @@ const styles = StyleSheet.create({
   },
   previewChart: {
     height: PREVIEW_HEIGHT,
-    width: '100%',
+    width: '100%', // Полная ширина
     backgroundColor: '#0a0a0a',
   },
   
   fullscreenContainer: {
     flex: 1,
     backgroundColor: '#000',
+    width: '100%',
   },
   fullscreenHeader: {
     flexDirection: 'row',
@@ -221,6 +224,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#222',
     minHeight: 56,
+    width: '100%',
   },
   closeButton: {
     padding: 4,
@@ -232,6 +236,7 @@ const styles = StyleSheet.create({
   fullscreenInfo: {
     alignItems: 'center',
     gap: 2,
+    flex: 1,
   },
   fullscreenSymbol: {
     color: '#fff',
@@ -256,13 +261,12 @@ const styles = StyleSheet.create({
   },
   fullscreenChartWrapper: {
     flex: 1,
+    width: '100%', // Полная ширина
     backgroundColor: '#0a0a0a',
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   fullscreenChart: {
     flex: 1,
-    width: '100%',
+    width: '100%', // Полная ширина
     backgroundColor: '#0a0a0a',
   },
   placeholderContainer: {
@@ -274,6 +278,7 @@ const styles = StyleSheet.create({
     gap: 8,
     minHeight: 120,
     marginVertical: 4,
+    width: '100%',
   },
   placeholderText: {
     color: '#666',

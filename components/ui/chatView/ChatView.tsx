@@ -90,9 +90,9 @@ export function ChatView(props: {
     const reactions = useReactionsInChat((state) => state.reactions)
 
     const flatListRef = useRef<FlatList>(null);
-    const initialScrollDone = useRef(false);
+    // const initialScrollDone = useRef(false); // Больше не используется
 
-    const scrollToEnd = (animated = true) => {
+    const scrollToEnd = (animated = false) => {
         if (!flatListRef.current || messages.length === 0) return;
         
         try {
@@ -113,8 +113,10 @@ export function ChatView(props: {
     };
 
     useEffect(() => {
-        if (messages.length > 0 && isAtBottom) {
-            setTimeout(scrollToEnd, 100);
+        if (messages.length > 0) {
+            setTimeout(() => {
+                scrollToEnd(false);
+            }, 100);
         }
     }, [messages]);
 
@@ -153,7 +155,7 @@ export function ChatView(props: {
         } else {
             loadMessages();
         }
-        initialScrollDone.current = false;
+        // initialScrollDone.current = false; // Больше не используется
         setIsAtBottom(true);
     }, [props.type, selectedTopicId]);
 
@@ -167,6 +169,10 @@ export function ChatView(props: {
                 loadChannelMembersAndRoles();
                 loadReaction();
                 loadMessages();
+                // Прокрутка до конца без анимации после загрузки всех данных
+                setTimeout(() => {
+                    scrollToEnd(false);
+                }, 150);
             }, 100);
         }
     };
@@ -655,6 +661,7 @@ export function ChatView(props: {
                 updated_at: "",
             },
         ]);
+        
     };
 
     const selectTopic = (topicId: string) => {
@@ -662,7 +669,6 @@ export function ChatView(props: {
         const topic = CHANNEL_TOPICS.find(t => t.id === topicId);
         setCurrentTopic(topic || null);
         closeDrawer();
-        initialScrollDone.current = false;
         setIsAtBottom(true);
         setTimeout(() => {
             loadParticipants();
@@ -721,9 +727,10 @@ export function ChatView(props: {
         const color = props.type === "channel" ? getRoleColor(message.sender_id) : null;
         setReplyRoleColor(color);
         
-        if (!isAtBottom) {
-            setTimeout(scrollToEnd, 100);
-        }
+        // Убрана автоматическая прокрутка при ответе на сообщение
+        // if (!isAtBottom) {
+        //     setTimeout(scrollToEnd, 100);
+        // }
     };
 
     const cancelReply = () => {
@@ -754,9 +761,10 @@ export function ChatView(props: {
                 if (ref) ref.close();
             });
             
-            setTimeout(() => {
-                scrollToEnd(true);
-            }, 200);
+            // Убрана автоматическая прокрутка при начале редактирования
+            // setTimeout(() => {
+            //     scrollToEnd(true);
+            // }, 200);
             
         } catch (error) {
             console.error('❌ Error parsing message for edit:', error);
@@ -839,9 +847,10 @@ export function ChatView(props: {
 
         cancelEdit();
 
-        setTimeout(() => {
-            scrollToEnd(true);
-        }, 100);
+        // Убрана автоматическая прокрутка после редактирования сообщения
+        // setTimeout(() => {
+        //     scrollToEnd(true);
+        // }, 100);
     };
 
 
@@ -910,11 +919,15 @@ export function ChatView(props: {
 
         setMessages(prev => [...prev, newMessage]);
         cancelReply();
-        setTimeout(scrollToEnd, 50);
+        // Прокрутка до конца без анимации после отправки сообщения
+        setTimeout(() => {
+            scrollToEnd(false);
+        }, 50);
     };
 
     const onScrollToIndexFailed = () => {
-        setTimeout(scrollToEnd, 100);
+        // Убрана автоматическая прокрутка при ошибке скролла
+        // setTimeout(scrollToEnd, 100);
     };
     
     const closePopup = useCallback(() => {
@@ -1127,18 +1140,20 @@ export function ChatView(props: {
                             minIndexForVisible: 0,
                         }}
                         onScrollToIndexFailed={onScrollToIndexFailed}
-                        onContentSizeChange={() => {
-                            if (messages.length > 0 && !initialScrollDone.current) {
-                                initialScrollDone.current = true;
-                                setTimeout(scrollToEnd, 100);
-                            }
-                        }}
-                        onLayout={() => {
-                            if (messages.length > 0 && !initialScrollDone.current) {
-                                initialScrollDone.current = true;
-                                setTimeout(scrollToEnd, 100);
-                            }
-                        }}
+                        // Убрана автоматическая прокрутка при изменении размера контента
+                        // onContentSizeChange={() => {
+                        //     if (messages.length > 0 && !initialScrollDone.current) {
+                        //         initialScrollDone.current = true;
+                        //         setTimeout(scrollToEnd, 100);
+                        //     }
+                        // }}
+                        // Убрана автоматическая прокрутка при layout
+                        // onLayout={() => {
+                        //     if (messages.length > 0 && !initialScrollDone.current) {
+                        //         initialScrollDone.current = true;
+                        //         setTimeout(scrollToEnd, 100);
+                        //     }
+                        // }}
                         onScrollBeginDrag={() => {
                             setIsScrolling(true);
                             if (isPopupVisible) closePopup();

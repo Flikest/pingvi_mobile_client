@@ -1,9 +1,12 @@
+import { Channel } from '@/dto/channels';
+import { StartСommunitiesData } from '@/dto/chats';
+import { Group } from '@/dto/group';
+import { PersonalChat } from '@/dto/personalChat';
 import Feather from '@expo/vector-icons/Feather';
 import dayjs from "dayjs";
 import 'dayjs/locale/ru';
 import { useRef, useState } from "react";
 import { Animated, Image, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
-import { Channel, Group, PersonalChat, StartСommunitiesData } from "../../../dto/messenger";
 import { CreateCommunity } from "../modals/createCommunity";
 
 dayjs.locale('en');
