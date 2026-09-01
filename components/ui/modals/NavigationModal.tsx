@@ -3,7 +3,6 @@ import { Link } from "expo-router";
 import { useEffect, useRef } from "react";
 import {
     Animated,
-    Dimensions,
     Modal,
     StyleSheet,
     Text,
@@ -13,8 +12,6 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-const { width } = Dimensions.get('window');
-
 interface NavigationModalProps {
     visible: boolean;
     onClose: () => void;
@@ -22,6 +19,7 @@ interface NavigationModalProps {
 }
 
 const navItems = [
+    { path: '/', label: 'Chats', icon: 'chatbubbles' },
     { path: '/wallet', label: 'Wallet', icon: 'wallet' },
     { path: '/profile', label: 'Profile', icon: 'person' },
 ];

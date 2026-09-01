@@ -30,14 +30,19 @@ function UserProfile () {
     return (
         <ScrollView style={{backgroundColor: "#0a0c10"}}>
             <Header/>
-            <ScrollView style={{marginTop: 145}}>
+            <ScrollView style={{marginTop: 0}}>
                 <UserInfo user={{
                     id: "306560d4-1311-4a0e-a84e-d669bb604e79",
                     name: "Viktor Grechman",
-                    avatar: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTFHFX32cRN4y7mISr4UgQiv8AR1Z6REnEOow&s",
+                    is_my: true,
+                    phone_number: "+79235678901",
+                    profile_status: "online",
+                    risk_profile: "conservative",
+                    is_private: false,
+                    updated_at: "2024-01-20T10:30:00.000Z",
+                    avatar: ["https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTFHFX32cRN4y7mISr4UgQiv8AR1Z6REnEOow&s"],
                     email: "grecmanviktor6@gmail.com",
-                    password: "susuka",
-                    user_since: "2024-01-20T10:30:00.000Z",
+                    created_at: "2024-01-20T10:30:00.000Z",
                 }} />
                 
                 <UserSessions session={mockUserSessionsData}/>

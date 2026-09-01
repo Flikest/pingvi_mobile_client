@@ -1,8 +1,9 @@
 import { UserProfile } from '@/dto/dto';
+import { Feather, FontAwesome5 } from '@expo/vector-icons';
 import dayjs from 'dayjs';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
-dayjs.locale("ru");
+dayjs.locale("en");
 
 const styles = StyleSheet.create({
   container: {
@@ -19,6 +20,22 @@ const styles = StyleSheet.create({
   profileHeader: {
     alignItems: 'center',
     marginBottom: 24,
+    position: 'relative',
+  },
+
+  settingsButton: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    zIndex: 1,
   },
 
   avatarContainer: {
@@ -127,7 +144,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#14181f',
     borderRadius: 20,
     padding: 20,
-    marginBottom: 16,
+    marginBottom: 8,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.05)',
     shadowColor: '#000',
@@ -150,11 +167,7 @@ const styles = StyleSheet.create({
   },
 
   sectionIcon: {
-    fontSize: 18,
-    fontFamily: 'MyCustomFont',
-    color: '#c2a521',
     marginRight: 10,
-    fontWeight: '600',
   },
 
   sectionTitle: {
@@ -182,13 +195,6 @@ const styles = StyleSheet.create({
     marginRight: 12,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.08)',
-  },
-
-  infoIconText: {
-    fontSize: 16,
-    fontFamily: 'MyCustomFont',
-    color: '#c2a521',
-    fontWeight: '500',
   },
 
   infoContent: {
@@ -234,14 +240,6 @@ const styles = StyleSheet.create({
     marginRight: 12,
     borderWidth: 1,
     borderColor: 'rgba(78, 205, 196, 0.15)',
-  },
-
-  securityIconText: {
-    fontSize: 18,
-    textAlign: "center",
-    fontFamily: 'MyCustomFont',
-    color: '#4ecdc4',
-    fontWeight: '500',
   },
 
   securityInfo: {
@@ -320,11 +318,15 @@ export function UserInfo(props: { user: UserProfile }) {
         contentContainerStyle={styles.scrollContent}
       >
         <View style={styles.profileHeader}>
+          <TouchableOpacity style={styles.settingsButton} onPress={() => {}}>
+            <Feather name="settings" size={22} color="#c2a521" />
+          </TouchableOpacity>
+
           <View style={styles.avatarContainer}>
             <View style={styles.avatarWrapper}>
               <Image 
                 style={styles.avatarImage} 
-                source={{ uri: props.user.avatar }}
+                source={{ uri: props.user.avatar[0] }}
               />
             </View>
             <View style={styles.onlineIndicator} />
@@ -334,32 +336,15 @@ export function UserInfo(props: { user: UserProfile }) {
           <Text style={styles.userId}>ID: {props.user.id}</Text>
         </View>
 
-        <View style={styles.statsContainer}>
-          <View style={styles.statItem}>
-            <Text style={styles.statValue}>0</Text>
-            <Text style={styles.statLabel}>Transactions</Text>
-          </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statItem}>
-            <Text style={styles.statValue}>0</Text>
-            <Text style={styles.statLabel}>Assets</Text>
-          </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statItem}>
-            <Text style={styles.statValue}>{formateDate(props.user.user_since)}</Text>
-            <Text style={styles.statLabel}>user since</Text>
-          </View>
-        </View>
-
         <View style={styles.infoSection}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionIcon}>📧</Text>
+            <Feather name="mail" size={20} color="#c2a521" style={styles.sectionIcon} />
             <Text style={styles.sectionTitle}>Personal information</Text>
           </View>
 
           <View style={styles.infoRow}>
             <View style={styles.infoIcon}>
-              <Text style={styles.infoIconText}>@</Text>
+              <Feather name="at-sign" size={18} color="#c2a521" />
             </View>
             <View style={styles.infoContent}>
               <Text style={styles.infoLabel}>Email</Text>
@@ -371,25 +356,39 @@ export function UserInfo(props: { user: UserProfile }) {
 
           <View style={styles.infoRow}>
             <View style={styles.infoIcon}>
-              <Text style={styles.infoIconText}>ID</Text>
+              <Feather name="phone" size={18} color="#c2a521" />
             </View>
             <View style={styles.infoContent}>
-              <Text style={styles.infoLabel}>User ID</Text>
-              <Text style={styles.infoValue}>{props.user.id}</Text>
+              <Text style={styles.infoLabel}>Phone number</Text>
+              <Text style={styles.infoValue} numberOfLines={1}>
+                {props.user.phone_number || 'Not specified'}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.infoRow}>
+            <View style={styles.infoIcon}>
+              <Feather name="calendar" size={18} color="#c2a521" />
+            </View>
+            <View style={styles.infoContent}>
+              <Text style={styles.infoLabel}>Registration date</Text>
+              <Text style={styles.infoValue} numberOfLines={1}>
+                {formateDate(props.user.created_at)}
+              </Text>
             </View>
           </View>
         </View>
 
         <View style={styles.infoSection}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionIcon}>🔒</Text>
+            <Feather name="shield" size={20} color="#4ecdc4" style={styles.sectionIcon} />
             <Text style={styles.sectionTitle}>Safety</Text>
           </View>
 
           <View style={styles.securityItem}>
             <View style={styles.securityLeft}>
               <View style={styles.securityIcon}>
-                <Text style={styles.securityIconText}>2FA</Text>
+                <FontAwesome5 name="shield-alt" size={18} color="#4ecdc4" />
               </View>
               <View style={styles.securityInfo}>
                 <Text style={styles.securityTitle}>Two-factor authentication</Text>
@@ -403,7 +402,7 @@ export function UserInfo(props: { user: UserProfile }) {
           <View style={styles.securityItem}>
             <View style={styles.securityLeft}>
               <View style={styles.securityIcon}>
-                <Text style={styles.securityIconText}>⏰</Text>
+                <Feather name="clock" size={18} color="#4ecdc4" />
               </View>
               <View style={styles.securityInfo}>
                 <Text style={styles.securityTitle}>Last entry</Text>
@@ -411,10 +410,6 @@ export function UserInfo(props: { user: UserProfile }) {
               </View>
             </View>
           </View>
-        </View>
-
-        <View style={styles.editButton}>
-          <Text style={styles.editButtonText}>Edit profile</Text>
         </View>
       </ScrollView>
     </View>
