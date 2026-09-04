@@ -55,7 +55,7 @@ export type LogoutRequest = {
 }
 
 export type RecoverPasswordRequest = {
-	yoken:string 
+	token:string 
 	new_password:string 
 }
 

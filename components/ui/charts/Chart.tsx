@@ -1,5 +1,5 @@
-import { Canvas, Group, useCanvasRef } from '@shopify/react-native-skia';
-import React, { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { Canvas, Circle, DashPathEffect, Group, Line, useCanvasRef } from '@shopify/react-native-skia';
+import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS, useAnimatedReaction, useDerivedValue, useSharedValue } from 'react-native-reanimated';
@@ -47,6 +47,8 @@ const ChartComponent = (
 
     const ref = useCanvasRef();
     const [size, setSize] = React.useState({ width: 400, height: 400 });
+    const [cursorVisible, setCursorVisible] = useState(false);
+    const [isCursorTouched, setIsCursorTouched] = useState(false);
     
     const onLayout = (event: any) => {
         const { width, height } = event.nativeEvent.layout;
@@ -56,7 +58,6 @@ const ChartComponent = (
     };
 
     const { settings } = useSettings();
-
 
     const dataRef = useRef(props.data);
     useEffect(() => {
@@ -79,6 +80,43 @@ const ChartComponent = (
 
     const isLoadingMore = useSharedValue(false);
     const leftmostBarX = useSharedValue(0);
+
+    // Позиция курсора в мировых координатах
+    const cursorX = useSharedValue<number>(0);
+    const cursorY = useSharedValue<number>(0);
+
+    // Трансформация для курсора
+    const cursorTransform = useDerivedValue(() => [
+        { translateX: cameraX.value },
+        { translateY: cameraY.value },
+        { scaleX: scaleX.value },
+        { scaleY: scaleY.value },
+    ]);
+
+    // Линии курсора в мировых координатах
+    const verticalLineStart = useDerivedValue(() => ({ 
+        x: cursorX.value, 
+        y: -10000 
+    }));
+    const verticalLineEnd = useDerivedValue(() => ({ 
+        x: cursorX.value, 
+        y: 10000 
+    }));
+    
+    const horizontalLineStart = useDerivedValue(() => ({ 
+        x: -10000, 
+        y: cursorY.value 
+    }));
+    const horizontalLineEnd = useDerivedValue(() => ({ 
+        x: 10000, 
+        y: cursorY.value 
+    }));
+
+    // Opacity для курсора
+    const cursorOpacity = useDerivedValue(() => {
+        'worklet';
+        return cursorVisible ? 1 : 0;
+    });
 
     const timeOriginRef = useRef<number | null>(null);
     const isPrependRef = useRef(false);
@@ -155,7 +193,6 @@ const ChartComponent = (
         cameraY.value = size.height / 2 - worldY * scaleY.value;
     };
 
-
     useEffect(() => {
         if (props.data.length > 0) {
             moveToLastCandle();
@@ -168,27 +205,70 @@ const ChartComponent = (
         }
     }, [props.data, timeOrigin, barInterval, barStep]);
 
-    const touch = Gesture.Tap()
-        .onEnd((e) => {
+    // Жест для перемещения курсора (только если курсор активен)
+    const cursorGesture = Gesture.Pan()
+        .onStart((e) => {
             'worklet';
-            screenToWorld(e.x, e.y);
+            if (cursorVisible) {
+                const worldPos = screenToWorld(e.x, e.y);
+                cursorX.value = worldPos.x;
+                cursorY.value = worldPos.y;
+                runOnJS(setIsCursorTouched)(true);
+            }
+        })
+        .onUpdate((e) => {
+            'worklet';
+            if (cursorVisible && isCursorTouched) {
+                const worldPos = screenToWorld(e.x, e.y);
+                cursorX.value = worldPos.x;
+                cursorY.value = worldPos.y;
+            }
+        })
+        .onEnd(() => {
+            'worklet';
+            runOnJS(setIsCursorTouched)(false);
         });
 
-    const pan = Gesture.Pan()
+    // Жест для перемещения курсора по тапу (только если курсор активен)
+    const tapGesture = Gesture.Tap()
+        .onEnd((e) => {
+            'worklet';
+            if (cursorVisible) {
+                const worldPos = screenToWorld(e.x, e.y);
+                cursorX.value = worldPos.x;
+                cursorY.value = worldPos.y;
+            }
+        });
+
+    // Жест для панорамирования графика (работает всегда, когда курсор выключен)
+    const panGesture = Gesture.Pan()
         .onStart(() => {
             "worklet"
+            // Если курсор активен - игнорируем жест
+            if (cursorVisible) {
+                return;
+            }
             panStartX.value = cameraX.value;
             panStartY.value = cameraY.value;
         })
         .onUpdate((e) => {
             "worklet"
+            // Если курсор активен - игнорируем жест
+            if (cursorVisible) {
+                return;
+            }
             cameraX.value = panStartX.value + e.translationX;
             cameraY.value = panStartY.value + e.translationY;
         });
 
-    const pinch = Gesture.Pinch()
+    // Жест для масштабирования (работает всегда, когда курсор выключен)
+    const pinchGesture = Gesture.Pinch()
         .onStart((e) => {
             "worklet";
+            // Если курсор активен - игнорируем жест
+            if (cursorVisible) {
+                return;
+            }
             pinchStartScaleX.value = scaleX.value;
             pinchStartScaleY.value = scaleY.value;
             pinchStartX.value = cameraX.value;
@@ -196,6 +276,10 @@ const ChartComponent = (
         })
         .onUpdate((e) => {
             "worklet";
+            // Если курсор активен - игнорируем жест
+            if (cursorVisible) {
+                return;
+            }
             const newScaleX = Math.max(0.3, Math.min(5, pinchStartScaleX.value * e.scale));
             const newScaleY = Math.max(0.3, Math.min(5, pinchStartScaleY.value * e.scale));
             const focalX = e.focalX;
@@ -209,8 +293,15 @@ const ChartComponent = (
             cameraY.value = focalY - worldY * newScaleY;
         });
 
-    const gesturesChart = Gesture.Simultaneous(pan, pinch, touch);
+    // Создаем композитный жест, который обрабатывает все жесты одновременно
+    const composedGesture = Gesture.Simultaneous(
+        panGesture,
+        pinchGesture,
+        tapGesture,
+        cursorGesture
+    );
     
+    // Трансформации для элементов графика
     const transformCandles = useDerivedValue(() => [
         { translateX: cameraX.value },
         { translateY: cameraY.value },
@@ -322,12 +413,32 @@ const ChartComponent = (
 
     const memoizedData = useMemo(() => props.data, [props.data]);
 
+    // Переключение видимости курсора через ToolBar
+    const toggleCursor = () => {
+        const newState = !cursorVisible;
+        setCursorVisible(newState);
+        
+        // Если включаем курсор, НЕ ставим его в центр
+        // Он останется на последней позиции или будет установлен при первом касании
+        if (newState) {
+            // Если курсор еще не был установлен, ставим в центр только в первый раз
+            if (cursorX.value === 0 && cursorY.value === 0) {
+                const centerWorld = screenToWorld(size.width / 2, size.height / 2);
+                cursorX.value = centerWorld.x;
+                cursorY.value = centerWorld.y;
+            }
+        }
+    };
+
     return (
         <View style={styles.container}>
-            <ToolBar/>
+            <ToolBar 
+                cursorVisible={cursorVisible}
+                setCursorVisable={toggleCursor} 
+            />
             <View style={styles.chartContainer}>
-                <View style={styles.canvasContainer}>
-                    <GestureDetector gesture={gesturesChart}>
+                <View style={styles.canvasContainer} onLayout={onLayout}>
+                    <GestureDetector gesture={composedGesture}>
                         <Canvas 
                             ref={ref}
                             style={{ width: '100%', height: 400, backgroundColor: '#0a0c10' }}
@@ -365,6 +476,59 @@ const ChartComponent = (
                             <Group transform={transformCandles}>
                                 {renderChart(props.chartType)}
                             </Group>
+
+                            {/* Курсор - всегда поверх графика */}
+                            <Group transform={cursorTransform}>
+                                {/* Вертикальная пунктирная линия */}
+                                <Line
+                                    p1={verticalLineStart}
+                                    p2={verticalLineEnd}
+                                    color="#99a1b3"
+                                    strokeWidth={1}
+                                    opacity={cursorOpacity}
+                                >
+                                    <DashPathEffect intervals={[6, 4]}/>
+                                </Line>
+
+                                {/* Горизонтальная пунктирная линия */}
+                                <Line
+                                    p1={horizontalLineStart}
+                                    p2={horizontalLineEnd}
+                                    color="#99a1b3"
+                                    strokeWidth={1}
+                                    opacity={cursorOpacity}
+                                >
+                                    <DashPathEffect intervals={[6, 4]}/>
+                                </Line>
+
+                                {/* Центральная точка */}
+                                <Circle
+                                    cx={cursorX}
+                                    cy={cursorY}
+                                    r={5}
+                                    color="#2962FF"
+                                    opacity={cursorOpacity}
+                                />
+                                
+                                {/* Внешний круг - эффект свечения */}
+                                <Circle
+                                    cx={cursorX}
+                                    cy={cursorY}
+                                    r={12}
+                                    color="#2962FF"
+                                    opacity={useDerivedValue(() => cursorVisible ? 0.15 : 0)}
+                                />
+                                
+                                {/* Второй круг для большего свечения */}
+                                <Circle
+                                    cx={cursorX}
+                                    cy={cursorY}
+                                    r={20}
+                                    color="#2962FF"
+                                    opacity={useDerivedValue(() => cursorVisible ? 0.05 : 0)}
+                                />
+                            </Group>
+
                         </Canvas>
                     </GestureDetector>
                 </View>

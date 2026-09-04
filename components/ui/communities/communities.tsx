@@ -493,7 +493,7 @@ function CommunitiesCard(props: {communities: StartСommunitiesData}) {
       const personalChat = communities as PersonalChat;
       const username = personalChat.name || '';
       const avatarUrl = personalChat.avatar && personalChat.avatar.length > 0 
-        ? personalChat.avatar[0] 
+        ? personalChat.avatar[0]
         : "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS_hkWMCbaE_m72r2zEd7wjFUJWDo7Iuj7-YQ&s";
       
       // Если нет имени, не показываем чат
