@@ -1,5 +1,5 @@
 import { Canvas, Circle, DashPathEffect, Group, Line, useCanvasRef } from '@shopify/react-native-skia';
-import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS, useAnimatedReaction, useDerivedValue, useSharedValue } from 'react-native-reanimated';
@@ -50,12 +50,12 @@ const ChartComponent = (
     const [cursorVisible, setCursorVisible] = useState(false);
     const [isCursorTouched, setIsCursorTouched] = useState(false);
     
-    const onLayout = (event: any) => {
+    const onLayout = useCallback((event: any) => {
         const { width, height } = event.nativeEvent.layout;
         if (width > 0 && height > 0) {
             setSize({ width, height });
         }
-    };
+    }, []);
 
     const { settings } = useSettings();
 
@@ -118,15 +118,29 @@ const ChartComponent = (
         return cursorVisible ? 1 : 0;
     });
 
+    // Opacity для внешних кругов курсора
+    const cursorGlowOpacity1 = useDerivedValue(() => {
+        'worklet';
+        return cursorVisible ? 0.15 : 0;
+    });
+
+    const cursorGlowOpacity2 = useDerivedValue(() => {
+        'worklet';
+        return cursorVisible ? 0.05 : 0;
+    });
+
     const timeOriginRef = useRef<number | null>(null);
     const isPrependRef = useRef(false);
     const priceBoundsRef = useRef<{ min: number; max: number } | null>(null);
 
-    if (timeOriginRef.current === null && props.data.length > 0) {
-        timeOriginRef.current = props.data[0].time;
-    }
+    // Мемоизация timeOrigin
+    const timeOrigin = useMemo(() => {
+        if (timeOriginRef.current === null && props.data.length > 0) {
+            timeOriginRef.current = props.data[0].time;
+        }
+        return timeOriginRef.current ?? props.data[0]?.time ?? 0;
+    }, [props.data]);
 
-    const timeOrigin = timeOriginRef.current ?? props.data[0]?.time ?? 0;
     const barInterval = useMemo(() => getBarInterval(props.data), [props.data]);
     const barStep = candleWidth + spacing;
 
@@ -152,23 +166,25 @@ const ChartComponent = (
         return rawPriceBounds;
     }, [rawPriceBounds]);
 
-    const chartLayoutProps = {
+    // Мемоизация chartLayoutProps
+    const chartLayoutProps = useMemo(() => ({
         timeOrigin,
         barInterval,
         priceMin: min,
         priceMax: max,
-    };
+    }), [timeOrigin, barInterval, min, max]);
 
     const timeframe = props.timeframe ?? '1m';
 
-    const screenToWorld = (screenX: number, screenY: number) => {
+    // screenToWorld - не хук, поэтому может быть в useCallback
+    const screenToWorld = useCallback((screenX: number, screenY: number) => {
         'worklet';
         const worldX = (screenX - cameraX.value) / scaleX.value;
         const worldY = (screenY - cameraY.value) / scaleY.value;
         return { x: worldX, y: worldY };
-    };
+    }, []);
 
-    const moveToLastCandle = () => {
+    const moveToLastCandle = useCallback(() => {
         if (props.data.length === 0 || size.width === 0 || size.height === 0) return;
 
         const lastCandle = props.data[props.data.length - 1];
@@ -191,13 +207,13 @@ const ChartComponent = (
         const worldY = size.height * -((targetPrice - paddedMin) / paddedRange);
 
         cameraY.value = size.height / 2 - worldY * scaleY.value;
-    };
+    }, [props.data, size.width, size.height, timeOrigin, barInterval, barStep, min, max]);
 
     useEffect(() => {
-        if (props.data.length > 0) {
+        if (props.data.length > 0 && size.width > 0 && size.height > 0) {
             moveToLastCandle();
         }
-    }, [size.width, size.height]);
+    }, [moveToLastCandle, props.data.length]);
 
     useLayoutEffect(() => {
         if (props.data.length > 0) {
@@ -294,11 +310,13 @@ const ChartComponent = (
         });
 
     // Создаем композитный жест, который обрабатывает все жесты одновременно
-    const composedGesture = Gesture.Simultaneous(
-        panGesture,
-        pinchGesture,
-        tapGesture,
-        cursorGesture
+    const composedGesture = useMemo(() => 
+        Gesture.Simultaneous(
+            panGesture,
+            pinchGesture,
+            tapGesture,
+            cursorGesture
+        ), [panGesture, pinchGesture, tapGesture, cursorGesture]
     );
     
     // Трансформации для элементов графика
@@ -319,11 +337,13 @@ const ChartComponent = (
         { scaleX: scaleX.value }
     ]);
 
-    function renderChart(type: string) {
+    const renderChart = useCallback((type: string) => {
         switch (type) {
             case "japanese_candles":
                 return (
-                    <Candles data={props.data}
+                    <Candles 
+                        key="candles"
+                        data={props.data}
                         spacingBetweenCandles={spacing}
                         candleWidth={candleWidth}
                         canvasHeight={size.height}
@@ -336,6 +356,7 @@ const ChartComponent = (
             case "bars":
                 return (
                     <Bars 
+                        key="bars"
                         data={props.data} 
                         spacingBetweenBars={spacing+5} 
                         barWidth={candleWidth} 
@@ -349,6 +370,7 @@ const ChartComponent = (
             case "empty_candles":
                 return (
                     <HollowCandles 
+                        key="empty_candles"
                         data={props.data}
                         spacingBetweenCandles={spacing} 
                         candleWidth={candleWidth} 
@@ -362,9 +384,9 @@ const ChartComponent = (
             default:
                 return null;
         };
-    };
+    }, [props.data, size.height, size.width, settings.bullishBarColor, settings.bearishBarColor, chartLayoutProps]);
 
-    const loadMoreDataJS = () => {
+    const loadMoreDataJS = useCallback(() => {
         if (isLoadingMore.value) return;
         
         isLoadingMore.value = true;
@@ -387,7 +409,7 @@ const ChartComponent = (
                 isLoadingMore.value = false;
             }, 200);
         }
-    };
+    }, [props.uponReachingLeftEdge, props.onDataUpdate, props.data]);
 
     useAnimatedReaction(
         () => ({
@@ -411,24 +433,112 @@ const ChartComponent = (
         }
     );
 
-    const memoizedData = useMemo(() => props.data, [props.data]);
+    // Мемоизация данных для дочерних компонентов
+    const memoizedData = useMemo(() => {
+        return props.data;
+    }, [props.data.length, props.data[props.data.length - 1]?.time]);
 
     // Переключение видимости курсора через ToolBar
-    const toggleCursor = () => {
+    const toggleCursor = useCallback(() => {
         const newState = !cursorVisible;
         setCursorVisible(newState);
         
-        // Если включаем курсор, НЕ ставим его в центр
-        // Он останется на последней позиции или будет установлен при первом касании
         if (newState) {
-            // Если курсор еще не был установлен, ставим в центр только в первый раз
-            if (cursorX.value === 0 && cursorY.value === 0) {
+            if (cursorX.value === 0 && cursorY.value === 0 && size.width > 0 && size.height > 0) {
                 const centerWorld = screenToWorld(size.width / 2, size.height / 2);
                 cursorX.value = centerWorld.x;
                 cursorY.value = centerWorld.y;
             }
         }
-    };
+    }, [cursorVisible, size.width, size.height, screenToWorld]);
+
+    // Мемоизация дочерних компонентов
+    const datesBarComponent = useMemo(() => (
+        <DatesBar 
+            data={memoizedData}
+            canvasWidth={size.width} 
+            canvasHeight={size.height} 
+            candleWidth={candleWidth} 
+            spacing={spacing} 
+            chartHeight={size.height} 
+            bottomPadding={bottomPadding} 
+            timeframe={timeframe}
+            scaleX={scaleX}
+            timeOrigin={timeOrigin}
+            barInterval={barInterval}
+        />
+    ), [memoizedData, size.width, size.height, timeframe, scaleX, timeOrigin, barInterval]);
+
+    const priceBarComponent = useMemo(() => (
+        <PriceBar 
+            data={memoizedData}
+            canvasHeight={size.height}
+            canvasWidth={size.width}
+            priceMin={min}
+            priceMax={max}
+            scaleY={scaleY}
+            cameraY={cameraY}
+            colorBullishCandle={settings.bullishBarColor}
+            colorBearishCandle={settings.bearishBarColor}
+        />
+    ), [memoizedData, size.height, size.width, min, max, settings.bullishBarColor, settings.bearishBarColor]);
+
+    const chartComponent = useMemo(() => renderChart(props.chartType), [renderChart, props.chartType]);
+
+    // Мемоизация курсора - теперь все useDerivedValue объявлены на верхнем уровне
+    const cursorComponent = useMemo(() => (
+        <Group transform={cursorTransform}>
+            {/* Вертикальная пунктирная линия */}
+            <Line
+                p1={verticalLineStart}
+                p2={verticalLineEnd}
+                color="#99a1b3"
+                strokeWidth={1}
+                opacity={cursorOpacity}
+            >
+                <DashPathEffect intervals={[6, 4]}/>
+            </Line>
+
+            {/* Горизонтальная пунктирная линия */}
+            <Line
+                p1={horizontalLineStart}
+                p2={horizontalLineEnd}
+                color="#99a1b3"
+                strokeWidth={1}
+                opacity={cursorOpacity}
+            >
+                <DashPathEffect intervals={[6, 4]}/>
+            </Line>
+
+            {/* Центральная точка */}
+            <Circle
+                cx={cursorX}
+                cy={cursorY}
+                r={5}
+                color="#2962FF"
+                opacity={cursorOpacity}
+            />
+            
+            {/* Внешний круг - эффект свечения */}
+            <Circle
+                cx={cursorX}
+                cy={cursorY}
+                r={12}
+                color="#2962FF"
+                opacity={cursorGlowOpacity1}
+            />
+            
+            {/* Второй круг для большего свечения */}
+            <Circle
+                cx={cursorX}
+                cy={cursorY}
+                r={20}
+                color="#2962FF"
+                opacity={cursorGlowOpacity2}
+            />
+        </Group>
+    ), [cursorTransform, verticalLineStart, verticalLineEnd, horizontalLineStart, horizontalLineEnd, 
+        cursorX, cursorY, cursorOpacity, cursorGlowOpacity1, cursorGlowOpacity2]);
 
     return (
         <View style={styles.container}>
@@ -444,91 +554,19 @@ const ChartComponent = (
                             style={{ width: '100%', height: 400, backgroundColor: '#0a0c10' }}
                         >
                             <Group transform={transformDates}>
-                                <DatesBar 
-                                    data={memoizedData}
-                                    canvasWidth={size.width} 
-                                    canvasHeight={size.height} 
-                                    candleWidth={candleWidth} 
-                                    spacing={spacing} 
-                                    chartHeight={size.height} 
-                                    bottomPadding={bottomPadding} 
-                                    timeframe={timeframe}
-                                    scaleX={scaleX}
-                                    timeOrigin={timeOrigin}
-                                    barInterval={barInterval}
-                                />
+                                {datesBarComponent}
                             </Group>
 
                             <Group transform={transformPrice}>
-                                <PriceBar 
-                                    data={memoizedData}
-                                    canvasHeight={size.height}
-                                    canvasWidth={size.width}
-                                    priceMin={min}
-                                    priceMax={max}
-                                    scaleY={scaleY}
-                                    cameraY={cameraY}
-                                    colorBullishCandle={settings.bullishBarColor}
-                                    colorBearishCandle={settings.bearishBarColor}
-                                />
+                                {priceBarComponent}
                             </Group>
 
                             <Group transform={transformCandles}>
-                                {renderChart(props.chartType)}
+                                {chartComponent}
                             </Group>
 
                             {/* Курсор - всегда поверх графика */}
-                            <Group transform={cursorTransform}>
-                                {/* Вертикальная пунктирная линия */}
-                                <Line
-                                    p1={verticalLineStart}
-                                    p2={verticalLineEnd}
-                                    color="#99a1b3"
-                                    strokeWidth={1}
-                                    opacity={cursorOpacity}
-                                >
-                                    <DashPathEffect intervals={[6, 4]}/>
-                                </Line>
-
-                                {/* Горизонтальная пунктирная линия */}
-                                <Line
-                                    p1={horizontalLineStart}
-                                    p2={horizontalLineEnd}
-                                    color="#99a1b3"
-                                    strokeWidth={1}
-                                    opacity={cursorOpacity}
-                                >
-                                    <DashPathEffect intervals={[6, 4]}/>
-                                </Line>
-
-                                {/* Центральная точка */}
-                                <Circle
-                                    cx={cursorX}
-                                    cy={cursorY}
-                                    r={5}
-                                    color="#2962FF"
-                                    opacity={cursorOpacity}
-                                />
-                                
-                                {/* Внешний круг - эффект свечения */}
-                                <Circle
-                                    cx={cursorX}
-                                    cy={cursorY}
-                                    r={12}
-                                    color="#2962FF"
-                                    opacity={useDerivedValue(() => cursorVisible ? 0.15 : 0)}
-                                />
-                                
-                                {/* Второй круг для большего свечения */}
-                                <Circle
-                                    cx={cursorX}
-                                    cy={cursorY}
-                                    r={20}
-                                    color="#2962FF"
-                                    opacity={useDerivedValue(() => cursorVisible ? 0.05 : 0)}
-                                />
-                            </Group>
-
+                            {cursorComponent}
                         </Canvas>
                     </GestureDetector>
                 </View>
@@ -539,11 +577,28 @@ const ChartComponent = (
 
 ChartComponent.displayName = 'Chart';
 
+// Улучшенная мемоизация компонента
 export const Chart = memo(ChartComponent, (prevProps, nextProps) => {
+    // Проверяем длину массива
     if (prevProps.data.length !== nextProps.data.length) return false;
-    if (prevProps.data !== nextProps.data) return false;
+    
+    // Проверяем последний элемент (индикатор изменения данных)
+    const prevLast = prevProps.data[prevProps.data.length - 1];
+    const nextLast = nextProps.data[nextProps.data.length - 1];
+    if (prevLast?.time !== nextLast?.time) return false;
+    if (prevLast?.close !== nextLast?.close) return false;
+    
+    // Проверяем первый элемент для случая с добавлением данных слева
+    const prevFirst = prevProps.data[0];
+    const nextFirst = nextProps.data[0];
+    if (prevFirst?.time !== nextFirst?.time) return false;
+    
+    // Проверяем остальные пропсы
     if (prevProps.timeframe !== nextProps.timeframe) return false;
     if (prevProps.chartType !== nextProps.chartType) return false;
+    if (prevProps.uponReachingLeftEdge !== nextProps.uponReachingLeftEdge) return false;
+    if (prevProps.onDataUpdate !== nextProps.onDataUpdate) return false;
+    
     return true;
 });
 

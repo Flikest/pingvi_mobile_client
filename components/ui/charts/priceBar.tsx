@@ -1,4 +1,4 @@
-import { DashPathEffect, Group, Line, Rect, Text as SkiaText, useFont } from "@shopify/react-native-skia";
+import { DashPathEffect, Group, Line, RoundedRect, Text as SkiaText, useFont } from "@shopify/react-native-skia";
 import { useCallback, useMemo, useState } from "react";
 import { runOnJS, SharedValue, useAnimatedReaction } from "react-native-reanimated";
 import { CandleDataset } from "../../../dto/dto";
@@ -15,7 +15,7 @@ const getOptimalPriceStep = (
     canvasHeight: number
 ): number => {
     const effectiveHeight = canvasHeight * scaleY;
-    const targetSpacing = 50;
+    const targetSpacing = 45;
     const maxLabels = Math.floor(effectiveHeight / targetSpacing);
     
     if (maxLabels === 0) return priceRange;
@@ -58,8 +58,8 @@ export function PriceBar(props: {
     cameraY?: SharedValue<number>;
 }) {
     const padding = 10;
-    const fontSize = 10;
-    const ITEM_HEIGHT = padding + fontSize;
+    const fontSize = 11;
+    const ITEM_HEIGHT = padding + fontSize + 4;
     const font = useFont(require('@/assets/fonts/Eitai.otf'), fontSize);
     const [viewportTick, setViewportTick] = useState(0);
 
@@ -130,30 +130,62 @@ export function PriceBar(props: {
     const isBearish = lastCandle.open > lastCandle.close;
     const priceToY = (price: number) => priceTransform.priceToY(price);
     const decimalPlaces = getDecimalPlaces(priceStep);
-    const rightPadding = props.canvasWidth * 0.18;
-    const textRightMargin = 20;
+    
+    let maxTextWidth = 0;
+    for (const label of priceLabels) {
+        const text = label.price.toFixed(decimalPlaces);
+        const metrics = font.measureText(text);
+        if (metrics && metrics.width > maxTextWidth) {
+            maxTextWidth = metrics.width;
+        }
+    }
+    
+    const RIGHT_PADDING = Math.min(
+        maxTextWidth + 45,
+        props.canvasWidth * 0.35
+    );
+    
+    const TEXT_OFFSET = 12;
+    const textX = props.canvasWidth - RIGHT_PADDING + TEXT_OFFSET;
+    
+    const lastLabelText = priceLabels.length > 0 
+        ? priceLabels[priceLabels.length - 1].price.toFixed(decimalPlaces) 
+        : '';
+    const lastMetrics = font.measureText(lastLabelText);
+    const lastTextWidth = lastMetrics?.width || 0;
+    const finalTextX = Math.min(textX, props.canvasWidth - lastTextWidth - 8);
+    
+    const gridColor = "#3A3A5A";
+    const textColor = "#787B86";
+    const highlightColor = isBearish ? props.colorBearishCandle : props.colorBullishCandle;
     
     return (
         <Group>
             {priceLabels.map((label, index) => {
                 const priceText = label.price.toFixed(decimalPlaces);
+                const metrics = font.measureText(priceText);
+                const textWidth = metrics?.width || 0;
+                
+                if (finalTextX + textWidth > props.canvasWidth - 5) {
+                    return null;
+                }
                 
                 return (
                     <Group key={`price-${label.price}-${index}`}>
                         <Line
                             p1={{ x: 0, y: label.y }}
-                            p2={{ x: props.canvasWidth - rightPadding - 5, y: label.y }}
-                            color="#696969"
-                            strokeWidth={0.3}
-                            opacity={0.3}
+                            p2={{ x: props.canvasWidth - RIGHT_PADDING + 8, y: label.y }}
+                            color={gridColor}
+                            strokeWidth={0.5}
+                            opacity={0.4}
                         />
                         
                         <SkiaText
                             text={priceText}
                             font={font}
-                            x={props.canvasWidth - rightPadding - textRightMargin}
+                            x={finalTextX}
                             y={label.y + fontSize / 3}
-                            color="#9CA3AF"
+                            color={textColor}
                         />
                     </Group>
                 );
@@ -162,29 +194,30 @@ export function PriceBar(props: {
             <Group>
                 <Line
                     p1={{ x: 0, y: priceToY(lastCandle.close) }}
-                    p2={{ x: props.canvasWidth - rightPadding - 5, y: priceToY(lastCandle.close) }}
-                    color={isBearish ? props.colorBearishCandle : props.colorBullishCandle}
-                    strokeWidth={1}
+                    p2={{ x: props.canvasWidth - RIGHT_PADDING + 8, y: priceToY(lastCandle.close) }}
+                    color={highlightColor}
+                    strokeWidth={1.5}
                     strokeCap="round"
                 >
-                    <DashPathEffect intervals={[8, 4]} />
+                    <DashPathEffect intervals={[6, 4]} />
                 </Line>
                 
-                <Rect
-                    x={props.canvasWidth - rightPadding - textRightMargin - 10}
+                <RoundedRect
+                    x={props.canvasWidth - RIGHT_PADDING - 6}
                     y={priceToY(lastCandle.close) - ITEM_HEIGHT / 2}
-                    width={rightPadding + 10}
+                    width={RIGHT_PADDING + 6}
                     height={ITEM_HEIGHT}
-                    color={isBearish ? props.colorBearishCandle : props.colorBullishCandle}
-                
+                    color={highlightColor}
+                    opacity={0.9}
+                    r={2}
                 />
                 
                 <SkiaText
                     text={lastCandle.close.toFixed(decimalPlaces)}
                     font={font}
-                    x={props.canvasWidth - rightPadding - textRightMargin}
+                    x={finalTextX}
                     y={priceToY(lastCandle.close) + fontSize / 3}
-                    color="#0a0c10"
+                    color="#FFFFFF"
                 />
             </Group>
         </Group>

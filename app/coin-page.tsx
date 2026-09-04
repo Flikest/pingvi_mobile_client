@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SvgUri } from "react-native-svg";
@@ -17,6 +17,7 @@ import { useVisitbeChartSettingsModal } from "../store/useVisibleChartSettingsMo
 import { generateHistoricalMockData, generateMockData } from "../utils/mockData";
 
 const mockData1 = generateMockData(60, 100);
+
 const styles = StyleSheet.create({
     traidingPair: {
         textTransform: "uppercase",
@@ -144,41 +145,163 @@ const CoinPage = () => {
     const base_quotes_currency = useTradingPairStore().traidingPairSvgUrls;
     const setVisibleChartSettingsModal = useVisitbeChartSettingsModal().setModalVisible;
 
-    const {settings} = useSettings()
+    const { settings } = useSettings();
     
     const [chartProvider, setChartProvider] = useState<string>("TradingView");
     const [currentChartType, setCurrentChartType] = useState<ChartType>(ChartType.JAPANESE_CANDLES);
     
-    const [chartData, setChartData] = useState(mockData1);
+    // Инициализируем данные один раз через useRef, чтобы избежать пересоздания
+    const initialDataRef = useRef(generateMockData(60, 100));
+    const [chartData, setChartData] = useState(initialDataRef.current);
     
-    const handleChartTypeChange = (type: ChartType) => {
+    // Мемоизируем обработчики
+    const handleChartTypeChange = useCallback((type: ChartType) => {
         setCurrentChartType(type);
-    };
+    }, []);
 
-    const loadMoreData = () => {
+    // Мемоизируем функцию загрузки данных
+    const loadMoreData = useCallback(() => {
+        if (chartData.length === 0) return [];
+        
         const firstCandle = chartData[0];
-        const interval = chartData.length > 1
-            ? chartData[1].time - chartData[0].time
-            : 60;
+        // Безопасное вычисление интервала
+        let interval = 60;
+        if (chartData.length > 1) {
+            const diff = chartData[1].time - chartData[0].time;
+            if (diff > 0) {
+                interval = diff;
+            }
+        }
 
-        return generateHistoricalMockData(
+        const newData = generateHistoricalMockData(
             firstCandle.time,
             interval,
             50,
             firstCandle.open,
         );
-    };
+        
+        console.log(`📊 Loaded ${newData.length} new candles`);
+        return newData;
+    }, [chartData]); // Зависимость от chartData
 
-    const handleDataUpdate = (newData: CandleDataset[]) => {
+    // Мемоизируем функцию обновления данных
+    const handleDataUpdate = useCallback((newData: CandleDataset[]) => {
         console.log(`🔄 Parent: Updating data, total: ${newData.length} candles`);
         setChartData(newData);
-    };
+    }, []);
 
-    const color = chartData[chartData.length - 1].close > chartData[chartData.length - 1].open 
-        ? settings.bullishBarColor 
-        : settings.bearishBarColor;
-    const lastPrice = chartData[chartData.length - 1].close.toFixed(2);
-    
+    // Мемоизируем вычисления цены
+    const priceInfo = useMemo(() => {
+        if (chartData.length === 0) {
+            return { price: "0.00", color: "#FFF" };
+        }
+        
+        const lastCandle = chartData[chartData.length - 1];
+        const price = lastCandle.close.toFixed(2);
+        const color = lastCandle.close > lastCandle.open 
+            ? settings.bullishBarColor 
+            : settings.bearishBarColor;
+        
+        return { price, color };
+    }, [chartData, settings.bullishBarColor, settings.bearishBarColor]);
+
+    // Мемоизируем данные для Chart
+    const memoizedChartData = useMemo(() => chartData, [chartData]);
+
+    // Мемоизируем пропсы для Chart
+    const chartProps = useMemo(() => ({
+        data: memoizedChartData,
+        timeframe: "1d" as const,
+        chartType: currentChartType,
+        uponReachingLeftEdge: loadMoreData,
+        onDataUpdate: handleDataUpdate,
+    }), [memoizedChartData, currentChartType, loadMoreData, handleDataUpdate]);
+
+    // Мемоизируем компонент Chart
+    const chartComponent = useMemo(() => {
+        if (chartProvider === "TradingView") {
+            return <AdvancedTradingViewWidgetChart data={memoizedChartData} />;
+        }
+        
+        return (
+            <View style={{ flex: 1, backgroundColor: "#0a0c10" }}>
+                <View style={styles.settingsBar}>
+                    <View style={styles.settingsBarInfo}>
+                        <Text style={styles.settingsBarText}>{exchange} </Text>  
+                        <DropDownTimeFrame canvasHeight={300}/>
+                    </View>
+
+                    <View style={styles.settingsBarInfo}>
+                        <DropdownChartType onTypeChange={handleChartTypeChange}/>
+                    </View>
+
+                    <View style={styles.settingsBarInfo}>
+                        <Indikators/>
+                    </View>
+
+                    <View style={styles.settingsBarInfo}>
+                        <Pressable 
+                            onPress={() => setVisibleChartSettingsModal(true)} 
+                            style={({ pressed }) => [
+                                { borderRadius: 5 },
+                                { padding: 10 },
+                            ]}
+                        >
+                            <Settings/>
+                        </Pressable>
+                    </View>
+                </View>
+
+                <View style={{ flex: 1 }}>
+                    <Chart {...chartProps} />
+                </View>
+            </View>
+        );
+    }, [
+        chartProvider, 
+        memoizedChartData, 
+        exchange, 
+        handleChartTypeChange, 
+        setVisibleChartSettingsModal, 
+        chartProps
+    ]);
+
+    // Мемоизируем OrderBookChart
+    const orderBookData = useMemo(() => ({
+        bids: [
+            { price: 45250.75, quantity: 12.5, total: 565634.38 },
+            { price: 45250.50, quantity: 8.3, total: 375579.15 },
+            { price: 45250.25, quantity: 15.7, total: 710428.93 },
+            { price: 45250.00, quantity: 22.1, total: 1000250.00 },
+            { price: 45249.75, quantity: 18.4, total: 832595.40 },
+            { price: 45249.50, quantity: 9.6, total: 434395.20 },
+            { price: 45249.25, quantity: 14.2, total: 642539.35 },
+            { price: 45249.00, quantity: 11.3, total: 511313.70 }
+        ],
+        asks: [
+            { price: 45251.00, quantity: 10.2, total: 461560.20 },
+            { price: 45251.25, quantity: 13.5, total: 610891.88 },
+            { price: 45251.50, quantity: 7.8, total: 352961.70 },
+            { price: 45251.75, quantity: 16.4, total: 742128.70 },
+            { price: 45252.00, quantity: 19.3, total: 873363.60 },
+            { price: 45252.25, quantity: 8.9, total: 402745.03 },
+            { price: 45252.50, quantity: 12.1, total: 547555.25 },
+            { price: 45252.75, quantity: 15.0, total: 678791.25 }
+        ],
+        maxVolume: 22.1,
+        maxTotal: 1000250.00,
+        spread: 0.25,
+        midPrice: 45250.875
+    }), []);
+
+    // Добавляем логирование для отслеживания рендеров
+    useEffect(() => {
+        console.log('🔄 CoinPage rendered');
+        console.log('📊 Chart data length:', chartData.length);
+        console.log('📈 Chart type:', currentChartType);
+        console.log('📱 Chart provider:', chartProvider);
+    });
+
     return (
         <GestureHandlerRootView>
             <ScrollView style={{ backgroundColor: "#0a0c10", flex: 1, position: "relative" }}>
@@ -188,8 +311,8 @@ const CoinPage = () => {
                         <Text style={styles.traidingPair}>{traidingPair}</Text>
                     </View>
                     <View style={styles.priceContainer}>
-                        <Text style={[styles.priceText, { color: color }]}>
-                            {String(lastPrice)}
+                        <Text style={[styles.priceText, { color: priceInfo.color }]}>
+                            {priceInfo.price}
                         </Text>
                         <Text style={styles.usdPriceText}>≈0.99 USD</Text>
                     </View>
@@ -225,75 +348,12 @@ const CoinPage = () => {
                     </View>
 
                     <View style={styles.chartContainer}>
-                        {chartProvider === "TradingView" ? (
-                            <AdvancedTradingViewWidgetChart data={chartData} />
-                        ) : (
-                            <View style={{ flex: 1, backgroundColor: "#0a0c10" }}>
-                                <View style={styles.settingsBar}>
-                                    <View style={styles.settingsBarInfo}>
-                                        <Text style={styles.settingsBarText}>{exchange} </Text>  
-                                        <DropDownTimeFrame canvasHeight={300}/>
-                                    </View>
-
-                                    <View style={styles.settingsBarInfo}>
-                                        <DropdownChartType onTypeChange={handleChartTypeChange}/>
-                                    </View>
-
-                                    <View style={styles.settingsBarInfo}>
-                                        <Indikators/>
-                                    </View>
-
-                                    <View style={styles.settingsBarInfo}>
-                                        <Pressable onPress={() => setVisibleChartSettingsModal(true)} style={({ pressed }) => [
-                                            { borderRadius: 5 },
-                                            { padding: 10 },
-                                        ]}>
-                                            <Settings/>
-                                        </Pressable>
-                                    </View>
-                                </View>
-
-                                <View style={{ flex: 1 }}>
-                                    <Chart 
-                                        data={chartData} 
-                                        timeframe="1d" 
-                                        chartType={currentChartType}
-                                        uponReachingLeftEdge={loadMoreData}
-                                        onDataUpdate={handleDataUpdate}
-                                    />
-                                </View>
-                            </View>
-                        )}
+                        {chartComponent}
                     </View>
                 </View>
 
                 <OrderBookChart 
-                    orders={{
-                        bids: [
-                            { price: 45250.75, quantity: 12.5, total: 565634.38 },
-                            { price: 45250.50, quantity: 8.3, total: 375579.15 },
-                            { price: 45250.25, quantity: 15.7, total: 710428.93 },
-                            { price: 45250.00, quantity: 22.1, total: 1000250.00 },
-                            { price: 45249.75, quantity: 18.4, total: 832595.40 },
-                            { price: 45249.50, quantity: 9.6, total: 434395.20 },
-                            { price: 45249.25, quantity: 14.2, total: 642539.35 },
-                            { price: 45249.00, quantity: 11.3, total: 511313.70 }
-                        ],
-                        asks: [
-                            { price: 45251.00, quantity: 10.2, total: 461560.20 },
-                            { price: 45251.25, quantity: 13.5, total: 610891.88 },
-                            { price: 45251.50, quantity: 7.8, total: 352961.70 },
-                            { price: 45251.75, quantity: 16.4, total: 742128.70 },
-                            { price: 45252.00, quantity: 19.3, total: 873363.60 },
-                            { price: 45252.25, quantity: 8.9, total: 402745.03 },
-                            { price: 45252.50, quantity: 12.1, total: 547555.25 },
-                            { price: 45252.75, quantity: 15.0, total: 678791.25 }
-                        ],
-                        maxVolume: 22.1,
-                        maxTotal: 1000250.00,
-                        spread: 0.25,
-                        midPrice: 45250.875
-                    }} 
+                    orders={orderBookData}
                     canvasWidth={width} 
                     canvasHeight={height / 3} 
                 />
