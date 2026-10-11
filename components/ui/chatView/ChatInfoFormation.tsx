@@ -17,7 +17,11 @@ import {
     View
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Channel, ChannelMember, Group, GroupMember, PersonalChat, User } from '../../../dto/messenger';
+
+import { Channel, ChannelMember } from '@/dto/channels';
+import { Group, GroupMember } from '@/dto/group';
+import { PersonalChat } from '@/dto/personalChat';
+import { User } from '@/dto/sso';
 import { formatMessageTime } from '../../../shared/timeFormat';
 import { useChannelMembers } from '../../../store/useChannelMembers';
 import { useUsersInChat } from '../../../store/useUsersInChat';
@@ -74,7 +78,7 @@ export function ChatInfoFormation({
     const scrollY = useRef(new Animated.Value(0)).current;
     const [selectedMedia, setSelectedMedia] = useState<string | null>(null);
     const [modalVisible, setModalVisible] = useState(false);
-    const [activeTab, setActiveTab] = useState<TabType>('media');
+    const [activeTab, setActiveTab] = useState<TabType>(type === 'personal_chat' ? 'media' : "members");
     const [displayUsers, setDisplayUsers] = useState<DisplayUser[]>([]);
     
     const getMemberRole = useChannelMembers((state) => state.getMemberRole);

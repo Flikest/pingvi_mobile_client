@@ -1,7 +1,11 @@
-import { useState } from "react"
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native"
+import { Ionicons } from "@expo/vector-icons"
+import { linkTo } from "expo-router/build/global-state/routing"
+import { useEffect, useRef, useState } from "react"
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context"
+import SystemNavigationBar from "react-native-system-navigation-bar"
 import { generateSeedPhrase } from "../utils/seed/generateSeedPhrase"
-import { generateWalletKeys, WalletKeys } from "../utils/seed/generateWalletKeys"
+import { generateWalletBtcKeys, generateWalletEvmBnbKeys, generateWalletSolKeys, WalletKeys } from "../utils/seed/generateWalletKeys"
 import { saveWalletToKeychain } from "../utils/seed/walletStorage"
 
 enum WalletStep {
@@ -10,11 +14,25 @@ enum WalletStep {
   CREATE_WALLET = 3
 }
 
-function CreateWallet({ navigation }: any) {
+function CreateWallet() {
   const [currentStep, setCurrentStep] = useState<WalletStep>(WalletStep.INFO)
   const [mnemonic, setMnemonic] = useState<string>("")
   const [walletKeys, setWalletKeys] = useState<WalletKeys | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(false)
+  const scrollRef = useRef<ScrollView>(null)
+
+  // Прячем системные кнопки и верхнюю панель, как на остальных экранах приложения
+  useEffect(() => {
+    if (Platform.OS === "android") {
+      SystemNavigationBar.fullScreen(true).catch(() => {})
+      SystemNavigationBar.stickyImmersive().catch(() => {})
+    }
+  }, [])
+
+  // При смене шага страница возвращается в начало
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: false })
+  }, [currentStep])
 
   const generateSeed = async () => {
     try {
@@ -41,13 +59,16 @@ function CreateWallet({ navigation }: any) {
       setIsLoading(true)
       console.log("Creating wallet from mnemonic...")
       
-      const keys = generateWalletKeys(mnemonic)
+      const btcKeys = generateWalletBtcKeys(mnemonic)
+      const envKeys = generateWalletEvmBnbKeys(mnemonic)
+      const solKeys = generateWalletSolKeys(mnemonic)
       setWalletKeys(keys)
       
       const saved = await saveWalletToKeychain(
         keys.privateKey,
         keys.mnemonic,
-        keys.address
+        keys.address,
+        keys.publicKey
       )
       
       if (!saved) {
@@ -69,61 +90,52 @@ function CreateWallet({ navigation }: any) {
   }
 
   const goToWallet = () => {
-    navigation.navigate('Wallet')
+    linkTo('/wallet')
   }
 
   // Рендер первого шага
   const renderInfoStep = () => {
     return (
       <View style={styles.container}>
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <ScrollView ref={scrollRef} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
           <View style={styles.header}>
-            <Text style={styles.title}>Non-Custodial Wallet</Text>
+            <Text style={styles.tagline}>PINGVI WALLET</Text>
+            <Text style={styles.title}>Create Wallet</Text>
             <View style={styles.badge}>
               <Text style={styles.badgeText}>Step 1 of 3</Text>
             </View>
           </View>
 
-          <View style={styles.infoCard}>
-            <Text style={styles.infoTitle}>What is a Non-Custodial Wallet?</Text>
-            <Text style={styles.infoText}>
-              A non-custodial wallet gives you full control and ownership of your 
-              digital assets. Unlike custodial wallets (like exchanges), only YOU 
-              have access to your private keys and funds.
-            </Text>
+          <View style={styles.featureRow}>
+            <View style={styles.featureIconWrap}>
+              <Ionicons name="key" size={20} color="#4ecdc4" />
+            </View>
+            <Text style={styles.featureText}>You fully own and control your funds</Text>
           </View>
 
-          <View style={styles.warningCard}>
-            <Text style={styles.warningTitle}>⚠️ Important Security Notice</Text>
-            <Text style={styles.warningText}>
-              • You are solely responsible for the security of your assets{'\n'}
-              • We do NOT store or have access to your private keys{'\n'}
-              • If you lose your seed phrase, your funds are irrecoverable{'\n'}
-              • Never share your private keys or seed phrase with anyone{'\n'}
-              • Always use secure networks when accessing your wallet
-            </Text>
+          <View style={styles.featureRow}>
+            <View style={styles.featureIconWrap}>
+              <Ionicons name="shield-checkmark" size={20} color="#4ecdc4" />
+            </View>
+            <Text style={styles.featureText}>Your keys never leave your device</Text>
           </View>
 
-          <View style={styles.responsibilityCard}>
-            <Text style={styles.responsibilityTitle}>Your Responsibilities:</Text>
-            <Text style={styles.responsibilityText}>
-              1. Keep your seed phrase safe and private{'\n'}
-              2. Backup your wallet regularly{'\n'}
-              3. Use strong passwords and 2FA{'\n'}
-              4. Be cautious of phishing attempts{'\n'}
-              5. Update your security practices regularly
-            </Text>
+          <View style={styles.featureRow}>
+            <View style={styles.featureIconWrap}>
+              <Ionicons name="cloud-offline" size={20} color="#4ecdc4" />
+            </View>
+            <Text style={styles.featureText}>No third parties have access to your money</Text>
           </View>
 
-          <TouchableOpacity 
-            style={styles.nextButton} 
+          <Pressable
+            style={({ pressed }) => [styles.primaryButton, pressed && styles.buttonPressed]}
             onPress={generateSeed}
             disabled={isLoading}
           >
-            <Text style={styles.buttonText}>
-              {isLoading ? "Generating..." : "Continue →"}
+            <Text style={styles.primaryButtonText}>
+              {isLoading ? "Generating..." : "Continue"}
             </Text>
-          </TouchableOpacity>
+          </Pressable>
         </ScrollView>
       </View>
     )
@@ -133,59 +145,32 @@ function CreateWallet({ navigation }: any) {
   const renderSeedPhraseStep = () => {
     return (
       <View style={styles.container}>
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <ScrollView ref={scrollRef} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
           <View style={styles.header}>
-            <Text style={styles.title}>Backup Your Wallet</Text>
+            <Text style={styles.tagline}>BACKUP</Text>
+            <Text style={styles.title}>Recovery Phrase</Text>
             <View style={styles.badge}>
               <Text style={styles.badgeText}>Step 2 of 3</Text>
             </View>
           </View>
 
-          <View style={styles.seedContainer}>
-            <Text style={styles.seedTitle}>Your Recovery Phrase</Text>
-            <View style={styles.seedBox}>
-              <Text style={styles.seedText}>{mnemonic}</Text>
-            </View>
+          <View style={styles.seedBox}>
+            <Text style={styles.seedText}>{mnemonic}</Text>
           </View>
 
-          <View style={styles.securityCard}>
-            <Text style={styles.securityTitle}>🔐 Store Your Keys Securely</Text>
-            <Text style={styles.securityText}>
-              Write down your recovery phrase and store it in a safe place. 
-              Recommended methods:
-            </Text>
-            <View style={styles.securityMethods}>
-              <Text style={styles.methodText}>📝 • Write on paper</Text>
-              <Text style={styles.methodText}>📓 • Store in a notebook</Text>
-              <Text style={styles.methodText}>🔒 • Use a hardware wallet</Text>
-              <Text style={styles.methodText}>🏦 • Keep in a safe deposit box</Text>
-            </View>
-          </View>
+          <Text style={styles.hint}>
+            Write these words down and keep them offline. This is the only way to restore your wallet.
+          </Text>
 
-          <View style={styles.warningCard}>
-            <Text style={styles.warningTitle}>⚠️ Never Share Your Seed Phrase</Text>
-            <Text style={styles.warningText}>
-              • Never take screenshots or photos{'\n'}
-              • Dont store it digitally (Google Drive, iCloud, etc.){'\n'}
-              • Keep multiple physical copies in different locations{'\n'}
-              • If someone gets your seed phrase, they have your funds
+          <Pressable
+            style={({ pressed }) => [styles.primaryButton, pressed && styles.buttonPressed]}
+            onPress={createWallet}
+            disabled={isLoading}
+          >
+            <Text style={styles.primaryButtonText}>
+              {isLoading ? "Creating Wallet..." : "I've Saved It"}
             </Text>
-          </View>
-
-          <View style={styles.confirmationBox}>
-            <Text style={styles.confirmationText}>
-              ✓ I have written down my recovery phrase
-            </Text>
-            <TouchableOpacity 
-              style={styles.nextButton} 
-              onPress={createWallet}
-              disabled={isLoading}
-            >
-              <Text style={styles.buttonText}>
-                {isLoading ? "Creating Wallet..." : "Confirm & Create Wallet →"}
-              </Text>
-            </TouchableOpacity>
-          </View>
+          </Pressable>
         </ScrollView>
       </View>
     )
@@ -195,52 +180,36 @@ function CreateWallet({ navigation }: any) {
   const renderCreateWalletStep = () => {
     return (
       <View style={styles.container}>
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <ScrollView ref={scrollRef} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
           <View style={styles.header}>
-            <Text style={styles.title}>Wallet Created!</Text>
-            <View style={styles.badge}>
-              <Text style={styles.badgeText}>Step 3 of 3</Text>
-            </View>
+            <Text style={styles.tagline}>ALL SET</Text>
           </View>
 
           <View style={styles.successCard}>
-            <Text style={styles.successIcon}>✅</Text>
-            <Text style={styles.successTitle}>Wallet Successfully Created</Text>
+            <View style={styles.successIcon}>
+              <Ionicons name="checkmark-circle" size={72} color="#4ecdc4" />
+            </View>
+            <Text style={styles.successTitle}>Wallet Created</Text>
             <Text style={styles.successText}>
-              Your non-custodial wallet is now ready to use. 
-              You have full control over your assets.
+              Welcome to true ownership. Your wallet is ready to use.
             </Text>
           </View>
 
-          <View style={styles.walletInfoCard}>
-            <Text style={styles.walletInfoTitle}>Wallet Details:</Text>
-            <View style={styles.walletDetail}>
-              <Text style={styles.detailLabel}>Address:</Text>
-              <Text style={styles.detailValue}>
-                {walletKeys?.address.slice(0, 6)}...{walletKeys?.address.slice(-4)}
+          {walletKeys && (
+            <View style={styles.card}>
+              <Text style={styles.addressLabel}>YOUR ADDRESS</Text>
+              <Text style={styles.addressValue}>
+                {walletKeys.address.slice(0, 10)}...{walletKeys.address.slice(-8)}
               </Text>
             </View>
-            <View style={styles.walletDetail}>
-              <Text style={styles.detailLabel}>Network:</Text>
-              <Text style={styles.detailValue}>Ethereum</Text>
-            </View>
-          </View>
+          )}
 
-          <View style={styles.securityReminder}>
-            <Text style={styles.securityReminderTitle}>Security Reminder:</Text>
-            <Text style={styles.securityReminderText}>
-              • Keep your seed phrase and private key safe{'\n'}
-              • Never share your private keys with anyone{'\n'}
-              • Always verify transaction details before signing
-            </Text>
-          </View>
-
-          <TouchableOpacity 
-            style={styles.goToWalletButton} 
+          <Pressable
+            style={({ pressed }) => [styles.primaryButton, pressed && styles.buttonPressed]}
             onPress={goToWallet}
           >
-            <Text style={styles.buttonText}>Go to Wallet →</Text>
-          </TouchableOpacity>
+            <Text style={styles.primaryButtonText}>Go to Wallet</Text>
+          </Pressable>
         </ScrollView>
       </View>
     )
@@ -260,265 +229,186 @@ function CreateWallet({ navigation }: any) {
   }
 
   return (
-    <View style={styles.wrapper}>
-      {renderStep()}
-    </View>
+    <SafeAreaProvider>
+      <SafeAreaView style={styles.wrapper} edges={["top", "bottom"]}>
+        <View style={styles.container}>
+          {renderStep()}
+        </View>
+      </SafeAreaView>
+    </SafeAreaProvider>
   )
 }
 
 const styles = StyleSheet.create({
   wrapper: {
     flex: 1,
-    backgroundColor: '#ffffff'
+    backgroundColor: '#0a0c10'
   },
   container: {
     flex: 1,
-    backgroundColor: '#f5f7fa'
+    backgroundColor: '#0a0c10'
   },
   scrollContent: {
-    padding: 20,
+    padding: 24,
     paddingBottom: 40
   },
   header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 20
+    marginBottom: 40
+  },
+  tagline: {
+    fontFamily: 'MyCustomFont',
+    fontSize: 12,
+    color: '#4ecdc4',
+    letterSpacing: 3,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginBottom: 14
   },
   title: {
-    fontSize: 24,
-    fontWeight: '700',
-    color: '#1a1a2e'
+    fontFamily: 'MyCustomFont',
+    fontSize: 30,
+    color: '#ffffff',
+    textAlign: 'center',
+    marginBottom: 16,
+    fontWeight: '700'
   },
   badge: {
-    backgroundColor: '#4a90e2',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 12
+    backgroundColor: 'rgba(78, 205, 196, 0.15)',
+    borderWidth: 1,
+    borderColor: '#4ecdc4',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 20
   },
   badgeText: {
-    color: '#ffffff',
+    fontFamily: 'MyCustomFont',
+    color: '#4ecdc4',
     fontSize: 12,
-    fontWeight: '600'
-  },
-  infoCard: {
-    backgroundColor: '#ffffff',
-    padding: 20,
-    borderRadius: 12,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 3
-  },
-  infoTitle: {
-    fontSize: 18,
     fontWeight: '600',
-    color: '#1a1a2e',
-    marginBottom: 8
+    letterSpacing: 1
   },
-  infoText: {
-    fontSize: 16,
-    color: '#4a4a6a',
-    lineHeight: 24
+  card: {
+    backgroundColor: '#1a1c20',
+    padding: 18,
+    borderRadius: 24,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(78, 205, 196, 0.25)'
   },
-  warningCard: {
-    backgroundColor: '#fef3c7',
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 16,
-    borderLeftWidth: 4,
-    borderLeftColor: '#f59e0b'
+  featureRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    marginBottom: 18
   },
-  warningTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#92400e',
-    marginBottom: 8
+  featureIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: 'rgba(78, 205, 196, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center'
   },
-  warningText: {
-    fontSize: 14,
-    color: '#78350f',
-    lineHeight: 22
-  },
-  responsibilityCard: {
-    backgroundColor: '#e0e7ff',
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 20
-  },
-  responsibilityTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#3730a3',
-    marginBottom: 8
-  },
-  responsibilityText: {
-    fontSize: 14,
-    color: '#312e81',
-    lineHeight: 22
-  },
-  nextButton: {
-    backgroundColor: '#4a90e2',
-    padding: 16,
-    borderRadius: 12,
-    alignItems: 'center'
-  },
-  buttonText: {
+  featureText: {
+    fontFamily: 'MyCustomFont',
+    flex: 1,
+    fontSize: 15,
     color: '#ffffff',
-    fontSize: 16,
-    fontWeight: '600'
-  },
-  seedContainer: {
-    backgroundColor: '#ffffff',
-    padding: 20,
-    borderRadius: 12,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 3
-  },
-  seedTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#1a1a2e',
-    marginBottom: 12,
-    textAlign: 'center'
+    lineHeight: 22
   },
   seedBox: {
-    backgroundColor: '#f0f2f5',
-    padding: 16,
-    borderRadius: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    padding: 20,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#e0e0e0'
+    borderColor: 'rgba(78, 205, 196, 0.4)',
+    marginBottom: 20
   },
   seedText: {
-    fontSize: 16,
-    color: '#1a1a2e',
+    fontFamily: 'MyCustomFont',
+    fontSize: 18,
+    color: '#ffffff',
     textAlign: 'center',
-    lineHeight: 28
+    lineHeight: 30
   },
-  securityCard: {
-    backgroundColor: '#ffffff',
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 3
-  },
-  securityTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#1a1a2e',
-    marginBottom: 8
-  },
-  securityText: {
-    fontSize: 14,
-    color: '#4a4a6a',
-    marginBottom: 8
-  },
-  securityMethods: {
-    paddingLeft: 8
-  },
-  methodText: {
-    fontSize: 14,
-    color: '#4a4a6a',
-    marginBottom: 4
-  },
-  confirmationBox: {
-    backgroundColor: '#d1fae5',
-    padding: 16,
-    borderRadius: 12,
-    marginTop: 8
-  },
-  confirmationText: {
-    fontSize: 14,
-    color: '#065f46',
-    marginBottom: 12,
+  hint: {
+    fontFamily: 'MyCustomFont',
+    fontSize: 13,
+    color: '#8b8f9c',
     textAlign: 'center',
-    fontWeight: '500'
+    lineHeight: 20,
+    marginBottom: 28
   },
-  successCard: {
-    backgroundColor: '#d1fae5',
-    padding: 24,
-    borderRadius: 12,
-    alignItems: 'center',
-    marginBottom: 20
-  },
-  successIcon: {
-    fontSize: 48,
-    marginBottom: 12
-  },
-  successTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#065f46',
-    marginBottom: 8
-  },
-  successText: {
-    fontSize: 16,
-    color: '#065f46',
+  addressLabel: {
+    fontFamily: 'MyCustomFont',
+    fontSize: 12,
+    color: '#8b8f9c',
+    letterSpacing: 1,
+    marginBottom: 6,
     textAlign: 'center'
   },
-  walletInfoCard: {
-    backgroundColor: '#ffffff',
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 3
+  addressValue: {
+    fontFamily: 'MyCustomFont',
+    fontSize: 14,
+    color: '#4ecdc4',
+    textAlign: 'center',
+    lineHeight: 20
   },
-  walletInfoTitle: {
+  primaryButton: {
+    backgroundColor: '#ff6b35',
+    paddingVertical: 18,
+    paddingHorizontal: 32,
+    borderRadius: 60,
+    alignItems: 'center',
+    width: '100%',
+    shadowColor: '#ff6b35',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.5,
+    shadowRadius: 12,
+    elevation: 10,
+    borderWidth: 1,
+    borderColor: '#ff9f7c'
+  },
+  primaryButtonText: {
+    fontFamily: 'MyCustomFont',
     fontSize: 16,
-    fontWeight: '600',
-    color: '#1a1a2e',
-    marginBottom: 12
+    color: '#ffffff',
+    fontWeight: 'bold',
+    letterSpacing: 1.5
   },
-  walletDetail: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 8
+  buttonPressed: {
+    opacity: 0.85,
+    transform: [{ scale: 0.96 }],
+    shadowOpacity: 0.2,
+    elevation: 5
   },
-  detailLabel: {
-    fontSize: 14,
-    color: '#4a4a6a'
+  successCard: {
+    backgroundColor: 'rgba(78, 205, 196, 0.12)',
+    padding: 28,
+    borderRadius: 24,
+    alignItems: 'center',
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: '#4ecdc4'
   },
-  detailValue: {
-    fontSize: 14,
-    color: '#1a1a2e',
-    fontWeight: '500'
+  successIcon: {
+    marginBottom: 16
   },
-  securityReminder: {
-    backgroundColor: '#fef3c7',
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 20
+  successTitle: {
+    fontFamily: 'MyCustomFont',
+    fontSize: 22,
+    fontWeight: '700',
+    color: '#4ecdc4',
+    marginBottom: 10,
+    textAlign: 'center'
   },
-  securityReminderTitle: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#92400e',
-    marginBottom: 8
-  },
-  securityReminderText: {
-    fontSize: 14,
-    color: '#78350f',
+  successText: {
+    fontFamily: 'MyCustomFont',
+    fontSize: 15,
+    color: '#aaaaaa',
+    textAlign: 'center',
     lineHeight: 22
-  },
-  goToWalletButton: {
-    backgroundColor: '#10b981',
-    padding: 16,
-    borderRadius: 12,
-    alignItems: 'center'
   }
 })
 

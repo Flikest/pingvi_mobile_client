@@ -67,9 +67,11 @@ export type UserProfile = {
   is_my: boolean
   avatar: string[]
 	email: string
+  description: string
   phone_number: string
   profile_status: string
   risk_profile: string
+  two_factor_enabled: boolean,
   is_private: boolean
   created_at: string
   updated_at: string

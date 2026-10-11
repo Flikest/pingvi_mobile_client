@@ -1,10 +1,12 @@
 import { ActionModal, modalType } from "@/components/ui/modals/ActionModal";
+import '@/polyfills';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { useFonts } from "expo-font";
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from "react";
 import { Alert, Platform, Text, View } from "react-native";
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import 'react-native-get-random-values';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import SystemNavigationBar from 'react-native-system-navigation-bar';
 import { ChatView } from "../components/ui/chatView/ChatView";
@@ -44,7 +46,10 @@ const App = () => {
 
   useEffect(() => {
     if (Platform.OS === 'android') {
-      SystemNavigationBar.stickyImmersive();
+      // Библиотека может отклонить промис с "current activity is null", если
+      // нативный Activity ещё не готов — гасим отклонение, чтобы не было
+      // необёрнутого unhandled promise rejection.
+      SystemNavigationBar.stickyImmersive().catch(() => {});
     }
   }, [])
 
@@ -60,7 +65,7 @@ const App = () => {
 
   const fetchChats = async () => {
     try {
-      await new Promise(resolve => setTimeout(resolve, 500));
+      await new Promise(resolve => setTimeout(resolve, 1000));
       setCommunities(mockCommunitiesData);
     } catch (error) {
       console.error(error);

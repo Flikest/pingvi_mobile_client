@@ -5,6 +5,10 @@ import { JSX } from "react/jsx-runtime";
 import { Bars } from "../../../assets/svg/bars";
 import { EmptyCandle } from "../../../assets/svg/emptyСandles";
 import { JapaneseCandles } from "../../../assets/svg/japaneseCandles";
+import { useAnchoredDropdown } from "./useAnchoredDropdown";
+
+/** minWidth выпадающей панели — по нему же хук считает её фактическую ширину. */
+const PANEL_MIN_WIDTH = 150;
 
 export enum ChartType {
     BARS = "bars",
@@ -30,11 +34,12 @@ interface DropdownChartTypeProps {
 
 export const DropdownChartType = ({ onTypeChange }: DropdownChartTypeProps) => {
     const [value, setValue] = useState(data[1].value);
+    const { anchorRef, handleFocus, panelOffset } = useAnchoredDropdown(PANEL_MIN_WIDTH);
     
     const selectedItem = data.find(item => item.value === value);
 
     return (
-        <View style={styles.container}>
+        <View ref={anchorRef} style={styles.container} onLayout={handleFocus}>
             <Dropdown
                 style={styles.dropdown}
                 placeholderStyle={styles.placeholderStyle}
@@ -48,8 +53,9 @@ export const DropdownChartType = ({ onTypeChange }: DropdownChartTypeProps) => {
                     setValue(item.value);
                     onTypeChange(item.value);
                 }}
+                onFocus={handleFocus}
                 maxHeight={300}
-                containerStyle={styles.dropdownContainer}
+                containerStyle={[styles.dropdownContainer, panelOffset]}
                 itemContainerStyle={styles.itemContainer}
                 activeColor="#2a323d"
                 renderLeftIcon={() => (
@@ -101,8 +107,7 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderColor: '#2a323d',
         overflow: 'hidden',
-        marginTop: 4,
-        minWidth: 150,
+        minWidth: PANEL_MIN_WIDTH,
     },
     itemContainer: {
         backgroundColor: '#1e252f',

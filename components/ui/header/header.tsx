@@ -12,7 +12,7 @@ export function Header() {
 
     return (
         <>
-            <View style={[headerStyles.headerContainer, { paddingTop: insets.top + 8 }]}>
+            <View style={[headerStyles.headerContainer, { paddingTop: insets.top }]}>
                 <View style={headerStyles.headerContent}>
                     <TouchableOpacity 
                         activeOpacity={0.7}

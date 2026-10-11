@@ -5,7 +5,7 @@ import { PersonalChat } from '@/dto/personalChat';
 import { Topic } from '@/dto/topics';
 import Clipboard from '@react-native-clipboard/clipboard';
 import dayjs from "dayjs";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     Alert,
     Animated,
@@ -26,6 +26,7 @@ import { useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useChannelMembers } from "../../../store/useChannelMembers";
 import { useReactionsInChat } from "../../../store/useReactions";
+import { useSharedChartStore, SharedChartEntry } from "../../../store/useSharedChartStore";
 import { useUsersInChat } from "../../../store/useUsersInChat";
 import { MessageInfoPopup } from "../modals/MessageInfo";
 import { ChatInfoFormation } from "./ChatInfoFormation";
@@ -34,11 +35,15 @@ import { HeaderFormation } from "./HeaderFormation";
 import { Block, InputFormation } from "./InputFormation";
 import { MessageItem } from "./MessageItem";
 import { TopicsDrawer } from "./TopicsDrawer";
-import { CHANNEL_TOPICS, CURRENT_USER_ID } from "./types";
+import { blockType, CHANNEL_TOPICS, CURRENT_USER_ID } from "./types";
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const DRAWER_WIDTH = SCREEN_WIDTH * 0.8;
 const HEADER_HEIGHT = 80;
+
+type ListItem =
+    | { type: 'message'; key: string; msg: Message }
+    | { type: 'date'; key: string; date: string };
 
 export function ChatView(props: {
     type: 'personal_chat' | 'group' | 'channel',
@@ -63,6 +68,7 @@ export function ChatView(props: {
     
     const [isScrolling, setIsScrolling] = useState(false);
     const [isAtBottom, setIsAtBottom] = useState(true);
+    const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
 
     const [popupPosition, setPopupPosition] = useState({ x: 0, y: 0 });
     const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
@@ -90,7 +96,65 @@ export function ChatView(props: {
     const reactions = useReactionsInChat((state) => state.reactions)
 
     const flatListRef = useRef<FlatList>(null);
+    // Флаг: после отправки сообщения нужно проскроллить список к началу (offset 0)
+    const pendingScrollToTopRef = useRef(false);
+    const scrollRafRef = useRef<number | null>(null);
     // const initialScrollDone = useRef(false); // Больше не используется
+    const listItemsRef = useRef<ListItem[]>([]);
+    const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    // --- Графики, отправленные с coin-page (кнопка «поделиться») ---
+    // Привязка идёт к id community, а НЕ к selectedTopicId: топик одинаков для
+    // всех чатов (CHANNEL_TOPICS[0].id), из-за чего сообщение попадало бы во все
+    // чаты сразу. Выбор конкретных чатов делает пользователь в ShareChartModal.
+    const communityId = props.community.id;
+
+    const sharedCharts = useSharedChartStore((state) => state.sharedCharts);
+
+    const buildSharedChartMessage = useCallback((entry: SharedChartEntry): Message => ({
+        id: entry.chart.id,
+        chat_id: entry.chatId,
+        sender_id: CURRENT_USER_ID,
+        message: JSON.stringify([{
+            type: blockType.InvestChart,
+            message: entry.chart.data,
+            chartType: entry.chart.chartType,
+            symbol: entry.chart.symbol,
+            timeframe: entry.chart.timeframe,
+        }]),
+        is_my: true,
+        is_system: false,
+        reply_to_id: "",
+        created_at: entry.chart.createdAt,
+        updated_at: "",
+    }), []);
+
+    // Сообщения-графики текущего чата. Живут в глобальном сторе, поэтому
+    // переживают перезагрузку списка моками (loadMessages) и переоткрытие чата.
+    const sharedChartMessages = useMemo(
+        () => sharedCharts
+            .filter((entry) => entry.chatId === communityId)
+            .map(buildSharedChartMessage),
+        [sharedCharts, communityId, buildSharedChartMessage],
+    );
+
+    // Подмешиваем графики в локальный список с дедупликацией по id.
+    // Зависимость от messages нужна, чтобы вернуть их после каждой перезагрузки
+    // списка: loadMessages перезаписывает state моками без графиков.
+    useEffect(() => {
+        if (sharedChartMessages.length === 0) return;
+
+        const existingIds = new Set(messages.map((msg) => msg.id));
+        const missing = sharedChartMessages.filter((msg) => !existingIds.has(msg.id));
+        if (missing.length === 0) return;
+
+        pendingScrollToTopRef.current = true;
+        setMessages((prev) => {
+            const prevIds = new Set(prev.map((msg) => msg.id));
+            const toAdd = sharedChartMessages.filter((msg) => !prevIds.has(msg.id));
+            return toAdd.length > 0 ? [...toAdd, ...prev] : prev;
+        });
+    }, [sharedChartMessages, messages]);
 
     const scrollToEnd = (animated = false) => {
         if (!flatListRef.current || messages.length === 0) return;
@@ -114,11 +178,17 @@ export function ChatView(props: {
 
     useEffect(() => {
         if (messages.length > 0) {
-            setTimeout(() => {
-                scrollToEnd(false);
-            }, 100);
+            
         }
     }, [messages]);
+
+    useEffect(() => {
+        return () => {
+            if (highlightTimerRef.current) {
+                clearTimeout(highlightTimerRef.current);
+            }
+        };
+    }, []);
 
     useEffect(() => {
         console.log('📝 Messages updated:', messages.map(m => ({ id: m.id, updated_at: m.updated_at })));
@@ -169,10 +239,7 @@ export function ChatView(props: {
                 loadChannelMembersAndRoles();
                 loadReaction();
                 loadMessages();
-                // Прокрутка до конца без анимации после загрузки всех данных
-                setTimeout(() => {
-                    scrollToEnd(false);
-                }, 150);
+                
             }, 100);
         }
     };
@@ -434,6 +501,9 @@ export function ChatView(props: {
 
     const loadMessages = () => {
         setMessages([
+            // Графики, отправленные с coin-page: подмешиваем при каждой загрузке,
+            // иначе перезапись списка моками «сотрёт» их
+            ...sharedChartMessages,
             {
                 id: "000001",
                 chat_id: selectedTopicId || props.community.id,
@@ -485,7 +555,7 @@ export function ChatView(props: {
                 is_my: false,
                 is_system: false,
                 reply_to_id: "",
-                created_at: new Date(2001, 8, 11, 13, 15).getTime().toString(),
+                created_at: Date.now().toString(),
                 updated_at: "",
             },
             {
@@ -496,7 +566,7 @@ export function ChatView(props: {
                 is_my: false,
                 is_system: false,
                 reply_to_id: "",
-                created_at: new Date(2001, 8, 11, 13, 23).getTime().toString(),
+                created_at: Date.now().toString(),
                 updated_at: "",
             },
             {
@@ -507,7 +577,7 @@ export function ChatView(props: {
                 is_my: false,
                 is_system: false,
                 reply_to_id: "",
-                created_at: new Date(2001, 8, 11, 13, 25).getTime().toString(),
+                created_at: Date.now().toString(),
                 updated_at: "",
             },
             {
@@ -591,7 +661,7 @@ export function ChatView(props: {
                         type: "invest chart",
                     },
                 ]),
-                is_my: true,
+                is_my: false,
                 is_system: false,
                 reply_to_id: "",
                 created_at: Date.now().toString(),
@@ -661,7 +731,6 @@ export function ChatView(props: {
                 updated_at: "",
             },
         ]);
-        
     };
 
     const selectTopic = (topicId: string) => {
@@ -727,10 +796,6 @@ export function ChatView(props: {
         const color = props.type === "channel" ? getRoleColor(message.sender_id) : null;
         setReplyRoleColor(color);
         
-        // Убрана автоматическая прокрутка при ответе на сообщение
-        // if (!isAtBottom) {
-        //     setTimeout(scrollToEnd, 100);
-        // }
     };
 
     const cancelReply = () => {
@@ -761,10 +826,6 @@ export function ChatView(props: {
                 if (ref) ref.close();
             });
             
-            // Убрана автоматическая прокрутка при начале редактирования
-            // setTimeout(() => {
-            //     scrollToEnd(true);
-            // }, 200);
             
         } catch (error) {
             console.error('❌ Error parsing message for edit:', error);
@@ -846,11 +907,6 @@ export function ChatView(props: {
         });
 
         cancelEdit();
-
-        // Убрана автоматическая прокрутка после редактирования сообщения
-        // setTimeout(() => {
-        //     scrollToEnd(true);
-        // }, 100);
     };
 
 
@@ -890,7 +946,7 @@ export function ChatView(props: {
         return directories;
     };
 
-    const groupMessagesByDate = (messages: Message[]) => {
+    const buildListItems = (messages: Message[]): ListItem[] => {
         const groups: { [key: string]: Message[] } = {};
 
         messages.forEach(message => {
@@ -901,8 +957,54 @@ export function ChatView(props: {
             groups[date].push(message);
         });
 
-        return Object.entries(groups).sort((a, b) => a[0].localeCompare(b[0]));
+        const items: ListItem[] = [];
+
+        Object.entries(groups)
+            .sort((a, b) => a[0].localeCompare(b[0]))
+            .forEach(([date, dateMessages]) => {
+                dateMessages.forEach(msg => items.push({ type: 'message', key: msg.id, msg }));
+                items.push({ type: 'date', key: `date-${date}`, date });
+            });
+
+        return items;
     };
+
+    const listItems = useMemo(() => buildListItems(messages), [messages]);
+
+    useEffect(() => {
+        listItemsRef.current = listItems;
+    }, [listItems]);
+
+    // После отправки сообщения скроллим инвертированный список к началу (offset 0),
+    // где теперь находится только что отправленное сообщение.
+    // pendingScrollToTopRef выставляется в onSendMessage до обновления messages,
+    // поэтому этот effect гарантированно срабатывает после добавления нового элемента.
+    useEffect(() => {
+        if (!pendingScrollToTopRef.current) return;
+        pendingScrollToTopRef.current = false;
+
+        const scrollToTop = () => {
+            try {
+                flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+                setIsAtBottom(true);
+            } catch (error) {
+                console.error(error);
+            }
+        };
+
+        // Двойной rAF: первый — дождаться коммита layout нового элемента,
+        // второй — вызвать scrollToOffset, когда FlatList уже знает его размеры
+        const raf1 = requestAnimationFrame(() => {
+            const raf2 = requestAnimationFrame(scrollToTop);
+            scrollRafRef.current = raf2;
+        });
+        scrollRafRef.current = raf1;
+
+        return () => {
+            if (scrollRafRef.current) cancelAnimationFrame(scrollRafRef.current);
+            scrollRafRef.current = null;
+        };
+    }, [listItems]);
 
     const onSendMessage = (blocks: any[]) => {
         const newMessage: Message = {
@@ -917,18 +1019,27 @@ export function ChatView(props: {
             updated_at: "",
         };
 
-        setMessages(prev => [...prev, newMessage]);
-        cancelReply();
-        // Прокрутка до конца без анимации после отправки сообщения
-        setTimeout(() => {
-            scrollToEnd(false);
-        }, 50);
+        setMessages(prev => [newMessage, ...prev]);
+
+        // Отмечаем, что после рендера нового сообщения нужно проскроллить к началу
+        pendingScrollToTopRef.current = true;
     };
 
-    const onScrollToIndexFailed = () => {
-        // Убрана автоматическая прокрутка при ошибке скролла
-        // setTimeout(scrollToEnd, 100);
-    };
+    const onScrollToIndexFailed = useCallback((info: { index: number }) => {
+        // Если целевое сообщение ещё не отрендерено (виртуализация),
+        // повторяем попытку скролла после того, как FlatList отрисует окно
+        const retry = (delay: number) => {
+            setTimeout(() => {
+                try {
+                    flatListRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5, animated: true });
+                } catch {
+                    
+                }
+            }, delay);
+        };
+        retry(250);
+        retry(700);
+    }, []);
     
     const closePopup = useCallback(() => {
         opacity.value = withTiming(0, { duration: 200 });
@@ -993,6 +1104,33 @@ export function ChatView(props: {
         openMessagePopup(event, message);
     }, [isPopupVisible, closePopup, openMessagePopup]);
 
+    // Скроллит список к сообщению по его id (по клику на reply-блок) и подсвечивает его
+    const scrollToMessage = useCallback((messageId: string) => {
+        // closePopup идемпотентен — закрывает popup, если он был открыт
+        closePopup();
+
+        const targetIndex = listItemsRef.current.findIndex(item => item.type === 'message' && item.key === messageId);
+        if (targetIndex === -1) {
+            return;
+        }
+
+        try {
+            flatListRef.current?.scrollToIndex({ index: targetIndex, viewPosition: 0.5, animated: true });
+        } catch {
+            // сбой виртуализации обработает onScrollToIndexFailed
+        }
+
+        if (highlightTimerRef.current) {
+            clearTimeout(highlightTimerRef.current);
+        }
+        // Сброс перед установкой, чтобы анимация перезапустилась при повторном клике на тот же reply
+        setHighlightedMessageId(null);
+        requestAnimationFrame(() => {
+            setHighlightedMessageId(messageId);
+        });
+        highlightTimerRef.current = setTimeout(() => setHighlightedMessageId(null), 1600);
+    }, [closePopup]);
+
     const handleReactionSelect = (emoji: string) => {
         closePopup();
     };
@@ -1031,6 +1169,7 @@ export function ChatView(props: {
             style={styles.messagePressable}
         >
             <MessageItem
+                key={msg.id}
                 item={msg}
                 reactions={messageReactions}
                 avatar={user?.avatar?.[0]}
@@ -1040,7 +1179,8 @@ export function ChatView(props: {
                 replyMessage={replyMsg}
                 replyUserName={replyUserName}
                 replyRoleColor={replyRoleColorValue}
-                key={msg.id}
+                isHighlighted={highlightedMessageId === msg.id}
+                onReplyPress={msg.reply_to_id ? () => scrollToMessage(msg.reply_to_id) : undefined}
             />
         </TouchableOpacity>
     );
@@ -1097,14 +1237,14 @@ export function ChatView(props: {
         </Swipeable>
     );
 
-    }, [handleMessagePress, reactions, usersInChat, messages]);
+    }, [handleMessagePress, reactions, usersInChat, messages, highlightedMessageId, scrollToMessage]);
 
-    const renderItem = ({ item: [date, dateMessages] }: { item: [string, Message[]] }) => (
-        <>
-            <DateSeparator date={date} />
-            {dateMessages.map((msg: Message) => renderMessage(msg))}
-        </>
-    );
+    const renderListItem = useCallback(({ item }: { item: ListItem }) => {
+        if (item.type === 'date') {
+            return <DateSeparator date={item.date} />;
+        }
+        return renderMessage(item.msg);
+    }, [renderMessage]);
 
     return (
         <KeyboardAvoidingView
@@ -1122,38 +1262,29 @@ export function ChatView(props: {
                         topic={currentTopic}
                         onBack={props.onBack}
                         onOpenTopics={props.type === "channel" ? openDrawer : undefined}
+                        onSearch={() => console.log('Search')}
+                        onSettings={() => console.log('Settings')}
+                        onClearChat={() => console.log('Clear Chat')}
+                        onDeleteChannel={() => console.log('Delete Channel')}
                     />
                 </View>
 
                 <View style={styles.listWrapper}>
                     <FlatList
                         ref={flatListRef}
-                        data={groupMessagesByDate(messages)}
-                        renderItem={renderItem}
-                        keyExtractor={([date]) => date}
+                        data={listItems}
+                        renderItem={renderListItem}
+                        keyExtractor={(item) => item.key}
                         contentContainerStyle={styles.listContent}
                         scrollEnabled={true}
                         nestedScrollEnabled={true}
+                        keyboardDismissMode="none"
                         showsVerticalScrollIndicator={false}
                         style={{ flex: 1, backgroundColor: '#0a0c10' }}
                         maintainVisibleContentPosition={{
                             minIndexForVisible: 0,
                         }}
                         onScrollToIndexFailed={onScrollToIndexFailed}
-                        // Убрана автоматическая прокрутка при изменении размера контента
-                        // onContentSizeChange={() => {
-                        //     if (messages.length > 0 && !initialScrollDone.current) {
-                        //         initialScrollDone.current = true;
-                        //         setTimeout(scrollToEnd, 100);
-                        //     }
-                        // }}
-                        // Убрана автоматическая прокрутка при layout
-                        // onLayout={() => {
-                        //     if (messages.length > 0 && !initialScrollDone.current) {
-                        //         initialScrollDone.current = true;
-                        //         setTimeout(scrollToEnd, 100);
-                        //     }
-                        // }}
                         onScrollBeginDrag={() => {
                             setIsScrolling(true);
                             if (isPopupVisible) closePopup();
@@ -1171,6 +1302,7 @@ export function ChatView(props: {
                         maxToRenderPerBatch={10}
                         windowSize={10}
                         removeClippedSubviews={Platform.OS === 'android'}
+                        inverted
                     />
                 </View>
 
@@ -1195,6 +1327,7 @@ export function ChatView(props: {
                             editMessageData={editMessageData}
                             onCancelEdit={cancelEdit}
                             permissionsToChat={"111111"}
+                            headerHeight={HEADER_HEIGHT}
                         />
                     </KeyboardAvoidingView>
                 </View>

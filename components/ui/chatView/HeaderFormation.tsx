@@ -1,3 +1,7 @@
+import { Channel } from '@/dto/channels';
+import { Group } from '@/dto/group';
+import { PersonalChat } from '@/dto/personalChat';
+import { Topic } from '@/dto/topics';
 import { Ionicons } from '@expo/vector-icons';
 import AntDesign from '@expo/vector-icons/AntDesign';
 import Entypo from '@expo/vector-icons/Entypo';
@@ -5,8 +9,8 @@ import Feather from '@expo/vector-icons/Feather';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import React, { useState } from "react";
 import { Image, Pressable, StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { Channel, Group, PersonalChat, Topic } from "../../../dto/messenger";
 import { useUsersInChat } from "../../../store/useUsersInChat";
+import { BurgerMenuChat } from '../dropdown/DropdownChat';
 import { ImageView } from '../imageView/imageView';
 
 export function HeaderFormation(props: {
@@ -18,9 +22,18 @@ export function HeaderFormation(props: {
     openChatInfo: () => void
     onBack?: () => void;
     onOpenTopics?: () => void;
+    // Добавляем колбэки для меню
+    onSearch?: () => void;
+    onSettings?: () => void;
+    onClearChat?: () => void;
+    onDeleteChannel?: () => void;
+    onBlock?: () => void;
+    onDeleteChat?: () => void;
 }) {
     const [imageViewerVisible, setImageViewerVisible] = useState<boolean>(false);
     const usersInChat = useUsersInChat((state) => state.usersInChat);
+
+    const [dropdownVisible, setDropdownVisible] = useState<boolean>(false)
 
     const getChannelName = () => {
         if (props.type === "channel") {
@@ -39,6 +52,23 @@ export function HeaderFormation(props: {
         return "Chat";
     };
 
+    const getHeaderName = () => {
+        const name = getChannelName();
+        if (!name) return name;
+        
+        const isChannel = props.type === "channel";
+        const maxLength = isChannel ? 15 : 14;
+
+        if (isChannel) {
+          return name;
+        }      
+        
+        if (name.length <= maxLength) {
+          return name;
+        }
+      
+        return name.substring(0, maxLength - 3) + "...";
+    };
     const getAvatar = () => {
         if (props.type === "channel") {
             const channel = props.community as Channel;
@@ -59,80 +89,106 @@ export function HeaderFormation(props: {
     const imageUrl = Array.isArray(avatarUrl) ? avatarUrl[0] : avatarUrl;
 
     return (
-        <View style={styles.header}>
-            <View style={styles.headerLeft}>
-                <Pressable onPress={() => setImageViewerVisible(true)}>
-                    <View style={styles.avatarWrapper}>
-                        <Image
-                            source={{ uri: imageUrl }}
-                            style={styles.avatar}
-                        />
-                    </View>
-                </Pressable>
-                
-                <TouchableOpacity
-                    onPress={props.openChatInfo}
-                >
-                    <View style={styles.headerInfo}>
-                        <Text style={styles.headerTitle}>{getChannelName()}</Text>
-                        {props.type === "channel" && props.topic && props.topic.topic_type === "text" && (
-                            <Text style={styles.topicName} numberOfLines={1}>
-                                <AntDesign name="message" size={13} color="white" />
-                                {` ${props.topic.name}`}
-                            </Text>
-                        )}
+        <>
+            <View style={styles.header}>
+                <View style={styles.headerLeft}>
+                    <TouchableOpacity
+                        style={styles.backButton}
+                        onPress={() => props.onBack?.()}
+                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                        activeOpacity={0.7}
+                    >
+                        <Ionicons name="chevron-back" size={26} color="#ffffff" />
+                    </TouchableOpacity>
+                    <Pressable onPress={() => setImageViewerVisible(true)}>
+                        <View style={styles.avatarWrapper}>
+                            <Image
+                                source={{ uri: imageUrl }}
+                                style={styles.avatar}
+                            />
+                        </View>
+                    </Pressable>
+                    
+                    <TouchableOpacity
+                        onPress={props.openChatInfo}
+                    >
+                        <View style={styles.headerInfo}>
+                            <Text style={styles.headerTitle} numberOfLines={1}>{getHeaderName()}</Text>
+                            {props.type === "channel" && props.topic && props.topic.topic_type === "text" && (
+                                <Text style={styles.topicName} numberOfLines={1}>
+                                    <AntDesign name="message" size={13} color="white" />
+                                    {` ${props.topic.name}`}
+                                </Text>
+                            )}
 
-                        {props.type === "channel" && props.topic && props.topic.topic_type === "voice" && (
-                            <Text style={styles.topicName} numberOfLines={1}>
-                               <FontAwesome name="microphone" size={13} color="white"  />
-                                {` ${props.topic.name}`}
-                            </Text>
-                        )}
+                            {props.type === "channel" && props.topic && props.topic.topic_type === "voice" && (
+                                <Text style={styles.topicName} numberOfLines={1}>
+                                   <FontAwesome name="microphone" size={13} color="white"  />
+                                    {` ${props.topic.name}`}
+                                </Text>
+                            )}
 
-                        {props.type === "personal_chat" && (
-                            <View style={styles.statusContainer}>
-                                <View style={styles.onlineDot} />
-                                <Text style={styles.userStatus}>онлайн</Text>
-                            </View>
-                        )}
-                    </View>
-                </TouchableOpacity>
+                            {props.type === "personal_chat" && (
+                                <View style={styles.statusContainer}>
+                                    <View style={styles.onlineDot} />
+                                    <Text style={styles.userStatus}>online</Text>
+                                </View>
+                            )}
+                        </View>
+                    </TouchableOpacity>
                 </View>
 
-            
-
-            <View style={styles.headerRight}>
-                {props.type !== "channel" ? (
-                    <TouchableOpacity style={styles.headerIconButtonTransparent}>
-                        <Ionicons name="call" size={21} color="#ffffff" />
-                    </TouchableOpacity>
-                ) : (
+                <View style={styles.headerRight}>
+                    {props.type !== "channel" ? (
+                        <TouchableOpacity style={styles.headerIconButtonTransparent}>
+                            <Ionicons name="call" size={21} color="#ffffff" />
+                        </TouchableOpacity>
+                    ) : (
+                        <TouchableOpacity 
+                            style={styles.headerIconButtonTransparent}
+                            onPress={props.onOpenTopics}
+                        >
+                            <Ionicons name="layers" size={21} color="#ffffff" />
+                        </TouchableOpacity>
+                    )}
+                    
+                    {props.type !== "channel" ? (
+                        <TouchableOpacity style={styles.headerIconButtonTransparent}>
+                            <Feather name="video" size={21} color="#ffff" />
+                        </TouchableOpacity>
+                    ) : null}
+                    
                     <TouchableOpacity 
-                        style={styles.headerIconButtonTransparent}
-                        onPress={props.onOpenTopics}
+                        style={styles.headerIconButtonTransparent} 
+                        onPress={() => setDropdownVisible(!dropdownVisible)}
                     >
-                        <Ionicons name="layers" size={21} color="#ffffff" />
+                        <Entypo name="menu" size={24} color="white" />
                     </TouchableOpacity>
-                )}
-                
-                {props.type !== "channel" ? (
-                    <TouchableOpacity style={styles.headerIconButtonTransparent}>
-                        <Feather name="video" size={21} color="#ffff" />
-                    </TouchableOpacity>
-                ) : null}
-                
-                <TouchableOpacity style={styles.headerIconButtonTransparent}>
-                    <Entypo name="menu" size={24} color="white" />
-                    {props.permission?.slice(0, 3).includes("1") || props.permission?.at(-1) === "1" ? null : null}
-                </TouchableOpacity>
+                </View>
             </View>
+
+            {/* Рендерим меню как overlay поверх всего */}
+            {dropdownVisible && (
+                <View style={styles.dropdownOverlay}>
+                    <BurgerMenuChat 
+                        communityType={props.type}
+                        onSearch={props.onSearch}
+                        onSettings={props.onSettings}
+                        onClearChat={props.onClearChat}
+                        onDeleteChannel={props.onDeleteChannel}
+                        onBlock={props.onBlock}
+                        onDeleteChat={props.onDeleteChat}
+                        onClose={() => setDropdownVisible(false)}
+                    />
+                </View>
+            )}
 
             <ImageView 
                 urls={[imageUrl]}
                 visible={imageViewerVisible} 
                 onClose={() => setImageViewerVisible(false)}
             />
-        </View>
+        </>
     );
 }
 
@@ -148,6 +204,7 @@ const styles = StyleSheet.create({
         borderBottomWidth: 1,
         borderBottomColor: 'rgba(78, 205, 196, 0.1)',
         elevation: 5,
+        zIndex: 1,
     },
     
     headerLeft: {
@@ -155,7 +212,17 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         flex: 1,
     },
-    
+
+    backButton: {
+        width: 32,
+        height: 48,
+        marginLeft: -6,
+        marginRight: 8,
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: 'transparent',
+    },
+
     avatarWrapper: {
         position: 'relative',
         marginRight: 12,
@@ -228,5 +295,14 @@ const styles = StyleSheet.create({
         backgroundColor: 'transparent',
         borderWidth: 0,
         borderColor: 'transparent',
+    },
+    
+    dropdownOverlay: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        zIndex: 999,
     },
 });

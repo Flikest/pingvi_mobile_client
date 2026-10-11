@@ -14,12 +14,11 @@ interface VideoRingPlayerProps {
 }
 
 export default function VideoRingPlayer({ uri }: VideoRingPlayerProps) {
-  // Локальный стейт отслеживания звука
   const [isVoiceActive, setIsVoiceActive] = useState<boolean>(false);
 
   const player = useVideoPlayer(uri, (playerInstance) => {
     playerInstance.loop = true;
-    playerInstance.muted = true; // По умолчанию кружок крутится без звука
+    playerInstance.muted = true;
     playerInstance.play();
   });
 
@@ -108,7 +107,7 @@ export default function VideoRingPlayer({ uri }: VideoRingPlayerProps) {
         <GestureDetector gesture={combinedGestures}>
           <View style={[styles.ringContainer, borderProgressStyle]}>
             <View style={styles.videoWrapper}>
-              <VideoView style={styles.video} player={player} nativeControls={false} />
+              <VideoView style={styles.video} player={player} nativeControls={false} contentFit="cover" />
 
               {isVideoLoading && (
                 <View style={styles.loadingOverlay}>
@@ -164,6 +163,7 @@ export default function VideoRingPlayer({ uri }: VideoRingPlayerProps) {
                 player={player}
                 nativeControls={false}
                 allowsFullscreen={false}
+                contentFit="cover"
               />
             </View>
           </View>
@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
     height: RING_SIZE,
     borderRadius: RING_SIZE / 2,
     borderWidth: 3,
-    padding: 2, // Прослойка между прогресс-бордером и видео
+    padding: 2,
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: '#000',

@@ -2,13 +2,13 @@ import {
     Group,
     Line,
     Text,
-    useFont
 } from "@shopify/react-native-skia";
 import dayjs from "dayjs";
-import React, { useMemo } from "react";
-import { SharedValue } from "react-native-reanimated";
+import React, { useCallback, useMemo, useState } from "react";
+import { runOnJS, SharedValue, useAnimatedReaction } from "react-native-reanimated";
 import { CandleDataset } from "../../../dto/dto";
 import { timeToBarX } from "./chartLayout";
+import { useChartFont } from "./useChartFont";
 
 const getTimeFormat = (timeframe: string): string => {
     switch(timeframe) {
@@ -182,7 +182,35 @@ export function DatesBar(props: {
     barInterval: number;
 }) {
     const fontSize = 10;
-    const font = useFont(require('@/assets/fonts/Eitai.otf'), fontSize);
+    // useChartFont (а не useFont из Skia): грузит шрифт с ретраями и кэшем.
+    // Вызов useFont(fontSize) передал бы размер как ИСТОЧНИК шрифта —
+    // typeface остался бы null и подписи дат не появился бы никогда.
+    const font = useChartFont(fontSize);
+
+    // Зум (scaleX) отслеживаем реактивно: на JS пересчитываются только
+    // counter-масштаб глифов и фильтр близости меток. Позиции считает
+    // группа канваса на UI-потоке (translateX + scaleX) — метки двигаются
+    // единым целым со свечами; панорамирование вовсе без JS-перерисовок.
+    const [viewportTick, setViewportTick] = useState(0);
+    const bumpViewport = useCallback(() => {
+        setViewportTick((tick) => tick + 1);
+    }, []);
+
+    useAnimatedReaction(
+        () => props.scaleX?.value ?? 1,
+        (current, previous) => {
+            if (previous != null && current === previous) {
+                return;
+            }
+            runOnJS(bumpViewport)();
+        },
+        [props.scaleX]
+    );
+
+    // viewportTick участвует только как триггер перерисовки на каждый кадр зума
+    void viewportTick;
+
+    const currentScale = props.scaleX?.value ?? 1;
     
     const allLabels = useMemo(() => {
         return props.data.map((bar, index) => {
@@ -220,14 +248,23 @@ export function DatesBar(props: {
     const barStep = props.candleWidth + props.spacing;
 
     const indexToPositionX = (time: number) => {
+        // Мировая координата: позицию двигает группа канваса
+        // (translateX + scaleX) на UI-потоке — метки идут единым целым
+        // со свечами, без задержек JS
         return timeToBarX(time, props.timeOrigin, props.barInterval, barStep) + props.candleWidth / 2;
     };
-    
-    if (!font) {
-        return null;
-    }
 
-    const currentScale = props.scaleX?.value ?? 1;
+    // Counter-масштаб вокруг якоря метки: внешняя группа умножает всё на scaleX,
+    // вложенная делит — глифы и штрихи рисуются в исходном размере, а позиция
+    // (якорь) проходит без изменений: screen = anchor * scaleX + cameraX
+    const invScaleX = 1 / (currentScale || 1);
+    const counterX = (anchorX: number) => [
+        { translateX: anchorX * (1 - invScaleX) },
+        { scaleX: invScaleX },
+    ];
+    
+    // Пока шрифт не загружен, компонент не исчезает целиком: вертикальные
+    // линии сетки рисуются сразу, а сами даты появляются автоматически.
     const effectiveBarWidth = (props.candleWidth + props.spacing) * currentScale;
     const interval = getOptimalInterval(effectiveBarWidth, props.timeframe);
     
@@ -249,6 +286,8 @@ export function DatesBar(props: {
             majorItems.push({
                 ...item,
                 x,
+                // Экранные пиксели для фильтра близости меток при зуме
+                xScreen: x * currentScale,
                 textWidth: item.text.length * 6,
                 isMandatory,
             });
@@ -256,6 +295,7 @@ export function DatesBar(props: {
             minorItems.push({
                 ...item,
                 x,
+                xScreen: x * currentScale,
                 textWidth: item.text.length * 6,
             });
         }
@@ -279,7 +319,8 @@ export function DatesBar(props: {
         }
         
         const lastItem = visibleItems[visibleItems.length - 1];
-        const distance = item.x - lastItem.x;
+        // Расстояние — в экранных пикселях (xScreen); рисуем по мировому x
+        const distance = item.xScreen - lastItem.xScreen;
         
         if (distance >= minDistance) {
             visibleItems.push(item);
@@ -296,14 +337,17 @@ export function DatesBar(props: {
                 const finalFontSize = isNarrow ? 8 : (item.tier === "major" ? 11 : 9);
                 
                 return (
-                    <Group key={`group-${item.index}-${i}`}>
-                        <Text
-                            x={item.x - item.textWidth / 2}
-                            y={props.canvasHeight - finalFontSize}
-                            text={item.text}
-                            font={font}
-                            color={item.tier === "major" ? "#ffffff" : "#9CA3AF"}
-                        />
+                    <Group key={`group-${item.index}-${i}`} transform={counterX(item.x)}>
+                        {font && (
+                            <Text
+                                x={item.x - item.textWidth / 2}
+                                y={props.canvasHeight - finalFontSize}
+                                text={item.text}
+                                font={font}
+                                color={item.tier === "major" ? "#ffffff" : "#9CA3AF"}
+                            />
+                        )}
+
                         <Line
                             p1={{ x: item.x, y: 0 }}
                             p2={{ x: item.x, y: props.chartHeight - props.bottomPadding }}

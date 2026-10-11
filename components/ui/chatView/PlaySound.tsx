@@ -9,7 +9,7 @@ interface VoiceMessagePlayerProps {
   messageId?: string;
 }
 
-const BARS_COUNT = 25;
+const BARS_COUNT = 32;
 const WAVEFORM_WIDTH = 120; 
 
 export default function VoiceMessagePlayer({ uri, messageId }: VoiceMessagePlayerProps) {
@@ -121,6 +121,30 @@ export default function VoiceMessagePlayer({ uri, messageId }: VoiceMessagePlaye
   useEffect(() => {
     return () => { if (sound) sound.unloadAsync(); };
   }, [sound]);
+
+  // Предзагрузка длительности: до первого воспроизведения sound не создаётся и
+  // durationMillis неизвестен (показывалось 00:00). Создаём временный звук без
+  // воспроизведения, считываем durationMillis из статуса и сразу выгружаем его.
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadDuration = async () => {
+      try {
+        const { sound: probeSound } = await Audio.Sound.createAsync({ uri }, { shouldPlay: false });
+        const status = await probeSound.getStatusAsync();
+        if (!cancelled && status.isLoaded && status.durationMillis) {
+          setDuration(status.durationMillis);
+        }
+        await probeSound.unloadAsync();
+      } catch {
+        // Не критично: длительность подтянется из статуса при первом воспроизведении
+      }
+    };
+
+    loadDuration();
+
+    return () => { cancelled = true; };
+  }, [uri]);
 
   const formatTime = (millis: number): string => {
     if (!millis || millis <= 0) return "00:00";

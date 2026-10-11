@@ -310,7 +310,7 @@ function formateDate(dateKey: string) {
     }
 }
 
-export function UserInfo(props: { user: UserProfile }) {
+export function UserInfo(props: { user: UserProfile, onEdit: () => void}) {
   return (
     <View style={styles.container}>
       <ScrollView 
@@ -318,7 +318,7 @@ export function UserInfo(props: { user: UserProfile }) {
         contentContainerStyle={styles.scrollContent}
       >
         <View style={styles.profileHeader}>
-          <TouchableOpacity style={styles.settingsButton} onPress={() => {}}>
+          <TouchableOpacity style={styles.settingsButton} onPress={props.onEdit}>
             <Feather name="settings" size={22} color="#c2a521" />
           </TouchableOpacity>
 
@@ -333,7 +333,8 @@ export function UserInfo(props: { user: UserProfile }) {
           </View>
 
           <Text style={styles.userName}>{props.user.name}</Text>
-          <Text style={styles.userId}>ID: {props.user.id}</Text>
+          <Text style={styles.userId}>status: {props.user.profile_status}</Text>
+          <Text style={styles.userId}>description: {props.user.description}</Text>
         </View>
 
         <View style={styles.infoSection}>

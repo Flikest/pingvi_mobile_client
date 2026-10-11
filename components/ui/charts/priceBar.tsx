@@ -1,8 +1,9 @@
-import { DashPathEffect, Group, Line, RoundedRect, Text as SkiaText, useFont } from "@shopify/react-native-skia";
+import { DashPathEffect, Group, Line, RoundedRect, Text as SkiaText } from "@shopify/react-native-skia";
 import { useCallback, useMemo, useState } from "react";
 import { runOnJS, SharedValue, useAnimatedReaction } from "react-native-reanimated";
 import { CandleDataset } from "../../../dto/dto";
 import { PriceCoordinateTransform } from "./priceCoordinateTransform";
+import { measureChartText, useChartFont } from "./useChartFont";
 
 type PriceLabel = {
     price: number;
@@ -11,32 +12,38 @@ type PriceLabel = {
 
 const getOptimalPriceStep = (
     priceRange: number,
-    scaleY: number,
     canvasHeight: number
 ): number => {
-    const effectiveHeight = canvasHeight * scaleY;
-    const targetSpacing = 45;
-    const maxLabels = Math.floor(effectiveHeight / targetSpacing);
+    // Метки контра-скалируются вокруг якоря (counterY), поэтому кегль и расстояние
+    // между метками всегда читаются в ЭКРАННЫХ пикселях. Плотность считаем от
+    // высоты канваса, а НЕ от canvasHeight * scaleY:
+    //  - при отдалении (scaleY → 0.3) старая формула давала maxLabels = 2…4,
+    //    и на баре оставалось 2–3 метки (при maxLabels === 0 — вообще одна);
+    //  - при приближении (scaleY = 5) метки шли каждые ~9 px и налезали друг
+    //    на друга. Экранная дистанция теперь всегда ≈ targetSpacing.
+    const targetSpacing = 35;
+    const maxLabels = Math.max(Math.floor(canvasHeight / targetSpacing), 1);
     
-    if (maxLabels === 0) return priceRange;
-    
-    let rawStep = priceRange / maxLabels;
+    const rawStep = priceRange / maxLabels;
     
     const magnitude = Math.pow(10, Math.floor(Math.log10(rawStep)));
     const normalized = rawStep / magnitude;
     
+    // Ближайшее «красивое» число (1, 2, 5, 10) по логарифмической середине,
+    // а не округление вверх: кандидат выбирается по границам √2, √10, √50.
+    // Иначе шаг завышался вплоть до 2.5× и количество меток проседало в 2.5 раза.
     let niceStep: number;
-    if (normalized <= 1) {
-        niceStep = 1 * magnitude;
-    } else if (normalized <= 2) {
-        niceStep = 2 * magnitude;
-    } else if (normalized <= 5) {
-        niceStep = 5 * magnitude;
+    if (normalized < Math.SQRT2) {
+        niceStep = 1;
+    } else if (normalized < Math.sqrt(10)) {
+        niceStep = 2;
+    } else if (normalized < Math.sqrt(50)) {
+        niceStep = 5;
     } else {
-        niceStep = 10 * magnitude;
+        niceStep = 10;
     }
     
-    return niceStep;
+    return niceStep * magnitude;
 };
 
 const getDecimalPlaces = (step: number): number => {
@@ -60,7 +67,10 @@ export function PriceBar(props: {
     const padding = 10;
     const fontSize = 11;
     const ITEM_HEIGHT = padding + fontSize + 4;
-    const font = useFont(require('@/assets/fonts/Eitai.otf'), fontSize);
+    // useChartFont (а не useFont из Skia): грузит шрифт с ретраями и кэшем.
+    // Вызов useFont(fontSize) передал бы размер как ИСТОЧНИК шрифта —
+    // typeface остался бы null и подписи цен не появился бы никогда.
+    const font = useChartFont(fontSize);
     const [viewportTick, setViewportTick] = useState(0);
 
     const bumpViewport = useCallback(() => {
@@ -72,9 +82,19 @@ export function PriceBar(props: {
             cameraY: props.cameraY?.value ?? 0,
             scaleY: props.scaleY?.value ?? 1,
         }),
-        () => {
+        (current, previous) => {
+            // Без проверки на равенство реакция срабатывала на КАЖДОМ кадре
+            // (prepare всегда возвращает новый объект) и график перерисовывался
+            // десятки раз в секунду впустую.
+            if (previous
+                && current.cameraY === previous.cameraY
+                && current.scaleY === previous.scaleY) {
+                return;
+            }
+
             runOnJS(bumpViewport)();
-        }
+        },
+        [props.cameraY, props.scaleY]
     );
 
     const priceTransform = useMemo(
@@ -102,13 +122,15 @@ export function PriceBar(props: {
         const extendedMin = minVisiblePrice - buffer;
         const extendedMax = maxVisiblePrice + buffer;
 
-        const step = getOptimalPriceStep(visiblePriceRange, currentScaleY, props.canvasHeight);
+        const step = getOptimalPriceStep(visiblePriceRange, props.canvasHeight);
         const startPrice = Math.floor(extendedMin / step) * step;
         const labels: PriceLabel[] = [];
 
         for (let price = startPrice; price <= extendedMax + step; price += step) {
             labels.push({
                 price,
+                // Мировая координата: позицию двигает группа канваса на UI-потоке
+                // (кадр в кадр со свечами), а рост глифа компенсирует counterY
                 y: priceTransform.priceToY(price),
             });
         }
@@ -122,21 +144,35 @@ export function PriceBar(props: {
         props.cameraY,
     ]);
 
-    if (!font || props.data.length === 0) {
+    // Без шрифта компонент НЕ пропадает целиком: сетка и бейдж текущей цены
+    // рисуются сразу, а текст появляется сам, когда шрифт удалось загрузить.
+    if (props.data.length === 0) {
         return null;
     }
 
     const lastCandle = props.data[props.data.length - 1];
     const isBearish = lastCandle.open > lastCandle.close;
+    const currentScaleY = props.scaleY?.value ?? 1;
+    // Мировая координата: масштаб Y применяет группа канваса (UI-поток)
     const priceToY = (price: number) => priceTransform.priceToY(price);
+
+    // Counter-масштаб вокруг якоря метки: внешняя группа умножает всё на scaleY,
+    // вложенная делит на тот же scaleY — глифы и штрихи рисуются в исходном
+    // кегле/толщине, а ЯКОРЬ (позиция метки) проходит через обе трансформации
+    // без изменений: screen = anchor * scaleY + cameraY.
+    const invScaleY = 1 / (currentScaleY || 1);
+    const counterY = (anchorY: number) => [
+        { translateY: anchorY * (1 - invScaleY) },
+        { scaleY: invScaleY },
+    ];
     const decimalPlaces = getDecimalPlaces(priceStep);
-    
+
     let maxTextWidth = 0;
     for (const label of priceLabels) {
         const text = label.price.toFixed(decimalPlaces);
-        const metrics = font.measureText(text);
-        if (metrics && metrics.width > maxTextWidth) {
-            maxTextWidth = metrics.width;
+        const textWidth = measureChartText(font, text, fontSize);
+        if (textWidth > maxTextWidth) {
+            maxTextWidth = textWidth;
         }
     }
     
@@ -151,8 +187,7 @@ export function PriceBar(props: {
     const lastLabelText = priceLabels.length > 0 
         ? priceLabels[priceLabels.length - 1].price.toFixed(decimalPlaces) 
         : '';
-    const lastMetrics = font.measureText(lastLabelText);
-    const lastTextWidth = lastMetrics?.width || 0;
+    const lastTextWidth = measureChartText(font, lastLabelText, fontSize);
     const finalTextX = Math.min(textX, props.canvasWidth - lastTextWidth - 8);
     
     const gridColor = "#3A3A5A";
@@ -163,15 +198,14 @@ export function PriceBar(props: {
         <Group>
             {priceLabels.map((label, index) => {
                 const priceText = label.price.toFixed(decimalPlaces);
-                const metrics = font.measureText(priceText);
-                const textWidth = metrics?.width || 0;
+                const textWidth = measureChartText(font, priceText, fontSize);
                 
                 if (finalTextX + textWidth > props.canvasWidth - 5) {
                     return null;
                 }
                 
                 return (
-                    <Group key={`price-${label.price}-${index}`}>
+                    <Group key={`price-${label.price}-${index}`} transform={counterY(label.y)}>
                         <Line
                             p1={{ x: 0, y: label.y }}
                             p2={{ x: props.canvasWidth - RIGHT_PADDING + 8, y: label.y }}
@@ -180,18 +214,20 @@ export function PriceBar(props: {
                             opacity={0.4}
                         />
                         
-                        <SkiaText
-                            text={priceText}
-                            font={font}
-                            x={finalTextX}
-                            y={label.y + fontSize / 3}
-                            color={textColor}
-                        />
+                        {font && (
+                            <SkiaText
+                                text={priceText}
+                                font={font}
+                                x={finalTextX}
+                                y={label.y + fontSize / 3}
+                                color={textColor}
+                            />
+                        )}
                     </Group>
                 );
             })}
             
-            <Group>
+            <Group transform={counterY(priceToY(lastCandle.close))}>
                 <Line
                     p1={{ x: 0, y: priceToY(lastCandle.close) }}
                     p2={{ x: props.canvasWidth - RIGHT_PADDING + 8, y: priceToY(lastCandle.close) }}
@@ -212,13 +248,15 @@ export function PriceBar(props: {
                     r={2}
                 />
                 
-                <SkiaText
-                    text={lastCandle.close.toFixed(decimalPlaces)}
-                    font={font}
-                    x={finalTextX}
-                    y={priceToY(lastCandle.close) + fontSize / 3}
-                    color="#FFFFFF"
-                />
+                {font && (
+                    <SkiaText
+                        text={lastCandle.close.toFixed(decimalPlaces)}
+                        font={font}
+                        x={finalTextX}
+                        y={priceToY(lastCandle.close) + fontSize / 3}
+                        color="#FFFFFF"
+                    />
+                )}
             </Group>
         </Group>
     );

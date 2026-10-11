@@ -1,7 +1,8 @@
+import { Message } from "@/dto/messages";
 import dayjs from "dayjs";
-import React, { memo } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
-import { Message } from "../../../dto/messenger";
+import React, { memo, useEffect, useRef } from "react";
+import { Animated, Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { CandleDataset } from "../../../dto/dto";
 import { useSettings } from "../../../hooks/useSettings";
 import { CHAT_CHART_MOCK_DATA } from "../../../utils/mockData";
 import AudioMessagePlayer from "./AudioMesagePlayer";
@@ -25,6 +26,8 @@ const MessageItemComponent = ({
     replyMessage,
     replyUserName,
     replyRoleColor,
+    isHighlighted,
+    onReplyPress,
 }: { 
     item: any, 
     userName?: string, 
@@ -35,12 +38,31 @@ const MessageItemComponent = ({
     replyMessage: Message | null 
     replyUserName: string | null
     replyRoleColor: string | null
+    isHighlighted?: boolean
+    onReplyPress?: () => void
 }) => {
     const messageBlocks: any[] = JSON.parse(item.message);
     const messageTime = dayjs(Number(item.created_at)).format('HH:mm');
     const messageUpdatedTime = dayjs(Number(item.updated_at)).format("HH:mm");
 
     const { settings } = useSettings()
+
+    // Анимация подсветки при переходе к сообщению по клику на reply-блок
+    const highlightAnim = useRef(new Animated.Value(0)).current;
+
+    useEffect(() => {
+        if (isHighlighted) {
+            highlightAnim.setValue(0);
+            Animated.sequence([
+                Animated.timing(highlightAnim, { toValue: 1, duration: 200, useNativeDriver: false }),
+                Animated.timing(highlightAnim, { toValue: 0, duration: 1400, useNativeDriver: false }),
+            ]).start();
+        }
+    }, [isHighlighted, highlightAnim]);
+
+    const bubbleHighlight = {
+        opacity: highlightAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 0.55] }),
+    };
 
     const renderMessageContent = (block: any, index: number, isMy: boolean) => {
         switch (block.type) {
@@ -59,7 +81,7 @@ const MessageItemComponent = ({
             case blockType.Sticker:
                 return <StickerBlock key={index} block={block} isMyMessage={isMy}/>
             case blockType.Image:
-                return <ImageMessageGallery key={index} uris={block.message}/>;
+                return <ImageMessageGallery key={index} uris={block.message} media={block.media}/>;
             case blockType.Voice:
                 return <VoiceMessagePlayer key={index} uri={block.message}/>;
             case blockType.Audio:
@@ -68,13 +90,23 @@ const MessageItemComponent = ({
                 return <VideoRingPlayer key={index} uri={block.message}/>;
             case blockType.Video:
                 return <VideoMessagePlayer key={index} uris={block.message} />;
-            case blockType.InvestChart:
-                return <InvestChartMessage 
-                  key={index} 
-                  data={CHAT_CHART_MOCK_DATA} 
-                  chartType={"japanese_candles"}
-                  uponReachingLeftEdge={() => CHAT_CHART_MOCK_DATA}
-                />
+            case blockType.InvestChart: {
+                // Свечи, отправленные с coin-page (см. store/useSharedChartStore).
+                // У старых сообщений полезной нагрузки нет — рисуем мок-график.
+                const candles = Array.isArray(block.message) && block.message.length > 0
+                    ? (block.message as CandleDataset[])
+                    : CHAT_CHART_MOCK_DATA;
+
+                return (
+                    <InvestChartMessage
+                        key={index}
+                        data={candles}
+                        chartType={block.chartType ?? "japanese_candles"}
+                        symbol={block.symbol ?? "BTC/USDT"}
+                        timeframe={block.timeframe ?? "1d"}
+                    />
+                );
+            }
             default:
                 return null;
         }
@@ -122,7 +154,12 @@ const MessageItemComponent = ({
             );
             if (mediaBlock) {
                 switch (mediaBlock.type) {
-                    case blockType.Image: return 'photo';
+                    case blockType.Image: {
+                        // Общий пул фото и видео: подпись зависит от содержимого
+                        const mediaList = mediaBlock.media || [];
+                        const allVideos = mediaList.length > 0 && mediaList.every((m: string) => m === 'video');
+                        return allVideos ? 'video' : 'photo';
+                    }
                     case blockType.Video: return 'video';
                     case blockType.Voice: return 'voice';
                     case blockType.Audio: return 'audio';
@@ -152,23 +189,30 @@ const MessageItemComponent = ({
 
                 {!isMy && userName && <Text style={[styles.nickName, nickNameColor !== "" ? {color: nickNameColor} : null]}>{userName}</Text>}
 
-                <View style={[
+                <Animated.View style={[
                     isMy ? [styles.myMessageBubble, {backgroundColor: settings.myMessageColor}] : [styles.otherMessageBubble, {backgroundColor: settings.otherMessageColor}],
-                    isMy && hasMedia && { width: '100%' }
+                    isMy && hasMedia && { width: '100%' },
+                    bubbleHighlight
                 ]}>
 
                     {replyMessage && (
-                        <View style={[styles.replyContainer, isMy ? styles.replyContainerMy : styles.replyContainerOther]}>
-                            <View style={styles.replyLine} />
-                            <View style={styles.replyContent}>
-                                <Text style={[styles.replySender, replyRoleColor ? { color: replyRoleColor } : { color: isMy ? 'rgba(10,12,16,0.7)' : 'rgba(241,245,249,0.7)' }]}>
-                                    {replyUserName}
-                                </Text>
-                                <Text style={[styles.replyText, { color: isMy ? 'rgba(10,12,16,0.6)' : 'rgba(241,245,249,0.6)' }]} numberOfLines={2}>
-                                    {getReplyMediaType(replyMessage) || getReplyPreviewText(replyMessage)}
-                                </Text>
+                        <TouchableOpacity
+                            onPress={onReplyPress}
+                            activeOpacity={onReplyPress ? 0.6 : 1}
+                            disabled={!onReplyPress}
+                        >
+                            <View style={[styles.replyContainer, isMy ? styles.replyContainerMy : styles.replyContainerOther]}>
+                                <View style={styles.replyLine} />
+                                <View style={styles.replyContent}>
+                                    <Text style={[styles.replySender, replyRoleColor ? { color: replyRoleColor } : { color: isMy ? 'rgba(10,12,16,0.7)' : 'rgba(241,245,249,0.7)' }]}>
+                                        {replyUserName}
+                                    </Text>
+                                    <Text style={[styles.replyText, { color: isMy ? 'rgba(10,12,16,0.6)' : 'rgba(241,245,249,0.6)' }]} numberOfLines={2}>
+                                        {getReplyMediaType(replyMessage) || getReplyPreviewText(replyMessage)}
+                                    </Text>
+                                </View>
                             </View>
-                        </View>
+                        </TouchableOpacity>
                     )}
 
                     {messageBlocks.map((block: any, index: number) => renderMessageContent(block, index, isMy))}
@@ -182,7 +226,7 @@ const MessageItemComponent = ({
                         </View>
                     </View>
 
-                </View>
+                </Animated.View>
             </View>
         </View>
     );
@@ -211,6 +255,9 @@ export const MessageItem = memo(MessageItemComponent, (prevProps, nextProps) => 
     // Сравниваем reply сообщение
     if (prevProps.replyMessage?.id !== nextProps.replyMessage?.id) return false;
     if (prevProps.replyMessage?.message !== nextProps.replyMessage?.message) return false;
+    
+    // Сравниваем подсветку (переход по reply)
+    if (prevProps.isHighlighted !== nextProps.isHighlighted) return false;
     
     return true;
 });
@@ -311,10 +358,12 @@ const styles = StyleSheet.create({
     },
     myMessageContainer: {
         maxWidth: '90%',
+        minWidth: '25%',
         alignSelf: 'flex-end',
     },
     otherMessageContainer: {
         maxWidth: '90%',
+        minWidth: '25%',
         flex: 1,
         alignSelf: 'flex-start',
     },

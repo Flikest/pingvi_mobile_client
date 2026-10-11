@@ -1,4 +1,9 @@
-// CompactEmojiPicker.tsx - с моментальным переключением и правильными иконками
+// CompactEmojiPicker.tsx - компактный пикер для быстрых реакций.
+//
+// Раньше при открытии рендерились ВСЕ ~1900 эмодзи (простой map по категориям), плюс
+// каждая категория сохраняла позицию через onLayout в стейте, а каждый скролл вызывал
+// полный ре-рендер. Сейчас — один виртуализированный FlatList «плоских» строк
+// (заголовок категории / ряд эмодзи) с getItemLayout и стабильными колбэками.
 
 import { Emoji, EmojiCategory } from '@/dto/emojiPicker';
 import AntDesign from '@expo/vector-icons/AntDesign';
@@ -18,33 +23,75 @@ import {
     TouchableWithoutFeedback,
     View,
 } from 'react-native';
-import emojiManifest from "../../../emojis/manifest.json";
+import {
+    buildEmojiView,
+    buildRowLayouts,
+    indexOfCategory,
+    PickerRowItem,
+} from './emojiPickerData';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
-// ПРАВИЛЬНЫЕ иконки для категорий
+const POPUP_WIDTH = 260;
+const POPUP_HEIGHT = 320;
+const GRID_PADDING_X = 8;
+const EMOJI_SIZE = 36;
+const EMOJI_GAP = 2;
+
+// Сколько эмодзи помещается в один ряд попапа.
+const EMOJI_COLUMNS = Math.max(
+    1,
+    Math.floor((POPUP_WIDTH - GRID_PADDING_X * 2 + EMOJI_GAP) / (EMOJI_SIZE + EMOJI_GAP)),
+);
+
+// Данные/раскладка статичны — собираются один раз при загрузке модуля.
+const EMOJI_VIEW = buildEmojiView(EMOJI_COLUMNS);
+const EMOJI_ROW_LAYOUTS = buildRowLayouts(EMOJI_VIEW.rows, EMOJI_SIZE);
+
+// ПРАВИЛЬНЫЕ иконки для категорий (и ключи манифеста, и короткие ключи)
 const categoryIcons: Record<string, any> = {
-    "smileys": AntDesign,
-    "people": Ionicons,
-    "animals": MaterialCommunityIcons,
-    "food": MaterialCommunityIcons,
-    "activities": MaterialCommunityIcons,
-    "travel": Ionicons,
-    "objects": MaterialCommunityIcons,
-    "symbols": MaterialCommunityIcons,
-    "flags": FontAwesome6,
+    smileys_emotion: AntDesign,
+    smileys: AntDesign,
+    people_body: Ionicons,
+    people: Ionicons,
+    animals_nature: MaterialCommunityIcons,
+    animals: MaterialCommunityIcons,
+    food_drink: MaterialCommunityIcons,
+    food: MaterialCommunityIcons,
+    activities: MaterialCommunityIcons,
+    travel_places: Ionicons,
+    travel: Ionicons,
+    objects: MaterialCommunityIcons,
+    symbols: MaterialCommunityIcons,
+    flags: FontAwesome6,
 };
 
 const categoryIconNames: Record<string, string> = {
-    "smileys": "smile",
-    "people": "people",
-    "animals": "paw",
-    "food": "food",
-    "activities": "run",
-    "travel": "location",
-    "objects": "shape",
-    "symbols": "alpha",
-    "flags": "flag",
+    smileys_emotion: 'smile',
+    smileys: 'smile',
+    people_body: 'people',
+    people: 'people',
+    animals_nature: 'paw',
+    animals: 'paw',
+    food_drink: 'food',
+    food: 'food',
+    activities: 'run',
+    travel_places: 'location',
+    travel: 'location',
+    objects: 'shape',
+    symbols: 'alpha',
+    flags: 'flag',
+};
+
+/** Стабильный извлекатель ключей (не создаётся на каждый рендер). */
+const compactRowKeyExtractor = (item: PickerRowItem, index: number) =>
+    item.type === 'header' ? `h-${item.slug}` : `r-${item.slug}-${index}`;
+
+/** Точные длины/смещения строк — корректный скролл и окно виртуализации. */
+const compactGetItemLayout = (data: unknown, index: number) => {
+    const layout = EMOJI_ROW_LAYOUTS[index];
+    if (!layout) return { length: 0, offset: 0, index };
+    return { length: layout.length, offset: layout.offset, index };
 };
 
 interface CompactEmojiPickerProps {
@@ -60,138 +107,123 @@ export const CompactEmojiPicker: React.FC<CompactEmojiPickerProps> = ({
     onClose,
     position,
 }) => {
-    const [selectedCategory, setSelectedCategory] = useState<string>("");
+    // ВСЕ хуки объявляются до `if (!visible) return null`.
+    const [selectedCategory, setSelectedCategory] = useState<string>('');
     const flatListRef = useRef<FlatList<any>>(null);
     const categoryScrollRef = useRef<ScrollView>(null);
-    const [categoryPositions, setCategoryPositions] = useState<{ [key: string]: number }>({});
-    
-    const emojis = emojiManifest as EmojiCategory[];
-    const allCategories = emojis.filter(cat => cat.emojis && cat.emojis.length > 0);
+
+    const categories = EMOJI_VIEW.categories;
+    const rows = EMOJI_VIEW.rows;
 
     // Устанавливаем первую категорию
     useEffect(() => {
-        if (allCategories.length > 0 && !selectedCategory) {
-            setSelectedCategory(allCategories[0].slug);
+        if (categories.length > 0 && !selectedCategory) {
+            setSelectedCategory(categories[0].slug);
         }
-    }, [allCategories]);
+    }, [categories, selectedCategory]);
+
+    // --- Стабильные колбэки: читают актуальные значения через refs ---
+    const onSelectRef = useRef(onSelect);
+    onSelectRef.current = onSelect;
+    const onCloseRef = useRef(onClose);
+    onCloseRef.current = onClose;
+    const currentCategoryRef = useRef(selectedCategory);
+    currentCategoryRef.current = selectedCategory;
+
+    // Рендер строки: заголовок категории или ряд эмодзи.
+    const renderRowRef = useRef<((info: { item: PickerRowItem; index: number }) => any) | null>(null);
+    if (!renderRowRef.current) {
+        renderRowRef.current = ({ item }: { item: PickerRowItem }) => {
+            if (item.type === 'header') {
+                return (
+                    <View style={styles.sectionHeader}>
+                        <Text style={styles.sectionTitle}>{item.name}</Text>
+                    </View>
+                );
+            }
+
+            return (
+                <View style={styles.gridRow}>
+                    {item.items.map((it, emojiIndex) => {
+                        const emoji = it as Emoji;
+                        return (
+                            <TouchableOpacity
+                                key={emoji.code || emoji.slug || `e-${emojiIndex}`}
+                                style={styles.emojiBtn}
+                                activeOpacity={0.7}
+                                onPress={() => {
+                                    onSelectRef.current(emoji.emoji);
+                                    onCloseRef.current();
+                                }}
+                            >
+                                {emoji.lottie_url ? (
+                                    <LottieView
+                                        source={{ uri: emoji.lottie_url! }}
+                                        style={styles.lottie}
+                                        autoPlay
+                                        loop
+                                    />
+                                ) : (
+                                    <Text style={styles.emojiText}>{emoji.emoji}</Text>
+                                )}
+                            </TouchableOpacity>
+                        );
+                    })}
+                </View>
+            );
+        };
+    }
+
+    // Обновление активной категории по видимым строкам (без ручной математики скролла).
+    const onViewableRef = useRef<((info: any) => void) | null>(null);
+    if (!onViewableRef.current) {
+        onViewableRef.current = (info: any) => {
+            const viewable = info?.viewableItems;
+            if (!viewable || viewable.length === 0) return;
+            const slug = viewable[0]?.item?.slug;
+            if (slug && slug !== currentCategoryRef.current) {
+                currentCategoryRef.current = slug;
+                setSelectedCategory(slug);
+                scrollToCategoryInHeader(slug);
+            }
+        };
+    }
 
     if (!visible) return null;
 
-    const handleEmojiSelect = (emoji: Emoji) => {
-        onSelect(emoji.emoji);
-        onClose();
-    };
-
-    const hasLottie = (item: Emoji): boolean => {
-        return item.lottie_url !== null && item.lottie_url !== undefined;
-    };
-
-    const renderEmojiItem = ({ item }: { item: Emoji }) => (
-        <TouchableOpacity
-            onPress={() => handleEmojiSelect(item)}
-            style={styles.emojiBtn}
-            activeOpacity={0.7}
-        >
-            {hasLottie(item) ? (
-                <LottieView
-                    source={{ uri: item.lottie_url! }}
-                    style={styles.lottie}
-                    autoPlay
-                    loop
-                />
-            ) : (
-                <Text style={styles.emojiText}>{item.emoji}</Text>
-            )}
-        </TouchableOpacity>
-    );
-
-    // Рендер категории с сохранением позиции
-    const renderCategorySection = ({ item, index }: { item: EmojiCategory; index: number }) => {
-        if (!item.emojis || item.emojis.length === 0) return null;
-
-        return (
-            <View 
-                style={styles.section}
-                onLayout={(event) => {
-                    const layout = event.nativeEvent.layout;
-                    // Сохраняем позицию категории
-                    setCategoryPositions(prev => ({
-                        ...prev,
-                        [item.slug]: layout.y,
-                    }));
-                }}
-            >
-                <Text style={styles.sectionTitle}>{item.name}</Text>
-                <View style={styles.grid}>
-                    {item.emojis.map((emoji, idx) => (
-                        <React.Fragment key={`${item.slug}-${idx}-${emoji.code}`}>
-                            {renderEmojiItem({ item: emoji })}
-                        </React.Fragment>
-                    ))}
-                </View>
-            </View>
-        );
-    };
-
-    // МОМЕНТАЛЬНОЕ переключение при скролле
-    const handleScroll = (event: any) => {
-        const scrollY = event.nativeEvent.contentOffset.y;
-        
-        // Находим текущую категорию по позиции скролла
-        let currentCategory = allCategories[0]?.slug || "";
-        let minDistance = Infinity;
-
-        Object.keys(categoryPositions).forEach((slug) => {
-            const offset = categoryPositions[slug];
-            if (offset !== undefined) {
-                const distance = Math.abs(scrollY - offset);
-                if (distance < minDistance) {
-                    minDistance = distance;
-                    currentCategory = slug;
-                }
-            }
-        });
-
-        // Моментально меняем выбранную категорию
-        if (currentCategory && currentCategory !== selectedCategory) {
-            setSelectedCategory(currentCategory);
-            // Прокручиваем шапку к выбранной категории
-            scrollToCategoryInHeader(currentCategory);
-        }
-    };
-
-    // Прокрутка шапки
-    const scrollToCategoryInHeader = (categorySlug: string) => {
-        const index = allCategories.findIndex(cat => cat.slug === categorySlug);
+    // --- Не хуки: могут быть объявлены до или после раннего выхода ---
+    function scrollToCategoryInHeader(categorySlug: string) {
+        const index = indexOfCategory(categories, categorySlug);
         if (index !== -1 && categoryScrollRef.current) {
             const buttonWidth = 36;
             const gap = 6;
             const padding = 12;
             const offset = index * (buttonWidth + gap) - padding + 10;
-            categoryScrollRef.current.scrollTo({ 
-                x: Math.max(0, offset), 
-                animated: true 
+            categoryScrollRef.current.scrollTo({
+                x: Math.max(0, offset),
+                animated: true,
             });
         }
-    };
+    }
 
-    // Выбор категории по тапу
-    const handleCategorySelect = (slug: string) => {
+    // Выбор категории по тапу на вкладку — точный скролл за счёт getItemLayout
+    function handleCategorySelect(slug: string) {
+        currentCategoryRef.current = slug;
         setSelectedCategory(slug);
-        const index = allCategories.findIndex(cat => cat.slug === slug);
-        if (index !== -1 && flatListRef.current) {
-            flatListRef.current.scrollToIndex({ 
-                index, 
+        const index = EMOJI_VIEW.headerIndexBySlug[slug];
+        if (index !== undefined && flatListRef.current) {
+            flatListRef.current.scrollToIndex({
+                index,
                 animated: true,
                 viewPosition: 0,
             });
         }
         scrollToCategoryInHeader(slug);
-    };
+    }
 
     const renderCategoryTab = ({ item }: { item: EmojiCategory }) => {
         const IconComponent = categoryIcons[item.slug] || AntDesign;
-        const iconName = categoryIconNames[item.slug] || "smile";
+        const iconName = categoryIconNames[item.slug] || 'smile';
         const isActive = selectedCategory === item.slug;
 
         return (
@@ -199,31 +231,27 @@ export const CompactEmojiPicker: React.FC<CompactEmojiPickerProps> = ({
                 onPress={() => handleCategorySelect(item.slug)}
                 style={[styles.catTab, isActive && styles.catTabActive]}
             >
-                <IconComponent 
-                    name={iconName} 
-                    size={18} 
-                    color={isActive ? "#fff" : "#707579"} 
+                <IconComponent
+                    name={iconName}
+                    size={18}
+                    color={isActive ? '#fff' : '#707579'}
                 />
             </TouchableOpacity>
         );
     };
 
-    // Фиксированная ширина и высота
-    const popupWidth = 260;
-    const popupHeight = 320;
-    
-    // Позиционирование
+    // Позиционирование попапа
     let left = position.x;
     let top = position.y - 10;
 
-    if (left + popupWidth > SCREEN_WIDTH - 10) {
-        left = SCREEN_WIDTH - popupWidth - 10;
+    if (left + POPUP_WIDTH > SCREEN_WIDTH - 10) {
+        left = SCREEN_WIDTH - POPUP_WIDTH - 10;
     }
     if (left < 10) {
         left = 10;
     }
-    if (top + popupHeight > SCREEN_HEIGHT - 20) {
-        top = SCREEN_HEIGHT - popupHeight - 20;
+    if (top + POPUP_HEIGHT > SCREEN_HEIGHT - 20) {
+        top = SCREEN_HEIGHT - POPUP_HEIGHT - 20;
     }
     if (top < 20) {
         top = 20;
@@ -233,55 +261,64 @@ export const CompactEmojiPicker: React.FC<CompactEmojiPickerProps> = ({
         <Modal
             visible={visible}
             transparent={true}
-            animationType="fade"
+            animationType='fade'
             onRequestClose={onClose}
         >
             <TouchableWithoutFeedback onPress={onClose}>
                 <View style={styles.overlay}>
-                    <TouchableWithoutFeedback onPress={(e) => e.stopPropagation()}>
-                        <View 
-                            style={[styles.container, { 
-                                width: popupWidth, 
-                                height: popupHeight, 
-                                left, 
-                                top 
-                            }]}
-                        >
+                    <TouchableWithoutFeedback onPress={e => e.stopPropagation()}>
+                        <View style={[styles.container, {
+                            width: POPUP_WIDTH,
+                            height: POPUP_HEIGHT,
+                            left,
+                            top,
+                        }]}>
                             {/* Треугольник */}
                             <View style={styles.triangle} />
 
                             {/* Шапка с категориями */}
-                            <ScrollView 
+                            <ScrollView
                                 ref={categoryScrollRef}
-                                horizontal 
+                                horizontal
                                 showsHorizontalScrollIndicator={false}
                                 style={styles.categoriesWrapper}
                                 contentContainerStyle={styles.categoriesContent}
                             >
-                                {allCategories.map((cat) => (
+                                {categories.map(cat => (
                                     <React.Fragment key={cat.slug}>
                                         {renderCategoryTab({ item: cat })}
                                     </React.Fragment>
                                 ))}
                             </ScrollView>
 
-                            {/* Список эмодзи с отслеживанием скролла */}
+                            {/* Виртуализированный список эмодзи */}
                             <FlatList
                                 ref={flatListRef}
-                                data={allCategories}
-                                renderItem={renderCategorySection}
-                                keyExtractor={(item) => item.slug}
+                                data={rows}
+                                renderItem={renderRowRef.current as any}
+                                keyExtractor={compactRowKeyExtractor}
                                 showsVerticalScrollIndicator={false}
+                                style={styles.listView}
                                 contentContainerStyle={styles.list}
-                                onScroll={handleScroll}
-                                scrollEventThrottle={16}
+                                getItemLayout={compactGetItemLayout}
+                                onViewableItemsChanged={onViewableRef.current as any}
+                                viewabilityConfig={{
+                                    itemVisiblePercentThreshold: 30,
+                                    minimumViewTime: 100,
+                                }}
                                 onScrollToIndexFailed={() => {
                                     setTimeout(() => {
-                                        flatListRef.current?.scrollToIndex({ index: 0, animated: true });
+                                        flatListRef.current?.scrollToIndex({
+                                            index: 0,
+                                            animated: true,
+                                        });
                                     }, 100);
                                 }}
                                 bounces={false}
                                 nestedScrollEnabled={true}
+                                initialNumToRender={Math.min(rows.length, 24)}
+                                maxToRenderPerBatch={16}
+                                windowSize={3}
                             />
                         </View>
                     </TouchableWithoutFeedback>
@@ -349,31 +386,37 @@ const styles = StyleSheet.create({
         borderWidth: 1.5,
         borderColor: '#FFD93D',
     },
-    list: {
-        paddingHorizontal: 8,
-        paddingBottom: 12,
-        paddingTop: 4,
+    listView: {
+        flex: 1,
     },
-    section: {
-        marginVertical: 4,
+    // Вертикальные отступы учитываются в EMOJI_ROW_LAYOUTS (getItemLayout) —
+    // здесь только горизонтальные, чтобы расчёт совпадал с раскладкой.
+    list: {
+        paddingLeft: 8,
+        paddingRight: 8,
+    },
+    sectionHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingTop: 4,
+        paddingBottom: 4,
+        marginLeft: 2,
     },
     sectionTitle: {
         color: 'rgba(255,255,255,0.4)',
         fontSize: 12,
         fontWeight: '600',
-        marginLeft: 2,
-        marginBottom: 4,
         textTransform: 'uppercase',
         letterSpacing: 0.5,
     },
-    grid: {
+    gridRow: {
         flexDirection: 'row',
-        flexWrap: 'wrap',
         justifyContent: 'flex-start',
+        gap: EMOJI_GAP,
     },
     emojiBtn: {
-        width: 34,
-        height: 34,
+        width: EMOJI_SIZE,
+        height: EMOJI_SIZE,
         justifyContent: 'center',
         alignItems: 'center',
         borderRadius: 6,

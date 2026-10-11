@@ -1,6 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useRef, useState } from 'react';
+import { useEvent } from 'expo';
+import { VideoView, useVideoPlayer } from 'expo-video';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Animated,
   Image,
   LayoutChangeEvent,
@@ -13,12 +16,25 @@ import {
   useWindowDimensions,
   View
 } from 'react-native';
+import VideoThumbPlayer from './VideoThumbPlayer';
 
-interface ImageMessageProps {
-  uris: string[];
+export type GalleryMediaKind = 'photo' | 'video';
+
+export interface GalleryItem {
+  uri: string;
+  kind: GalleryMediaKind;
 }
 
-export default function ImageMessageGallery({ uris }: ImageMessageProps) {
+interface ImageMessageProps {
+  uris?: string[];
+  /**
+   * Типы элементов параллельно uris (общий пул фото и видео).
+   * У старых сообщений отсутствует — тогда все элементы считаются фото.
+   */
+  media?: GalleryMediaKind[];
+}
+
+export default function ImageMessageGallery({ uris, media }: ImageMessageProps) {
   const [containerWidth, setContainerWidth] = useState<number>(0);
   const [viewerVisible, setViewerVisible] = useState<boolean>(false);
   const [activeIndex, setActiveIndex] = useState<number>(0);
@@ -33,15 +49,28 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
   const lastOffsetY = useRef(0);
   const currentZoomScale = useRef(1);
 
-  const count = uris.length;
+  // Нормализация элементов: у старых сообщений media нет — считаем всё фото
+  const items: GalleryItem[] = useMemo(() => {
+    const list = Array.isArray(uris) ? uris : [];
+    return list.map((uri, index) => ({
+      uri,
+      kind: media?.[index] === 'video' ? 'video' : 'photo',
+    }));
+  }, [uris, media]);
+
+  const count = items.length;
   const GAP = 2;
-  const SWIPE_THRESHOLD = 80;
   const MAX_DRAG = 200;
 
   useEffect(() => {
-    if (count === 1 && uris[0]) {
+    if (count === 1 && items[0]) {
+      // Для видео фиксированное соотношение 16:9 — Image.getSize для видео не работает
+      if (items[0].kind === 'video') {
+        setSingleImageRatio(9 / 16);
+        return;
+      }
       Image.getSize(
-        uris[0],
+        items[0].uri,
         (width, height) => {
           const ratio = height / width;
           setSingleImageRatio(Math.min(Math.max(ratio, 0.6), 1.3));
@@ -49,9 +78,9 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
         () => setSingleImageRatio(9 / 16)
       );
     }
-  }, [uris, count]);
+  }, [items, count]);
   
-  if (!uris || uris.length === 0) return null;
+  if (!items || items.length === 0) return null;
 
   const handleLayout = (event: LayoutChangeEvent) => {
     const { width } = event.nativeEvent.layout;
@@ -123,7 +152,7 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
   const handleScroll = (event: any) => {
     const contentOffsetX = event.nativeEvent.contentOffset.x;
     const index = Math.round(contentOffsetX / SCREEN_WIDTH);
-    if (index !== activeIndex && index >= 0 && index < uris.length) {
+    if (index !== activeIndex && index >= 0 && index < items.length) {
       setActiveIndex(index);
     }
   };
@@ -149,18 +178,18 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
     setIsZoomed(scale > 1.05);
   };
 
+  const CLOSE_SWIPE_THRESHOLD = 90;
+
   const panResponder = PanResponder.create({
-    onStartShouldSetPanResponder: (_, gestureState) => {
-      if (isZoomed || isScrolling) return false;
-      return true;
-    },
+    // НЕ перехватываем касание в начале — горизонтальный пейджинг должен работать
+    // нативно (иначе на Android ScrollView не получает жест и фото не листаются).
+    onStartShouldSetPanResponder: () => false,
+    // Захватываем ТОЛЬКО явно вертикальные жесты: |dy| > 20 и |dy| заметно больше |dx|.
+    // Случайный вертикальный дрейф при горизонтальном свайпе вьюер не закрывает.
     onMoveShouldSetPanResponder: (_, gestureState) => {
       if (isZoomed || isScrolling) return false;
-      
-      const isVertical = Math.abs(gestureState.dy) > Math.abs(gestureState.dx) * 1.5;
-      const isEnoughMovement = Math.abs(gestureState.dy) > 10;
-      
-      return isVertical && isEnoughMovement;
+      const { dx, dy } = gestureState;
+      return Math.abs(dy) > 20 && Math.abs(dy) > Math.abs(dx) * 2;
     },
     onPanResponderGrant: () => {
       panY.setValue(0);
@@ -174,9 +203,10 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
       panY.setValue(clampedDy * resistance);
     },
     onPanResponderRelease: (_, gestureState) => {
-      const dy = gestureState.dy;
-      
-      if (dy > SWIPE_THRESHOLD || dy < -SWIPE_THRESHOLD) {
+      const { dx, dy } = gestureState;
+      // Закрываем только если жест явно вертикальный и достаточно длинный
+      const isVerticalDominant = Math.abs(dy) > Math.abs(dx) * 2;
+      if (isVerticalDominant && Math.abs(dy) > CLOSE_SWIPE_THRESHOLD) {
         closeViewer();
       } else {
         Animated.spring(panY, {
@@ -214,20 +244,41 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
 
   return (
     <View style={styles.tgContainer} onLayout={handleLayout}>
-      {containerWidth > 0 && uris.map((uri, index) => {
+      {containerWidth > 0 && items.map((item, index) => {
         const layout = getItemStyle(index);
+        const isVideo = item.kind === 'video';
         const isSingleImage = count === 1;
         const resizeModeStyle = isSingleImage ? 'contain' : 'cover';
 
+        if (isVideo) {
+          // VideoView может перехватывать касания, поэтому открывающий тап —
+          // на отдельном оверлее поверх плеера (как в VideoMessagePlayer)
+          return (
+            <View key={`${item.uri}-${index}`} style={[styles.gridItem, layout]}>
+              <VideoThumbPlayer uri={item.uri} />
+              <View style={styles.videoBadgeOverlay} pointerEvents="none">
+                <View style={styles.videoBadgeCircle}>
+                  <Ionicons name="play" size={16} color="#FFFFFF" style={{ marginLeft: 2 }} />
+                </View>
+              </View>
+              <TouchableOpacity
+                style={StyleSheet.absoluteFillObject}
+                activeOpacity={0.9}
+                onPress={() => openViewer(index)}
+              />
+            </View>
+          );
+        }
+
         return (
           <TouchableOpacity 
-            key={`${uri}-${index}`} 
+            key={`${item.uri}-${index}`} 
             style={[styles.gridItem, layout]}
             activeOpacity={0.9}
             onPress={() => openViewer(index)}
           >
             <Image 
-              source={{ uri }} 
+              source={{ uri: item.uri }} 
               style={styles.image} 
               resizeMode={resizeModeStyle}
             />
@@ -238,7 +289,7 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
       <Modal
         visible={viewerVisible}
         transparent={true}
-        animationType="none"
+        animationType="fade"
         onRequestClose={closeViewer}
         supportedOrientations={['portrait', 'landscape']}
       >
@@ -257,9 +308,10 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
           {...panResponder.panHandlers}
           onTouchStart={handleTouchStart}
         >
+          {count > 1 && (
           <View style={styles.topSection} pointerEvents="none">
             <View style={styles.progressContainer}>
-              {uris.map((_, index) => (
+              {items.map((_, index) => (
                 <View 
                   key={`dot-${index}`}
                   style={[
@@ -270,6 +322,7 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
               ))}
             </View>
           </View>
+          )}
 
           <View style={styles.contentContainer}>
             <ScrollView
@@ -283,11 +336,27 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
               style={styles.viewerScroll}
               scrollEnabled={!isZoomed}
             >
-              {uris.map((uri, index) => (
+              {items.map((item, index) => (
                 <View 
                   key={`view-${index}`} 
                   style={{ width: SCREEN_WIDTH, height: SCREEN_HEIGHT, justifyContent: 'center' }}
                 >
+                  {item.kind === 'video' ? (
+                    <>
+                      {/* Тап по пустым полям вокруг видео закрывает вьюер */}
+                      <TouchableOpacity
+                        style={StyleSheet.absoluteFillObject}
+                        activeOpacity={1}
+                        onPress={closeViewer}
+                      />
+                      <ViewerVideoPage
+                        uri={item.uri}
+                        isActive={viewerVisible && activeIndex === index}
+                        width={SCREEN_WIDTH}
+                        height={SCREEN_HEIGHT}
+                      />
+                    </>
+                  ) : (
                   <ScrollView
                     ref={zoomScrollRef}
                     maximumZoomScale={3}
@@ -316,11 +385,12 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
                     }}
                   >
                     <Image
-                      source={{ uri }}
+                      source={{ uri: item.uri }}
                       style={{ width: SCREEN_WIDTH, height: SCREEN_HEIGHT * 0.7 }}
                       resizeMode="contain"
                     />
                   </ScrollView>
+                  )}
                 </View>
               ))}
             </ScrollView>
@@ -330,22 +400,83 @@ export default function ImageMessageGallery({ uris }: ImageMessageProps) {
             style={styles.closeButton}
             onPress={closeViewer}
             activeOpacity={0.7}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
             <View style={styles.closeButtonCircle}>
               <Ionicons name="close" size={24} color="#FFFFFF" />
             </View>
           </TouchableOpacity>
 
+          {count > 1 && (
           <View style={styles.bottomSection} pointerEvents="none">
             <Text style={styles.counterText}>
-              {activeIndex + 1} / {uris.length}
+              {activeIndex + 1} / {items.length}
             </Text>
           </View>
+          )}
         </Animated.View>
       </Modal>
     </View>
   );
 }
+
+/** Полноэкранная страница видео во вьюере: нативные контролы, autoplay на активной странице. */
+function ViewerVideoPage({
+  uri,
+  isActive,
+  width,
+  height,
+}: {
+  uri: string;
+  isActive: boolean;
+  width: number;
+  height: number;
+}) {
+  const player = useVideoPlayer(uri, (instance) => {
+    instance.loop = false;
+    instance.pause();
+  });
+
+  const { status } = useEvent(player, 'statusChange', { status: player.status });
+  const isVideoLoading = status === 'loading' || status === 'idle';
+
+  useEffect(() => {
+    if (isActive) {
+      player.play();
+    } else {
+      player.pause();
+      // Если видео доиграло до конца — перематываем на начало
+      if (player.duration > 0 && player.currentTime >= player.duration - 0.1) {
+        player.currentTime = 0;
+      }
+    }
+  }, [isActive, player]);
+
+  return (
+    <View style={{ width, height, justifyContent: 'center', alignItems: 'center' }}>
+      <VideoView
+        style={{ width, height: height * 0.7 }}
+        player={player}
+        nativeControls
+        contentFit="contain"
+        allowsFullscreen
+      />
+      {isVideoLoading && (
+        <View style={viewerStyles.loadingOverlay} pointerEvents="none">
+          <ActivityIndicator size="large" color="#FFFFFF" />
+        </View>
+      )}
+    </View>
+  );
+}
+
+const viewerStyles = StyleSheet.create({
+  loadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+});
 
 const styles = StyleSheet.create({
   tgContainer: {
@@ -354,15 +485,30 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap', 
     justifyContent: 'flex-start',
     backgroundColor: 'transparent',
+    gap: 2,
   },
   gridItem: {
     overflow: 'hidden',
     backgroundColor: '#1c1c1e',
-    marginBottom: 2,
+    borderRadius: 3,
   },
   image: {
     width: '100%',
     height: '100%',
+  },
+  videoBadgeOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.1)',
+  },
+  videoBadgeCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   modalOverlay: {
     flex: 1,
@@ -411,6 +557,9 @@ const styles = StyleSheet.create({
     top: 50,
     right: 20,
     zIndex: 101,
+    // Android: поднимаем кнопку над нативным VideoView (иначе платформенный
+    // вью рисуется поверх оверлеев и кнопку невозможно нажать)
+    elevation: 12,
   },
   closeButtonCircle: {
     width: 40,

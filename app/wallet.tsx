@@ -164,7 +164,7 @@ const assets: YourAsset[] = [
     },
 ];
 
-const mockPrices: number[] = Array.from({ length: 100 }, () => 
+const mockPrices: number[] = Array.from({ length: 50 }, () => 
   Number((Math.random() * 999 + 10).toFixed(2))
 );
 
@@ -210,11 +210,11 @@ function Wallet() {
     }, [seedPhrase])
 
     const handleBarLongPress = (index: number, label: string, value: number, totalPrice: number) => {
-    console.log(`Длительное нажатие на ${label}`);
-    console.log(`Индекс: ${index}`);
-    console.log(`Количество: ${value}`);
-    console.log(`Общая стоимость: ${totalPrice}`);
-  };
+        console.log(`Длительное нажатие на ${label}`);
+        console.log(`Индекс: ${index}`);
+        console.log(`Количество: ${value}`);
+        console.log(`Общая стоимость: ${totalPrice}`);
+    };
 
     const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
         const currentOffsetY = event.nativeEvent.contentOffset.y;
@@ -239,14 +239,14 @@ function Wallet() {
         <View style={{backgroundColor: "#0a0c10", flex: 1}}>
             <Header />
             
-            {seedPhrase !== false && (
+            {seedPhrase !== true && (
                 <View style={style.overlayContent}>
                     <ProposalToCreateWallet />
                 </View>
             )}
             
             <ScrollView 
-                style={{opacity: seedPhrase === true ? 0.3 : 1}}
+                style={{opacity: seedPhrase === true ? 1 : 0.3}}
                 onScroll={handleScroll}
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}

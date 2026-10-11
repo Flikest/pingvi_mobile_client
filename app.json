@@ -4,7 +4,7 @@
     "slug": "PingVi",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/PingVi.png",
+    "icon": "./assets/images/pingv_icon.jpg",
     "scheme": "pingvifrontend",
     "userInterfaceStyle": "automatic",
     "ios": {
@@ -12,11 +12,17 @@
       "bundleIdentifier": "com.anonymous.PingVi"
     },
     "android": {
+      "icon": "./assets/images/pingv_icon.jpg",
+      "splash": {
+        "image": "./assets/images/pingvi_logo.jpg",
+        "resizeMode": "contain",
+        "backgroundColor": "#101115"
+      },
       "adaptiveIcon": {
         "backgroundColor": "#293133",
-        "foregroundImage": "./assets/images/PingVi.png",
-        "backgroundImage": "./assets/images/PingVi.png",
-        "monochromeImage": "./assets/images/PingVi.png"
+        "foregroundImage": "./assets/images/pingv_icon.jpg",
+        "backgroundImage": "./assets/images/pingv_icon.jpg",
+        "monochromeImage": "./assets/images/pingv_icon.jpg"
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
@@ -24,7 +30,7 @@
     },
     "web": {
       "output": "static",
-      "favicon": "./assets/images/PingVi.png"
+      "favicon": "./assets/images/pingv_icon.jpg"
     },
     "plugins": [
       "expo-router",

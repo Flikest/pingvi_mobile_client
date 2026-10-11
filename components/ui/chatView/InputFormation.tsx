@@ -7,8 +7,11 @@ import {
     ActivityIndicator,
     Alert,
     Animated,
+    Easing,
+    Image,
     Keyboard,
     LayoutAnimation,
+    PanResponder,
     Platform,
     StyleSheet,
     Text,
@@ -18,16 +21,24 @@ import {
 } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { ImageLibraryOptions, launchImageLibrary } from 'react-native-image-picker';
+import * as Haptics from 'expo-haptics';
+import type { ScrollView as RNScrollView } from 'react-native';
 import EmojiPicker from '../modals/EmojiPicker';
 import VoiceMessagePlayer from './PlaySound';
-import { CurrentMessageTypeImage } from './types';
+import VideoThumbPlayer from './VideoThumbPlayer';
 import VideoRingPlayer from './VideoRingPlayer';
 import VideoRingRecorder from './VideoRingRecorder';
 
+export type MediaKind = 'photo' | 'video';
+
 export type Block = {
-    message: string;
+    // string — для текстовых/медиа блоков, string[] — для image-блока (общая галерея фото и видео)
+    message: any;
     type: string;
     uri?: string;
+    // Только для image-блока: параллельный message массив типов элементов.
+    // У старых сообщений отсутствует — тогда все элементы считаются фото.
+    media?: MediaKind[];
 };
 
 export type ReplyMessage = {
@@ -43,6 +54,114 @@ export type EditMessageData = {
     blocks: Block[];
 } | null;
 
+// Мигающая красная точка записи (как в Telegram)
+function PulsingDot() {
+    const opacity = useRef(new Animated.Value(1)).current;
+    useEffect(() => {
+        const loop = Animated.loop(
+            Animated.sequence([
+                Animated.timing(opacity, { toValue: 0.25, duration: 500, useNativeDriver: true }),
+                Animated.timing(opacity, { toValue: 1, duration: 500, useNativeDriver: true }),
+            ])
+        );
+        loop.start();
+        return () => loop.stop();
+    }, [opacity]);
+    return <Animated.View style={[styles.recordingDot, { opacity }]} />;
+}
+
+// ---------- Живая волна записи голосового (как в Telegram) ----------
+const WAVE_BARS = 34;                 // количество столбиков волны
+const WAVE_BAR_W = 3;                 // ширина столбика
+const WAVE_GAP = 2;                   // расстояние между столбиками
+const WAVE_BAR_H = 16;                // максимальная высота столбика
+const WAVE_MIN_SCALE = 0.16;          // минимальная высота (тишина)
+// Диапазон metering в дБ: -55 дБ (тишина) → 0 дБ (пик)
+const METERING_FLOOR = -55;
+const METERING_SPAN = 45;
+
+// Уровень 0..1 из metering (дБ), с ограничением снизу/сверху
+const dBToLevel = (db: number): number =>
+    Math.max(0, Math.min(1, (db - METERING_FLOOR) / METERING_SPAN));
+
+type VoiceLevelSnapshot = { db: number | null; at: number };
+
+/**
+ * Живая волновая форма микрофона: статус-колбэк записи пишет metering в voiceLevelRef,
+ * а компонент на тик (100 мс) сдвигает историю и анимирует столбики (нативный драйвер).
+ * Столбики растут снизу вверх, новые значения появляются справа — как в Telegram.
+ */
+function VoiceWaveform({ levelRef }: { levelRef: { current: VoiceLevelSnapshot } }) {
+    // Ленивая инициализация Animated.Value — создаём один раз
+    const valuesRef = useRef<Animated.Value[] | null>(null);
+    if (valuesRef.current === null) {
+        valuesRef.current = Array.from({ length: WAVE_BARS }, () => new Animated.Value(0));
+    }
+    const historyRef = useRef<number[]>(new Array(WAVE_BARS).fill(0));
+    const smoothRef = useRef(0);
+
+    useEffect(() => {
+        const tick = setInterval(() => {
+            const snap = levelRef.current;
+            const fresh = snap.db !== null && Date.now() - snap.at < 700;
+            const level = fresh
+                ? dBToLevel(snap.db as number)
+                : 0.05 + Math.random() * 0.1; // метринг недоступен — тихое «дыхание»
+            // Лёгкое сглаживание, чтобы волна не дёргалась
+            smoothRef.current = smoothRef.current * 0.55 + level * 0.45;
+            const hist = historyRef.current;
+            hist.push(smoothRef.current);
+            hist.shift();
+            const values = valuesRef.current!;
+            for (let i = 0; i < WAVE_BARS; i++) {
+                Animated.timing(values[i], {
+                    toValue: hist[i],
+                    duration: 110,
+                    easing: Easing.out(Easing.quad),
+                    useNativeDriver: true,
+                }).start();
+            }
+        }, 100);
+        return () => clearInterval(tick);
+    }, [levelRef]);
+
+    return (
+        <View style={styles.waveRow} pointerEvents="none">
+            {valuesRef.current!.map((v, i) => (
+                <View key={i} style={styles.waveBarSlot}>
+                    <Animated.View
+                        style={[
+                            styles.waveBar,
+                            {
+                                // scaleY растёт от центра, поэтому компенсируем translateY,
+                                // чтобы столбик рос снизу вверх (как в Telegram)
+                                transform: [
+                                    {
+                                        scaleY: v.interpolate({
+                                            inputRange: [0, 1],
+                                            outputRange: [WAVE_MIN_SCALE, 1],
+                                        }),
+                                    },
+                                    {
+                                        translateY: v.interpolate({
+                                            inputRange: [0, 1],
+                                            outputRange: [(WAVE_BAR_H * (1 - WAVE_MIN_SCALE)) / 2, 0],
+                                        }),
+                                    },
+                                ],
+                            },
+                        ]}
+                    />
+                </View>
+            ))}
+        </View>
+    );
+}
+
+// Свайп-раскрытие ввода: пороги жеста (дистанции в px, скорость в px/ms)
+const SWIPE_ACTIVATE_OFFSET = 14; // минимальный вертикальный сдвиг для захвата жеста
+const SWIPE_TOGGLE_OFFSET = 48;   // дистанция свайпа для переключения режима
+
 interface InputFormationProps {
     onSend: (blocks: Block[]) => void;
     onEditMessage?: (messageId: string, blocks: Block[]) => void;
@@ -53,6 +172,8 @@ interface InputFormationProps {
     onJoinChat?: () => void;
     editMessageData?: EditMessageData;
     onCancelEdit?: () => void;
+    /** Высота шапки чата (для позиционирования оверлея записи кружка) */
+    headerHeight?: number;
 }
 
 export const InputFormation = React.memo(({ 
@@ -65,28 +186,97 @@ export const InputFormation = React.memo(({
     onJoinChat,
     editMessageData,
     onCancelEdit,
+    headerHeight,
 }: InputFormationProps) => {
-    const [currentMessageType, setCurrentMessageType] = useState<string>(CurrentMessageTypeImage.Voice);
     const [value, setValue] = useState<Block[]>([{ message: '', type: 'text' }]);
+    // Актуальные блоки ввода для обработчиков, «замороженных» в PanResponder
+    const valueRef = useRef<Block[]>(value);
+    valueRef.current = value;
     const [isFocused, setIsFocused] = useState<boolean>(false);
     const [isExpanded, setIsExpanded] = useState<boolean>(false);
     const [isOverflowing, setIsOverflowing] = useState<boolean>(false);
-    const [imageUrl, setImageUrl] = useState<string[]>();
+    const [isPickingMedia, setIsPickingMedia] = useState<boolean>(false);
+    const MAX_ATTACHED_MEDIA = 10;
     
     const [isVoiceRecording, setIsVoiceRecording] = useState<boolean>(false);
     const [voiceRecordingDuration, setVoiceRecordingDuration] = useState<number>(0);
     const [isVoiceLoading, setIsVoiceLoading] = useState<boolean>(false);
+    const [isVoiceLocked, setIsVoiceLocked] = useState<boolean>(false);
+    const [isVoiceCancelCandidate, setIsVoiceCancelCandidate] = useState<boolean>(false);
+    // Палец нажал на микрофон: панель записи показывается МГНОВЕННО, до инициализации аудио
+    const [isVoicePressed, setIsVoicePressed] = useState<boolean>(false);
+    const [isVideoCancelCandidate, setIsVideoCancelCandidate] = useState<boolean>(false);
     
     const pulseAnim = useRef(new Animated.Value(1)).current;
+
+    // Анимации панели записи голосового (как в Telegram)
+    const voiceBarAnim = useRef(new Animated.Value(0)).current;       // появление панели
+    const voiceBarX = useRef(new Animated.Value(0)).current;          // панель следует за пальцем влево
+    const voiceTrashProgress = useRef(new Animated.Value(0)).current; // 0..1 сила жеста отмены
+    const voiceLockHint = useRef(new Animated.Value(0)).current;      // 0..1 сила жеста закрепления
+
+    // Живая волна записи: статус-колбэк пишет сюда metering (дБ) и время последнего апдейта
+    const voiceLevelRef = useRef<VoiceLevelSnapshot>({ db: null, at: 0 });
+    // Пружины закреплённого режима: кнопки действий и плавающий замок над панелью
+    const lockedActionsScale = useRef(new Animated.Value(0.4)).current;
+    const lockFloatBounce = useRef(new Animated.Value(1)).current;
+
+    // Жестовые значения кружочка: кружок следует за пальцем, корзина/замок подсвечиваются
+    const circleDrag = useRef({
+        translateX: new Animated.Value(0),
+        cancelProgress: new Animated.Value(0),
+        lockProgress: new Animated.Value(0),
+    }).current;
     
     const voiceTimerRef = useRef<NodeJS.Timeout | null>(null);
     const voiceRecordingRef = useRef<Audio.Recording | null>(null);
+    const voiceDurationRef = useRef<number>(0);
+    const isVoiceLockedRef = useRef<boolean>(false);
+    isVoiceLockedRef.current = isVoiceLocked;
+    // Палец отпущен до того, как запись успела начаться (например, ждали разрешения)
+    const voicePendingStopRef = useRef<boolean>(false);
+
+    // Актуальные флаги ввода для обработчиков, «замороженных» в PanResponder (свайп-раскрытие)
+    const isExpandedRef = useRef<boolean>(false);
+    isExpandedRef.current = isExpanded;
+    const isOverflowingRef = useRef<boolean>(false);
+    isOverflowingRef.current = isOverflowing;
+    // Позиция скролла внутреннего ScrollView: свайп вниз сворачивает только у верхней кромки
+    const contentScrollYRef = useRef<number>(0);
+    // Жест уже переключил режим — защита от повторных срабатываний в рамках одного свайпа
+    const swipeConsumedRef = useRef<boolean>(false);
+    const inputScrollRef = useRef<RNScrollView>(null);
 
     const [showRingRecorder, setShowRingRecorder] = useState<boolean>(false);
     const [isHoldingVideoRecord, setIsHoldingVideoRecord] = useState<boolean>(false);
+    const [isVideoLocked, setIsVideoLocked] = useState<boolean>(false);
+    const [discardVideo, setDiscardVideo] = useState<boolean>(false);
+
+    // Позиция корневого контейнера в окне: оверлей записи кружка рендерится обычным View
+    // вместо Modal, т.к. Modal закрывает клавиатуру при открытии
+    const rootContainerRef = useRef<View>(null);
+    const [recorderHostOffset, setRecorderHostOffset] = useState({ x: 0, y: 0 });
+
+    const measureRecorderHost = useCallback(() => {
+        rootContainerRef.current?.measureInWindow((x, y) => {
+            setRecorderHostOffset((prev) => (prev.x === x && prev.y === y ? prev : { x, y }));
+        });
+    }, []);
+
+    useEffect(() => {
+        if (showRingRecorder) {
+            measureRecorderHost();
+        }
+    }, [showRingRecorder, measureRecorderHost]);
 
     const inputsRef = useRef<{ [key: number]: TextInput | null }>({});
-    const selectionsRef = useRef<{ [key: number]: number }>({});
+    // Полная позиция курсора по каждому текстовому блоку (start и end)
+    const selectionsRef = useRef<{ [key: number]: { start: number; end: number } }>({});
+    // Индекс текстового блока, в котором сейчас (или был в последний раз) курсор —
+    // сюда вставляется эмодзи из пикера
+    const focusedBlockIndexRef = useRef<number>(-1);
+    // Отложенная установка курсора после вставки эмодзи (применяется после рендера)
+    const pendingSelectionRef = useRef<{ index: number; position: number } | null>(null);
     const animatedValue = useRef(new Animated.Value(0)).current;
 
     const [showPicker, setShowPicker] = useState<boolean>(false)
@@ -123,20 +313,37 @@ export const InputFormation = React.memo(({
         }
     }, [editMessageData]);
 
+    // Флаг: следующий keyboardDidShow вызван программным focus() после вставки
+    // эмодзи — в этом случае пикер закрывать нельзя (иначе вставить можно
+    // только один смайлик: focus -> клавиатура -> пикер закрывается)
+    const suppressKeyboardCloseRef = useRef(false);
+
     useEffect(() => {
         const keyboardDidShowListener = Keyboard.addListener(
             'keyboardDidShow',
             (e) => {
                 setKeyboardHeight(e.endCoordinates.height);
                 if (showPicker) {
-                    setShowPicker(false);
+                    if (suppressKeyboardCloseRef.current) {
+                        // Клавиатура поднялась из-за программного фокуса после вставки
+                        // эмодзи: пикер не закрываем, а клавиатуру прячем обратно
+                        suppressKeyboardCloseRef.current = false;
+                        setTimeout(() => Keyboard.dismiss(), 60);
+                    } else {
+                        setShowPicker(false);
+                    }
                 }
+                // Панель ввода поднимается вместе с клавиатурой, но onLayout корневого
+                // контейнера при этом не срабатывает — перемеряем позицию вручную,
+                // чтобы оверлей записи кружка не уезжал за пределы экрана
+                setTimeout(measureRecorderHost, 250);
             }
         );
         const keyboardDidHideListener = Keyboard.addListener(
             'keyboardDidHide',
             () => {
                 setKeyboardHeight(0);
+                setTimeout(measureRecorderHost, 250);
             }
         );
 
@@ -144,32 +351,110 @@ export const InputFormation = React.memo(({
             keyboardDidShowListener.remove();
             keyboardDidHideListener.remove();
         };
+    }, [showPicker, measureRecorderHost]);
+
+    // Если пикер закрылся раньше, чем пришёл keyboardDidShow — подавление не нужно
+    useEffect(() => {
+        if (!showPicker) {
+            suppressKeyboardCloseRef.current = false;
+        }
     }, [showPicker]);
 
-    const startPulseAnimation = () => {
+    const startPulseAnimation = useCallback(() => {
+        // Мягкий пульс красной кнопки, как в Telegram
         Animated.loop(
             Animated.sequence([
                 Animated.timing(pulseAnim, {
-                    toValue: 1.4,
-                    duration: 400,
+                    toValue: 1.12,
+                    duration: 600,
                     useNativeDriver: true,
                 }),
                 Animated.timing(pulseAnim, {
                     toValue: 1,
-                    duration: 400,
+                    duration: 600,
                     useNativeDriver: true,
                 }),
             ])
         ).start();
-    };
+    }, [pulseAnim]);
 
-    const stopPulseAnimation = () => {
+    const stopPulseAnimation = useCallback(() => {
         pulseAnim.stopAnimation();
         pulseAnim.setValue(1);
+    }, [pulseAnim]);
+
+    // Панель записи плавно уезжает: при отмене — влево за пальцем, при отправке — исчезает
+    const dismissVoiceBar = (mode: 'cancel' | 'fade', after: () => void) => {
+        Animated.parallel([
+            Animated.timing(voiceBarAnim, { toValue: 0, duration: 150, useNativeDriver: true }),
+            Animated.timing(voiceBarX, {
+                toValue: mode === 'cancel' ? -280 : 0,
+                duration: 180,
+                useNativeDriver: true,
+            }),
+        ]).start(({ finished }) => {
+            if (finished) after();
+        });
     };
 
+    // Появление панели записи сразу при нажатии (как в Telegram), fade + slide-up
+    useEffect(() => {
+        if (isVoicePressed) {
+            voiceBarX.setValue(0);
+            voiceTrashProgress.setValue(0);
+            voiceLockHint.setValue(0);
+            Animated.timing(voiceBarAnim, {
+                toValue: 1,
+                duration: 200,
+                useNativeDriver: true,
+            }).start();
+            startPulseAnimation();
+        } else {
+            Animated.timing(voiceBarAnim, {
+                toValue: 0,
+                duration: 140,
+                useNativeDriver: true,
+            }).start();
+            stopPulseAnimation();
+        }
+    }, [isVoicePressed, voiceBarAnim, voiceBarX, voiceTrashProgress, voiceLockHint, startPulseAnimation, stopPulseAnimation]);
+
+    // Статус-колбэк записи: только пишет metering в ref (без ре-рендеров),
+    // волна читает его на своём тике
+    const handleVoiceRecordingStatus = useCallback((status: Audio.RecordingStatus) => {
+        if (typeof status.metering === 'number' && Number.isFinite(status.metering)) {
+            voiceLevelRef.current = { db: status.metering, at: Date.now() };
+        }
+    }, []);
+
+    // Пружинное появление кнопок закреплённого режима (корзина/замок/отправка)
+    useEffect(() => {
+        if (isVoiceLocked) {
+            lockedActionsScale.setValue(0.4);
+            Animated.spring(lockedActionsScale, {
+                toValue: 1,
+                speed: 20,
+                bounciness: 7,
+                useNativeDriver: true,
+            }).start();
+        }
+    }, [isVoiceLocked, lockedActionsScale]);
+
+    // Плавающий замок: стрелка превращается в замок с упругим отскоком (как в Telegram)
+    useEffect(() => {
+        if (isVoiceLocked) {
+            lockFloatBounce.setValue(1.45);
+            Animated.spring(lockFloatBounce, {
+                toValue: 1,
+                speed: 18,
+                bounciness: 9,
+                useNativeDriver: true,
+            }).start();
+        }
+    }, [isVoiceLocked, lockFloatBounce]);
+
     const startVoiceRecording = async () => {
-        if (isVoiceRecording) return;
+        if (voiceRecordingRef.current) return;
         
         try {
             setIsVoiceLoading(true);
@@ -178,6 +463,7 @@ export const InputFormation = React.memo(({
             if (status !== 'granted') {
                 Alert.alert('Permission Denied', 'Microphone access is needed to record voice messages.');
                 setIsVoiceLoading(false);
+                setIsVoicePressed(false);
                 return;
             }
 
@@ -189,25 +475,40 @@ export const InputFormation = React.memo(({
                 playThroughEarpieceAndroid: false,
             });
 
+            // Пока ждали разрешение, палец уже отпустили — запись не начинаем
+            if (voicePendingStopRef.current) {
+                voicePendingStopRef.current = false;
+                setIsVoiceLoading(false);
+                setIsVoicePressed(false);
+                return;
+            }
+
+            // Живая волна записи (как в Telegram): включаем метринг и статус-колбэк
+            voiceLevelRef.current = { db: null, at: 0 };
+            const recordingOptions: Audio.RecordingOptions = {
+                ...Audio.RecordingOptionsPresets.HIGH_QUALITY,
+                isMeteringEnabled: true,
+            };
             const { recording } = await Audio.Recording.createAsync(
-                Audio.RecordingOptionsPresets.HIGH_QUALITY
+                recordingOptions,
+                handleVoiceRecordingStatus,
+                100,
             );
 
             voiceRecordingRef.current = recording;
+            voiceDurationRef.current = 0;
             setIsVoiceRecording(true);
             setVoiceRecordingDuration(0);
             setIsVoiceLoading(false);
-            
-            startPulseAnimation();
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
             voiceTimerRef.current = setInterval(() => {
-                setVoiceRecordingDuration(prev => {
-                    if (prev >= 60) {
-                        stopVoiceRecording();
-                        return 60;
-                    }
-                    return prev + 1;
-                });
+                voiceDurationRef.current += 1;
+                const next = voiceDurationRef.current;
+                setVoiceRecordingDuration(next);
+                if (next >= 60) {
+                    stopVoiceRecording();
+                }
             }, 1000);
 
         } catch (error) {
@@ -219,29 +520,16 @@ export const InputFormation = React.memo(({
         }
     };
 
-    const trimMessage = () => {
-        let updatedValue = value;
-
-        if (updatedValue.length > 0 && updatedValue[0].type === "text" && updatedValue[0].message === "") {
-            updatedValue.shift();
-        }
-
-        if (updatedValue.length > 0 && updatedValue[updatedValue.length - 1].type === "text" && updatedValue[updatedValue.length - 1].message === "") {
-            updatedValue.pop();
-        }
-
-        setValue(updatedValue);
-    };
-
     const addVoiceBlockToInput = (uri: string) => {
+        const currentValue = valueRef.current;
         let lastTextIndex = -1;
-        for (let i = 0; i < value.length; i++) {
-            if (value[i].type === 'text') {
+        for (let i = 0; i < currentValue.length; i++) {
+            if (currentValue[i].type === 'text') {
                 lastTextIndex = i;
             }
         }        
 
-        const insertIndex = lastTextIndex >= 0 ? lastTextIndex + 1 : value.length;
+        const insertIndex = lastTextIndex >= 0 ? lastTextIndex + 1 : currentValue.length;
         
         const voiceBlock: Block = {
             message: uri,
@@ -249,7 +537,7 @@ export const InputFormation = React.memo(({
             uri: uri
         };
         
-        const newValue = [...value];
+        const newValue = [...currentValue];
         newValue.splice(insertIndex, 0, voiceBlock);
         setValue(newValue);
         
@@ -270,14 +558,15 @@ export const InputFormation = React.memo(({
     };
 
     const addVideoBlockToInput = (uri: string) => {
+        const currentValue = valueRef.current;
         let lastTextIndex = -1;
-        for (let i = 0; i < value.length; i++) {
-            if (value[i].type === 'text') {
+        for (let i = 0; i < currentValue.length; i++) {
+            if (currentValue[i].type === 'text') {
                 lastTextIndex = i;
             }
         }
         
-        const insertIndex = lastTextIndex >= 0 ? lastTextIndex + 1 : value.length;
+        const insertIndex = lastTextIndex >= 0 ? lastTextIndex + 1 : currentValue.length;
         
         const videoBlock: Block = {
             message: uri,
@@ -285,7 +574,7 @@ export const InputFormation = React.memo(({
             uri: uri
         };
         
-        const newValue = [...value];
+        const newValue = [...currentValue];
         newValue.splice(insertIndex, 0, videoBlock);
         setValue(newValue);
         
@@ -306,31 +595,34 @@ export const InputFormation = React.memo(({
     };
 
     const stopVoiceRecording = async () => {
-        if (!voiceRecordingRef.current) {
-            stopPulseAnimation();
-            setIsVoiceRecording(false);
+        const recording = voiceRecordingRef.current;
+        const recordedDuration = voiceDurationRef.current;
+        const wasLocked = isVoiceLockedRef.current;
+
+        setIsVoicePressed(false);
+        stopPulseAnimation();
+        setIsVoiceRecording(false);
+        setIsVoiceLocked(false);
+
+        if (voiceTimerRef.current) {
+            clearInterval(voiceTimerRef.current);
+            voiceTimerRef.current = null;
+        }
+        voiceRecordingRef.current = null;
+
+        if (!recording) {
             return;
         }
 
         try {
-            setIsVoiceRecording(false);
-            stopPulseAnimation();
+            await recording.stopAndUnloadAsync();
+            const uri = recording.getURI();
             
-            if (voiceTimerRef.current) {
-                clearInterval(voiceTimerRef.current);
-                voiceTimerRef.current = null;
-            }
-
-            await voiceRecordingRef.current.stopAndUnloadAsync();
-            const uri = voiceRecordingRef.current.getURI();
-            
-            if (uri && voiceRecordingDuration > 0.5) {
+            if (uri && recordedDuration > 0.5) {
                 addVoiceBlockToInput(uri);
-            } else if (voiceRecordingDuration <= 0.5) {
-                Alert.alert('Recording too short', 'Please hold the microphone button longer to record.');
+            } else if (recordedDuration <= 0.5 && !wasLocked) {
+                Alert.alert('Запись слишком короткая', 'Удерживайте кнопку микрофона, чтобы записать голосовое.');
             }
-            
-            voiceRecordingRef.current = null;
             
             await Audio.setAudioModeAsync({
                 allowsRecordingIOS: false,
@@ -343,6 +635,43 @@ export const InputFormation = React.memo(({
             stopPulseAnimation();
         } finally {
             setIsVoiceRecording(false);
+            setIsVoiceLocked(false);
+        }
+    };
+
+    // Отмена записи: останавливаем и выбрасываем результат
+    const cancelVoiceRecording = async () => {
+        const recording = voiceRecordingRef.current;
+        voiceRecordingRef.current = null;
+        voiceDurationRef.current = 0;
+        setVoiceRecordingDuration(0);
+
+        setIsVoicePressed(false);
+        stopPulseAnimation();
+        setIsVoiceRecording(false);
+        setIsVoiceLocked(false);
+
+        if (voiceTimerRef.current) {
+            clearInterval(voiceTimerRef.current);
+            voiceTimerRef.current = null;
+        }
+
+        if (recording) {
+            try {
+                await recording.stopAndUnloadAsync();
+            } catch {
+                // ignore
+            }
+        }
+
+        try {
+            await Audio.setAudioModeAsync({
+                allowsRecordingIOS: false,
+                playsInSilentModeIOS: true,
+                staysActiveInBackground: false,
+            });
+        } catch {
+            // ignore
         }
     };
 
@@ -351,74 +680,406 @@ export const InputFormation = React.memo(({
         setValue(updatedBlocks);
     };
 
+    // Формат таймера как в Telegram: 0:05
     const formatVoiceTime = (seconds: number): string => {
         const mins = Math.floor(seconds / 60);
         const secs = seconds % 60;
-        return mins > 0 ? `${mins}:${secs.toString().padStart(2, '0')}` : `${secs}s`;
+        return `${mins}:${secs.toString().padStart(2, '0')}`;
     };
 
-    const handleVoiceLongPress = () => {
-        if (currentMessageType === CurrentMessageTypeImage.Voice) {
-            startVoiceRecording();
-        }
+    // ---------- Запись голосового: механика как в Telegram ----------
+    // Нажал → запись идёт, пока держишь. Палец влево → отмена.
+    // Палец вверх (замок) → запись закрепляется и продолжается без удержания.
+    type HoldGestureState = {
+        startX: number;
+        startY: number;
+        cancelled: boolean;
+        locked: boolean;
     };
 
-    const handleVoicePressOut = () => {
-        if (isVoiceRecording) {
-            stopVoiceRecording();
-        }
-    };
+    const voiceGestureRef = useRef<HoldGestureState | null>(null);
 
-    const handleCameraLongPress = () => {
-        if (currentMessageType === CurrentMessageTypeImage.Video) {
-            setShowRingRecorder(true);
-            setIsHoldingVideoRecord(true);
-        }
-    };
+    const voicePanResponder = useRef(
+        PanResponder.create({
+            onStartShouldSetPanResponder: () => true,
+            onMoveShouldSetPanResponder: () => true,
+            onPanResponderGrant: (evt) => {
+                // Закреплённая запись: тап по кнопке = завершить и отправить (как «стоп» в Telegram)
+                if (voiceRecordingRef.current && isVoiceLockedRef.current) {
+                    dismissVoiceBar('fade', () => stopVoiceRecording());
+                    return;
+                }
+                if (voiceRecordingRef.current) return;
+                voiceGestureRef.current = {
+                    startX: evt.nativeEvent.pageX,
+                    startY: evt.nativeEvent.pageY,
+                    cancelled: false,
+                    locked: false,
+                };
+                voiceBarX.setValue(0);
+                voiceTrashProgress.setValue(0);
+                voiceLockHint.setValue(0);
+                // Панель записи появляется мгновенно, не дожидаясь инициализации микрофона
+                setIsVoicePressed(true);
+                startVoiceRecording();
+            },
+            onPanResponderMove: (evt) => {
+                const g = voiceGestureRef.current;
+                if (!g) return;
+                const dx = evt.nativeEvent.pageX - g.startX;
+                const dy = evt.nativeEvent.pageY - g.startY;
+                if (g.locked) {
+                    // Запись закреплена: замок остаётся активным
+                    voiceLockHint.setValue(1);
+                    return;
+                }
+                // Панель плавно следует за пальцем влево (демпфинг, как в Telegram)
+                voiceBarX.setValue(Math.max(-120, Math.min(0, dx * 0.45)));
+                voiceTrashProgress.setValue(Math.max(0, Math.min(1, -dx / 70)));
+                voiceLockHint.setValue(Math.max(0, Math.min(1, -dy / 70)));
+                // Палец влево — кандидат на отмену
+                const cancel = dx < -70 && Math.abs(dy) < 70;
+                if (cancel !== g.cancelled) {
+                    g.cancelled = cancel;
+                    setIsVoiceCancelCandidate(cancel);
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                }
+                // Палец вверх — закрепить запись (hands-free)
+                const lock = !cancel && dy < -70 && dx > -50;
+                if (lock && !g.locked) {
+                    g.locked = true;
+                    setIsVoiceLocked(true);
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                    // Панель возвращается на место, корзина прячется
+                    voiceTrashProgress.setValue(0);
+                    setIsVoiceCancelCandidate(false);
+                    Animated.spring(voiceBarX, {
+                        toValue: 0,
+                        useNativeDriver: true,
+                        bounciness: 6,
+                        speed: 18,
+                    }).start();
+                }
+            },
+            onPanResponderRelease: () => {
+                const g = voiceGestureRef.current;
+                voiceGestureRef.current = null;
+                setIsVoiceCancelCandidate(false);
+                if (!g) return;
+                if (g.locked) {
+                    // Запись закреплена: продолжается без удержания пальца
+                    return;
+                }
+                if (g.cancelled) {
+                    // Отмена: панель уезжает влево, запись выбрасывается
+                    dismissVoiceBar('cancel', () => {
+                        setIsVoicePressed(false);
+                        cancelVoiceRecording();
+                    });
+                } else if (voiceRecordingRef.current) {
+                    // Отпустили — отправляем
+                    dismissVoiceBar('fade', () => {
+                        setIsVoicePressed(false);
+                        stopVoiceRecording();
+                    });
+                } else {
+                    // Запись ещё не началась (ждём разрешение) — отменяем после старта
+                    voicePendingStopRef.current = true;
+                    setIsVoicePressed(false);
+                }
+            },
+            onPanResponderTerminate: () => {
+                const g = voiceGestureRef.current;
+                voiceGestureRef.current = null;
+                setIsVoiceCancelCandidate(false);
+                if (!g || g.locked) return;
+                if (g.cancelled) {
+                    dismissVoiceBar('cancel', () => {
+                        setIsVoicePressed(false);
+                        cancelVoiceRecording();
+                    });
+                } else if (voiceRecordingRef.current) {
+                    dismissVoiceBar('fade', () => {
+                        setIsVoicePressed(false);
+                        stopVoiceRecording();
+                    });
+                } else {
+                    voicePendingStopRef.current = true;
+                    setIsVoicePressed(false);
+                }
+            },
+        })
+    ).current;
 
-    const handleCameraPressOut = () => {
-        setIsHoldingVideoRecord(false);
-        setTimeout(() => {
-            setShowRingRecorder(false);
-        }, 100);
-    };
+    // ---------- Запись кружочка ----------
+    // Нажал → оверлей камеры + запись. Отпустил → отправка.
+    // Палец влево → отмена. Палец вверх → закрепление (✓/✕ в оверлее).
+    const videoGestureRef = useRef<HoldGestureState | null>(null);
+
+    const videoPanResponder = useRef(
+        PanResponder.create({
+            onStartShouldSetPanResponder: () => true,
+            onMoveShouldSetPanResponder: () => true,
+            onPanResponderGrant: (evt) => {
+                videoGestureRef.current = {
+                    startX: evt.nativeEvent.pageX,
+                    startY: evt.nativeEvent.pageY,
+                    cancelled: false,
+                    locked: false,
+                };
+                // Свежий замер позиции контейнера: при открытой клавиатуре панель ввода
+                // поднята, а onLayout корневого контейнера этого не отслеживает —
+                // без перемера оверлей кружка уезжает за пределы экрана
+                measureRecorderHost();
+                // Сброс жестовых анимаций кружка
+                circleDrag.translateX.setValue(0);
+                circleDrag.cancelProgress.setValue(0);
+                circleDrag.lockProgress.setValue(0);
+                setIsVideoCancelCandidate(false);
+                setShowRingRecorder(true);
+                setIsHoldingVideoRecord(true);
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            },
+            onPanResponderMove: (evt) => {
+                const g = videoGestureRef.current;
+                if (!g) return;
+                const dx = evt.nativeEvent.pageX - g.startX;
+                const dy = evt.nativeEvent.pageY - g.startY;
+                if (g.locked) {
+                    // Запись закреплена: замок остаётся активным
+                    circleDrag.lockProgress.setValue(1);
+                    return;
+                }
+                // Кружок плавно следует за пальцем влево (демпфинг, как в Telegram)
+                circleDrag.translateX.setValue(Math.max(-140, Math.min(0, dx * 0.45)));
+                circleDrag.cancelProgress.setValue(Math.max(0, Math.min(1, -dx / 70)));
+                circleDrag.lockProgress.setValue(Math.max(0, Math.min(1, -dy / 70)));
+                const cancel = dx < -70 && Math.abs(dy) < 70;
+                if (cancel !== g.cancelled) {
+                    g.cancelled = cancel;
+                    setIsVideoCancelCandidate(cancel);
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                }
+                const lock = !cancel && dy < -70 && dx > -50;
+                if (lock && !g.locked) {
+                    g.locked = true;
+                    setIsVideoLocked(true);
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                    // Кружок возвращается в центр, корзина прячется
+                    circleDrag.cancelProgress.setValue(0);
+                    setIsVideoCancelCandidate(false);
+                    Animated.spring(circleDrag.translateX, {
+                        toValue: 0,
+                        useNativeDriver: true,
+                        bounciness: 6,
+                        speed: 18,
+                    }).start();
+                }
+            },
+            onPanResponderRelease: () => {
+                const g = videoGestureRef.current;
+                videoGestureRef.current = null;
+                setIsVideoCancelCandidate(false);
+                if (!g) return;
+                if (g.locked) {
+                    // Запись закреплена: продолжается, ✓/✕ в оверлее
+                    return;
+                }
+                if (g.cancelled) {
+                    // Отменяем: рекордер остановит и выбросит запись
+                    setDiscardVideo(true);
+                } else {
+                    setIsHoldingVideoRecord(false);
+                }
+            },
+            onPanResponderTerminate: () => {
+                const g = videoGestureRef.current;
+                videoGestureRef.current = null;
+                setIsVideoCancelCandidate(false);
+                if (!g || g.locked) return;
+                if (g.cancelled) {
+                    setDiscardVideo(true);
+                } else {
+                    setIsHoldingVideoRecord(false);
+                }
+            },
+        })
+    ).current;
 
     const handleVideoRecorded = (uri: string, duration: number) => {
         console.log('🎥 Video recorded:', { uri, duration });
         
-        if (uri) {
-            console.log('✅ Adding video block to input');
-            addVideoBlockToInput(uri);
-        } else {
-            console.log('❌ No URI received');
-        }
-        
         setShowRingRecorder(false);
         setIsHoldingVideoRecord(false);
+        setIsVideoLocked(false);
+        setDiscardVideo(false);
+
+        if (!uri || duration < 0.3) {
+            // Слишком короткая запись — не добавляем в сообщение
+            console.log('❌ Video too short, discarded');
+            return;
+        }
+
+        addVideoBlockToInput(uri);
     };
 
     const handleVideoRecorderDismiss = () => {
         setShowRingRecorder(false);
         setIsHoldingVideoRecord(false);
+        setIsVideoLocked(false);
+        setDiscardVideo(false);
     };
 
-    const handleMainButtonPress = () => {
-        if (currentMessageType === CurrentMessageTypeImage.Voice) {
-            setCurrentMessageType(CurrentMessageTypeImage.Video);
-        } else {
-            setCurrentMessageType(CurrentMessageTypeImage.Voice);
+    // Закреплённая запись голосового: завершить и отправить (с анимацией выхода панели)
+    const finishLockedVoiceRecording = () => {
+        dismissVoiceBar('fade', () => stopVoiceRecording());
+    };
+
+    // Закреплённая запись голосового: отменить (панель уезжает влево)
+    const cancelLockedVoiceRecording = () => {
+        dismissVoiceBar('cancel', () => cancelVoiceRecording());
+    };
+
+    const selectMedia = async () => {
+        if (isPickingMedia) return;
+
+        try {
+            setIsPickingMedia(true);
+            const options: ImageLibraryOptions = {
+                // Общий пул: фото и видео выбираются вместе, без разделения
+                mediaType: 'mixed',
+                quality: 0.8,
+                selectionLimit: MAX_ATTACHED_MEDIA,
+                includeBase64: false,
+            };
+            const response = await launchImageLibrary(options);
+
+            if (response.didCancel) return;
+
+            if (response.errorCode) {
+                console.log('🖼 ImagePicker error:', response.errorCode, response.errorMessage);
+                Alert.alert('Error', response.errorMessage || 'Не удалось открыть галерею');
+                return;
+            }
+
+            const picked = (response.assets || [])
+                .map(asset => ({
+                    uri: asset.uri as string,
+                    kind: (asset.type?.startsWith('video') || (asset.duration ?? 0) > 0)
+                        ? 'video' as MediaKind
+                        : 'photo' as MediaKind,
+                }))
+                .filter(item => !!item.uri);
+
+            if (picked.length === 0) return;
+
+            addMediaToPool(picked);
+        } catch (error) {
+            console.error('🖼 ImagePicker exception:', error);
+            Alert.alert('Error', 'Не удалось открыть галерею');
+        } finally {
+            setIsPickingMedia(false);
         }
     };
 
-    const selectImage = async () => {
-        const options: ImageLibraryOptions = { mediaType: 'mixed', quality: 1, selectionLimit: 1, includeBase64: false };
-        const response = await launchImageLibrary(options);
-        if (response.assets && response.assets.length > 0) {
-            const urls: string[] = [];
-            response.assets.forEach((asset) => urls.push(asset.uri as string));
-            setImageUrl(urls);
-            onSend(urls.map(uri => ({ message: uri, type: 'image' })));
+    // Добавляет выбранные файлы в общий медиа-пул: если в поле ввода уже есть
+    // image-блок (галерея) — дописывает в него, иначе создаёт новый блок.
+    const addMediaToPool = (picked: { uri: string; kind: MediaKind }[]) => {
+        const currentValue = valueRef.current;
+        const existingIndex = currentValue.findIndex(
+            block => block.type === 'image' && Array.isArray(block.message)
+        );
+
+        if (existingIndex === -1) {
+            addImageBlockToInput(picked);
+            return;
         }
+
+        const existingBlock = currentValue[existingIndex];
+        const existingUris = existingBlock.message as string[];
+        // У старых блоков media может не быть — считаем все элементы фото
+        const existingMedia: MediaKind[] =
+            existingBlock.media ?? existingUris.map(() => 'photo');
+
+        const freeSlots = MAX_ATTACHED_MEDIA - existingUris.length;
+        if (freeSlots <= 0) {
+            Alert.alert(
+                'Лимит',
+                `В одном сообщении может быть не более ${MAX_ATTACHED_MEDIA} фото/видео`
+            );
+            return;
+        }
+
+        const accepted = picked.slice(0, freeSlots);
+        if (accepted.length < picked.length) {
+            Alert.alert(
+                'Лимит',
+                `Добавлено ${accepted.length} из ${picked.length}: не более ${MAX_ATTACHED_MEDIA} файлов на сообщение`
+            );
+        }
+
+        const newValue = [...currentValue];
+        newValue[existingIndex] = {
+            ...existingBlock,
+            message: [...existingUris, ...accepted.map(item => item.uri)],
+            media: [...existingMedia, ...accepted.map(item => item.kind)],
+        };
+        setValue(newValue);
+    };
+
+    const addImageBlockToInput = (picked: { uri: string; kind: MediaKind }[]) => {
+        let lastTextIndex = -1;
+        for (let i = 0; i < value.length; i++) {
+            if (value[i].type === 'text') {
+                lastTextIndex = i;
+            }
+        }
+
+        const insertIndex = lastTextIndex >= 0 ? lastTextIndex + 1 : value.length;
+
+        const imageBlock: Block = {
+            message: picked.map(item => item.uri),
+            type: 'image',
+            media: picked.map(item => item.kind),
+            uri: picked[0].uri
+        };
+
+        const newValue = [...value];
+        newValue.splice(insertIndex, 0, imageBlock);
+        setValue(newValue);
+
+        setTimeout(() => {
+            const nextTextIndex = newValue.findIndex((block, idx) => idx > insertIndex && block.type === 'text');
+            if (nextTextIndex === -1) {
+                const newTextBlock: Block = { message: '', type: 'text' };
+                const finalValue = [...newValue];
+                finalValue.splice(insertIndex + 1, 0, newTextBlock);
+                setValue(finalValue);
+                setTimeout(() => {
+                    inputsRef.current[insertIndex + 1]?.focus();
+                }, 100);
+            } else {
+                inputsRef.current[nextTextIndex]?.focus();
+            }
+        }, 100);
+    };
+
+    // Удаляет один элемент из image-блока, а если он больше не остался — весь блок
+    const removeImageFromBlock = (blockIndex: number, imageIndex: number) => {
+        setValue(prev => {
+            const updated = prev
+                .map((block, i) => {
+                    if (i !== blockIndex || !Array.isArray(block.message)) return block;
+                    const remaining = (block.message as string[]).filter((_, j) => j !== imageIndex);
+                    const remainingMedia = (block.media ?? (block.message as string[]).map(() => 'photo' as MediaKind))
+                        .filter((_, j) => j !== imageIndex);
+                    return remaining.length > 0
+                        ? { ...block, message: remaining, media: remainingMedia }
+                        : null;
+                })
+                .filter(Boolean) as Block[];
+            return updated.length > 0 ? updated : [{ message: '', type: 'text' }];
+        });
     };
 
     useEffect(() => {
@@ -453,18 +1114,86 @@ export const InputFormation = React.memo(({
         }
     }, [isExpanded, isOverflowing]);
 
+    // Раскрыть/свернуть полный ввод (с той же анимацией, что у тапа по «палочке»)
+    const toggleExpanded = useCallback((next: boolean) => {
+        if (isExpandedRef.current === next) return;
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        setIsExpanded(next);
+        // Сбрасываем скролл к началу, чтобы контент не «уезжал» при смене режима
+        contentScrollYRef.current = 0;
+        inputScrollRef.current?.scrollTo({ y: 0, animated: false });
+    }, []);
+
+    // Явно вертикальный жест, подходящий для раскрытия/сворачивания ввода
+    const isExpandSwipe = (g: { dx: number; dy: number }): boolean => {
+        const { dx, dy } = g;
+        if (Math.abs(dy) < SWIPE_ACTIVATE_OFFSET || Math.abs(dy) <= Math.abs(dx) * 1.5) return false;
+        if (!isExpandedRef.current) {
+            // Свёрнут: раскрывает только свайп вверх и только при переполнении
+            return dy < 0 && isOverflowingRef.current;
+        }
+        // Развёрнут: сворачивает свайп вниз, когда контент у верхней кромки
+        return dy > 0 && contentScrollYRef.current <= 1;
+    };
+
+    // ---------- Свайп-раскрытие ввода (как шторка) ----------
+    // Свайп вверх по свёрнутому (переполненному) вводу раскрывает его,
+    // свайп вниз по развёрнутому у верхней кромки сворачивает.
+    // Тапы и горизонтальные жесты не перехватываются — фокус и скролл работают как раньше.
+    const expandPanResponder = useRef(
+        PanResponder.create({
+            onStartShouldSetPanResponder: () => false,
+            onStartShouldSetPanResponderCapture: () => false,
+            onMoveShouldSetPanResponderCapture: (_, g) => isExpandSwipe(g),
+            onMoveShouldSetPanResponder: (_, g) => isExpandSwipe(g),
+            onPanResponderGrant: () => {
+                swipeConsumedRef.current = false;
+            },
+            onPanResponderMove: (_, g) => {
+                if (swipeConsumedRef.current) return;
+                const { dx, dy, vy } = g;
+                if (Math.abs(dy) <= Math.abs(dx)) return;
+                const fast = Math.abs(vy) > 1;
+                if (!isExpandedRef.current) {
+                    // Свайп вверх — раскрыть полный ввод
+                    if (isOverflowingRef.current && (dy < -SWIPE_TOGGLE_OFFSET || (dy < -24 && fast))) {
+                        swipeConsumedRef.current = true;
+                        toggleExpanded(true);
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    }
+                } else if (contentScrollYRef.current <= 1 && (dy > SWIPE_TOGGLE_OFFSET || (dy > 24 && fast))) {
+                    // Свайп вниз у верхней кромки — свернуть
+                    swipeConsumedRef.current = true;
+                    toggleExpanded(false);
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                }
+            },
+            onPanResponderRelease: () => {
+                swipeConsumedRef.current = false;
+            },
+            onPanResponderTerminate: () => {
+                swipeConsumedRef.current = false;
+            },
+        })
+    ).current;
+
     const handleTextChange = (index: number, textValue: string) => {
         setValue(prev => prev.map((block, i) => i === index ? { ...block, message: textValue } : block));
     };
 
     const handleEnter = (index: number, currentText: string, selectionStart: number) => {
+        // Enter на пустом блоке не создаёт новый пустой — иначе поля плодятся
+        if (currentText.trim() === '') {
+            return;
+        }
+
         const textBeforeCursor = currentText.substring(0, selectionStart);
         const textAfterCursor = currentText.substring(selectionStart);
 
         const updatedBlocks = [...value];
         updatedBlocks[index] = { ...updatedBlocks[index], message: textBeforeCursor };
         updatedBlocks.splice(index + 1, 0, { message: textAfterCursor, type: 'text' });
-        
+
         setValue(updatedBlocks);
 
         setTimeout(() => {
@@ -473,7 +1202,16 @@ export const InputFormation = React.memo(({
     };
 
     const handleKeyPress = (index: number, e: any, currentText: string) => {
-        if (e.nativeEvent.key === 'Backspace' && currentText.length === 0 && index > 0 && currentText !== "") {
+        // Backspace на пустом текстовом блоке удаляет сам блок,
+        // фокус переходит в предыдущее поле (или на медиа-блок перед ним).
+        // Но пустая строка, следующая за не-текстовым блоком (image/voice/ring),
+        // не удаляется — она нужна, чтобы продолжить печатать после медиа.
+        if (e.nativeEvent.key === 'Backspace' && currentText.length === 0 && index > 0) {
+            const prevBlock = value[index - 1];
+            if (prevBlock && prevBlock.type !== 'text') {
+                return;
+            }
+
             const updatedBlocks = [...value];
             updatedBlocks.splice(index, 1);
             setValue(updatedBlocks);
@@ -493,17 +1231,14 @@ export const InputFormation = React.memo(({
         });
         
         if (hasContent) {
-            // Очищаем блоки от пустых текстовых блоков
-            const blocksToSend = value.filter((block, index, array) => {
-                // Пропускаем пустые текстовые блоки в начале и конце
-                if (block.type === 'text' && block.message.trim() === '') {
-                    // Если это единственный блок - оставляем
-                    if (array.length === 1) return true;
-                    // Если блок в середине и пустой - тоже оставляем (пользователь может ввести текст)
-                    return true;
-                }
-                return true;
-            });
+            // Пустые текстовые блоки (вокруг медиа, после Enter) в сообщение не отправляем
+            const blocksToSend = value.filter(
+                block => !(block.type === 'text' && String(block.message ?? '').trim() === '')
+            );
+
+            if (blocksToSend.length === 0) {
+                return;
+            }
             
             // Если есть данные для редактирования - вызываем onEditMessage
             if (editMessageData && onEditMessage) {
@@ -518,7 +1253,11 @@ export const InputFormation = React.memo(({
             
             // Очищаем инпут
             setValue([{ message: '', type: 'text' }]);
-            Keyboard.dismiss();
+            // Клавиатуру не закрываем (без Keyboard.dismiss) — возвращаем фокус в поле ввода,
+            // чтобы можно было отправлять сообщения подряд без повторного открытия клавиатуры
+            setTimeout(() => {
+                inputsRef.current[0]?.focus();
+            }, 50);
             if (isExpanded) setIsExpanded(false);
             onCancelReply();
             setShowPicker(false);
@@ -548,7 +1287,12 @@ export const InputFormation = React.memo(({
             );
             if (mediaBlock) {
                 switch (mediaBlock.type) {
-                    case 'image': return '📷 photo';
+                    case 'image': {
+                        // Общий пул фото и видео: подпись зависит от содержимого
+                        const mediaList: string[] = mediaBlock.media || [];
+                        const allVideos = mediaList.length > 0 && mediaList.every((m: string) => m === 'video');
+                        return allVideos ? '📹 video' : '📷 photo';
+                    }
                     case 'video': return '📹 video';
                     case 'voice': return '🎤 voice';
                     case 'audio': return '🎵 audio';
@@ -571,56 +1315,193 @@ export const InputFormation = React.memo(({
 
     const hasChatPermission = permissionsToChat !== null;
 
-    const openEmojiPicker = () => {
+    const openEmojiPicker = useCallback(() => {
         Keyboard.dismiss();
         setShowPicker(true);
-    };
+    }, []);
 
-    const closeEmojiPicker = () => {
+    const closeEmojiPicker = useCallback(() => {
         setShowPicker(false);
-        const lastTextIndex = value.length - 1;
-        if (lastTextIndex >= 0 && value[lastTextIndex].type === 'text') {
+        const blocks = valueRef.current;
+        const lastTextIndex = blocks.length - 1;
+        if (lastTextIndex >= 0 && blocks[lastTextIndex].type === 'text') {
             setTimeout(() => {
                 inputsRef.current[lastTextIndex]?.focus();
             }, 100);
         }
-    };
+    }, []);
 
-    const toggleEmojiPicker = () => {
+    const toggleEmojiPicker = useCallback(() => {
         if (showPicker) {
             closeEmojiPicker();
         } else {
             openEmojiPicker();
         }
-    };
+    }, [showPicker, closeEmojiPicker, openEmojiPicker]);
 
-    const handleEmojiSelect = (emoji: { emoji: string }) => {
-        let lastTextIndex = -1;
-        for (let i = 0; i < value.length; i++) {
-            if (value[i].type === 'text') {
-                lastTextIndex = i;
+    // Обновляет текстовый блок, запоминает новую позицию курсора
+    // и планирует её применение к TextInput после рендера
+    const applyTextBlockUpdate = useCallback((index: number, newMessage: string, newCursor: number) => {
+        setValue(prev => prev.map((block, i) => i === index ? { ...block, message: newMessage } : block));
+        selectionsRef.current[index] = { start: newCursor, end: newCursor };
+        pendingSelectionRef.current = { index, position: newCursor };
+    }, []);
+
+    // Удаляет один графемный кластер (составные эмодзи, флаги, ZWJ-последовательности)
+    // перед позицией курсора. Обычный slice(-1) режет 👨‍👩‍👧 на части.
+    const deleteGraphemeBefore = useCallback((text: string, position: number): { text: string; removed: number } => {
+        if (position <= 0) {
+            return { text, removed: 0 };
+        }
+        const before = text.slice(0, position);
+        let cut = position - 1;
+        const SegmenterCtor = typeof Intl !== 'undefined'
+            ? (Intl as unknown as { Segmenter?: new (locale?: string, opts?: { granularity: string }) => { segment: (s: string) => Iterable<{ segment: string }> } }).Segmenter
+            : undefined;
+        if (SegmenterCtor) {
+            try {
+                const segments = Array.from(new SegmenterCtor(undefined, { granularity: 'grapheme' }).segment(before));
+                if (segments.length >= 2) {
+                    cut = position - segments[segments.length - 1].segment.length;
+                }
+            } catch {
+                // фолбэк на удаление одного code unit
             }
         }
-        
-        if (lastTextIndex >= 0) {
-            const newValue = [...value];
-            newValue[lastTextIndex] = {
-                ...newValue[lastTextIndex],
-                message: newValue[lastTextIndex].message + emoji.emoji
-            };
-            setValue(newValue);
-        } else {
-            const newBlock: Block = { message: emoji.emoji, type: 'text' };
-            const newValue = [...value, newBlock];
-            setValue(newValue);
+        return { text: text.slice(0, cut) + text.slice(position), removed: position - cut };
+    }, []);
+
+    // После рендера применяем отложенный курсор (вставка эмодзи/стирание из пикера):
+    // фокус возвращается в нужный блок, курсор — на сохранённую позицию
+    useEffect(() => {
+        const pending = pendingSelectionRef.current;
+        if (!pending) return;
+        pendingSelectionRef.current = null;
+
+        const input = inputsRef.current[pending.index];
+        if (!input) return;
+        const position = pending.position;
+        const applySelection = () => {
+            // setSelection применяется ПОСЛЕ того, как нативный TextInput применил новое
+            // значение (setValue из вставки эмодзи) — иначе нативный апдейт текста
+            // перезатрёт курсор и он «исчезнет» (на Android сбросится в 0).
+            if (typeof input.setSelection === 'function') {
+                input.setSelection(position, position);
+            }
+            selectionsRef.current[pending.index] = { start: position, end: position };
+        };
+
+        if (Platform.OS === 'android') {
+            // Android: у TextInput выставлен showSoftInputOnFocus=false, пока пикер
+            // открыт — фокус не поднимает клавиатуру, курсор виден, мерцания нет.
+            programmaticFocusRef.current = true;
+            suppressKeyboardCloseRef.current = true;
+            input.focus();
+            applySelection();
+            // Повторяем после интеракционного кадра — нативный апдейт текста
+            // мог сбросить курсор в 0
+            const timer = setTimeout(() => {
+                applySelection();
+                programmaticFocusRef.current = false;
+            }, 50);
+            return () => clearTimeout(timer);
         }
-    };
+
+        // iOS: программный focus() поднял бы клавиатуру (мерцание) — фокус не трогаем.
+        // Позиция курсора хранится в selectionsRef и применённая setSelection
+        // восстановится, когда пользователь тапнет в поле.
+        applySelection();
+        programmaticFocusRef.current = false;
+    });
+
+    // Вставка эмодзи из пикера: в позицию курсора фокусного текстового блока.
+    // Стабильный колбэк + memo(EmojiPicker) = пикер не перерисовывается при вставке,
+    // поэтому эмодзи добавляются мгновенно.
+    const handleEmojiSelect = useCallback((emoji: { emoji: string }) => {
+        const blocks = valueRef.current;
+
+        let index = focusedBlockIndexRef.current;
+        if (index < 0 || !blocks[index] || blocks[index].type !== 'text') {
+            // Фокусного текстового блока нет — берём последний текстовый
+            index = -1;
+            for (let i = blocks.length - 1; i >= 0; i--) {
+                if (blocks[i].type === 'text') {
+                    index = i;
+                    break;
+                }
+            }
+        }
+
+        if (index < 0) {
+            // Текстовых блоков нет вообще — создаём новый в конце
+            const newIndex = blocks.length;
+            setValue(prev => [...prev, { message: emoji.emoji, type: 'text' }]);
+            focusedBlockIndexRef.current = newIndex;
+            selectionsRef.current[newIndex] = { start: emoji.emoji.length, end: emoji.emoji.length };
+            pendingSelectionRef.current = { index: newIndex, position: emoji.emoji.length };
+            return;
+        }
+
+        const text = String(blocks[index].message ?? '');
+        const sel = selectionsRef.current[index] ?? { start: text.length, end: text.length };
+        const start = Math.max(0, Math.min(sel.start, text.length));
+        const end = Math.max(start, Math.min(sel.end, text.length));
+
+        applyTextBlockUpdate(
+            index,
+            text.slice(0, start) + emoji.emoji + text.slice(end),
+            start + emoji.emoji.length,
+        );
+    }, [applyTextBlockUpdate]);
+
+    // Кнопка «стереть» в пикере: удаляет символ перед курсором в фокусном блоке
+    const handleEmojiBackspace = useCallback(() => {
+        const blocks = valueRef.current;
+        let index = focusedBlockIndexRef.current;
+        if (index < 0 || !blocks[index] || blocks[index].type !== 'text') {
+            index = -1;
+            for (let i = blocks.length - 1; i >= 0; i--) {
+                if (blocks[i].type === 'text') {
+                    index = i;
+                    break;
+                }
+            }
+        }
+        if (index < 0) {
+            return;
+        }
+
+        const text = String(blocks[index].message ?? '');
+        const sel = selectionsRef.current[index] ?? { start: text.length, end: text.length };
+        const start = Math.max(0, Math.min(sel.start, text.length));
+        const end = Math.max(start, Math.min(sel.end, text.length));
+
+        if (start === end) {
+            // Нет выделения — удаляем один графемный кластер перед курсором
+            const { text: newText, removed } = deleteGraphemeBefore(text, start);
+            if (removed === 0) {
+                return;
+            }
+            applyTextBlockUpdate(index, newText, start - removed);
+        } else {
+            // Есть выделение — удаляем его целиком
+            applyTextBlockUpdate(index, text.slice(0, start) + text.slice(end), start);
+        }
+    }, [applyTextBlockUpdate, deleteGraphemeBefore]);
+
+    // Флаг программного возврата фокуса (после вставки эмодзи / стирания из пикера).
+    // Такой focus не должен закрывать пикер — иначе после первого смайлика
+    // handleInputFocus закрывает пикер и второй вставить уже нельзя.
+    const programmaticFocusRef = useRef(false);
 
     const handleInputFocus = () => {
         setIsFocused(true);
-        if (showPicker) {
+        if (showPicker && !programmaticFocusRef.current) {
             setShowPicker(false);
+            // Пользователь тапнул в поле сам — подавление закрытия по клавиатуре не нужно
+            suppressKeyboardCloseRef.current = false;
         }
+        programmaticFocusRef.current = false;
     };
 
     const handleInputBlur = () => {
@@ -650,7 +1531,11 @@ export const InputFormation = React.memo(({
     }
 
     return (
-        <View style={styles.container}>
+        <View
+            ref={rootContainerRef}
+            onLayout={measureRecorderHost}
+            style={styles.container}
+        >
             <View style={styles.inputContainer}>
                 
                 {/* Режим редактирования */}
@@ -719,12 +1604,146 @@ export const InputFormation = React.memo(({
                     </Animated.View>
                 )}
 
-                {isOverflowing && (
-                    <TouchableOpacity 
-                        onPress={() => {
-                            LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-                            setIsExpanded(!isExpanded);
-                        }}
+                {/* Область ввода: поля ввода НЕ размонтируются при записи голосового,
+                    чтобы TextInput не терял фокус и клавиатура оставалась открытой.
+                    Панель записи — оверлей поверх полей (zIndex поднимает её над инпутами). */}
+                <View style={[styles.inputAreaHost, (isVoicePressed || isVoiceRecording) && styles.inputAreaHostRecording]}>
+                    {(isVoicePressed || isVoiceRecording) && (
+                    /* Панель записи голосового (как в Telegram): плавно появляется и следует за пальцем */
+                    <Animated.View
+                        style={[
+                            styles.voiceRecordingBar,
+                            styles.voiceRecordingBarOverlay,
+                            {
+                                opacity: voiceBarAnim,
+                                transform: [
+                                    {
+                                        translateY: voiceBarAnim.interpolate({
+                                            inputRange: [0, 1],
+                                            outputRange: [18, 0],
+                                        }),
+                                    },
+                                    { translateX: voiceBarX },
+                                ],
+                            },
+                        ]}
+                    >
+                        {/* Зона отмены: палец влево — проявляется красная корзина */}
+                        <View style={styles.cancelZone}>
+                            <Animated.Text
+                                style={[
+                                    styles.cancelHint,
+                                    {
+                                        opacity: voiceTrashProgress.interpolate({
+                                            inputRange: [0, 0.35],
+                                            outputRange: [1, 0],
+                                        }),
+                                    },
+                                ]}
+                                numberOfLines={1}
+                            >
+                                ‹ Отмена
+                            </Animated.Text>
+                            <Animated.View
+                                style={[
+                                    styles.cancelTrashCircle,
+                                    isVoiceCancelCandidate && styles.cancelTrashCircleActive,
+                                    {
+                                        opacity: voiceTrashProgress,
+                                        transform: [{
+                                            scale: voiceTrashProgress.interpolate({
+                                                inputRange: [0, 0.9, 1],
+                                                outputRange: [0.5, 1, 1.15],
+                                            }),
+                                        }],
+                                    },
+                                ]}
+                            >
+                                <FontAwesome name="trash" size={15} color="#FFFFFF" />
+                            </Animated.View>
+                        </View>
+
+                        {/* Таймер записи */}
+                        <View style={styles.timerWrap}>
+                            <PulsingDot />
+                            <Text style={styles.voiceRecordingTime}>
+                                {formatVoiceTime(voiceRecordingDuration)}
+                            </Text>
+                            {/* Живая волновая форма микрофона (как в Telegram) */}
+                            <VoiceWaveform levelRef={voiceLevelRef} />
+                        </View>
+
+                        {isVoiceLocked ? (
+                            /* Закреплённая запись: действия без удержания пальца (пружинное появление) */
+                            <Animated.View
+                                style={[
+                                    styles.lockedActions,
+                                    {
+                                        opacity: lockedActionsScale.interpolate({
+                                            inputRange: [0.4, 1],
+                                            outputRange: [0, 1],
+                                        }),
+                                        transform: [{ scale: lockedActionsScale }],
+                                    },
+                                ]}
+                            >
+                                <TouchableOpacity
+                                    onPress={cancelLockedVoiceRecording}
+                                    style={[styles.lockedActionButton, styles.lockedActionCancel]}
+                                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                                >
+                                    <FontAwesome name="trash" size={15} color="#FFFFFF" />
+                                </TouchableOpacity>
+                                <View style={styles.lockBadge}>
+                                    <Ionicons name="lock-closed" size={14} color="rgba(255, 255, 255, 0.85)" />
+                                </View>
+                                <TouchableOpacity
+                                    onPress={finishLockedVoiceRecording}
+                                    style={[styles.lockedActionButton, styles.lockedActionSend]}
+                                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                                >
+                                    <Ionicons name="send-sharp" size={15} color="#FFFFFF" />
+                                </TouchableOpacity>
+                            </Animated.View>
+                        ) : (
+                            /* Зона закрепления: палец вверх — замок подсвечивается и стрелка поднимается */
+                            <Animated.View
+                                style={[
+                                    styles.lockZone,
+                                    {
+                                        opacity: voiceLockHint.interpolate({
+                                            inputRange: [0, 1],
+                                            outputRange: [0.45, 1],
+                                        }),
+                                    },
+                                ]}
+                            >
+                                <Animated.View
+                                    style={{
+                                        transform: [{
+                                            translateY: voiceLockHint.interpolate({
+                                                inputRange: [0, 1],
+                                                outputRange: [8, 0],
+                                            }),
+                                        }],
+                                    }}
+                                >
+                                    <Ionicons name="arrow-up" size={12} color="rgba(255, 255, 255, 0.7)" />
+                                </Animated.View>
+                                <Ionicons name="lock-closed-outline" size={15} color="rgba(255, 255, 255, 0.85)" />
+                            </Animated.View>
+                        )}
+                    </Animated.View>
+                    )}
+
+                    {/* Поля ввода: остаются смонтированными во время записи (клавиатура не закрывается) */}
+                    <View
+                        pointerEvents={(isVoicePressed || isVoiceRecording) ? 'none' : 'auto'}
+                        {...expandPanResponder.panHandlers}
+                    >
+                    {isOverflowing && (
+                    <TouchableOpacity
+                        onPress={() => toggleExpanded(!isExpanded)}
                         activeOpacity={0.7}
                     >
                         <View style={styles.dragHandleContainer}>
@@ -741,10 +1760,13 @@ export const InputFormation = React.memo(({
                     isExpanded && styles.textInputWrapperExpanded
                 ]}>
                     <ScrollView 
+                        ref={inputScrollRef}
                         scrollEnabled={isExpanded}
                         showsVerticalScrollIndicator={isExpanded}
                         keyboardShouldPersistTaps="handled"
                         onContentSizeChange={checkOverflow}
+                        onScroll={(e) => { contentScrollYRef.current = e.nativeEvent.contentOffset.y; }}
+                        scrollEventThrottle={16}
                     >
                         {value.map((block, index) => (
                             <View key={index}>
@@ -771,6 +1793,34 @@ export const InputFormation = React.memo(({
                                             <Ionicons name="close-circle" size={28} color="#FF3B30" />
                                         </TouchableOpacity>
                                     </View>
+                                ) : block.type === 'image' && Array.isArray(block.message) ? (
+                                    <View style={styles.imageBlockWrapper}>
+                                        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                                            {(block.message as string[]).map((uri, imgIndex) => {
+                                                const isVideo = (block.media?.[imgIndex] ?? 'photo') === 'video';
+                                                return (
+                                                    <View key={imgIndex} style={styles.imagePreviewContainer}>
+                                                        {isVideo ? (
+                                                            <>
+                                                                <VideoThumbPlayer uri={uri} />
+                                                                <View style={styles.videoPreviewBadge} pointerEvents="none">
+                                                                    <Ionicons name="play" size={16} color="#FFFFFF" />
+                                                                </View>
+                                                            </>
+                                                        ) : (
+                                                            <Image source={{ uri }} style={styles.imagePreview} resizeMode="cover" />
+                                                        )}
+                                                        <TouchableOpacity
+                                                            onPress={() => removeImageFromBlock(index, imgIndex)}
+                                                            style={styles.removeImageOverlay}
+                                                        >
+                                                            <Ionicons name="close-circle" size={22} color="#FF3B30" />
+                                                        </TouchableOpacity>
+                                                    </View>
+                                                );
+                                            })}
+                                        </ScrollView>
+                                    </View>
                                 ) : block.type === 'text' ? (
                                     <TextInput
                                         ref={el => { inputsRef.current[index] = el; }}
@@ -778,13 +1828,23 @@ export const InputFormation = React.memo(({
                                         onChangeText={(textValue) => handleTextChange(index, textValue)}
                                         onKeyPress={(e) => handleKeyPress(index, e, block.message)}
                                         onSubmitEditing={() => {
-                                            const cursorPosition = selectionsRef.current[index] || 0;
-                                            handleEnter(index, block.message, cursorPosition);
+                                            const sel = selectionsRef.current[index];
+                                            handleEnter(index, block.message, sel ? sel.start : 0);
                                         }}
                                         onSelectionChange={(e) => {
-                                            selectionsRef.current[index] = e.nativeEvent.selection.start;
+                                            const { start, end } = e.nativeEvent.selection;
+                                            selectionsRef.current[index] = { start, end };
+                                            focusedBlockIndexRef.current = index;
+                                        }}
+                                        onFocus={() => {
+                                            focusedBlockIndexRef.current = index;
+                                            handleInputFocus();
                                         }}
                                         value={block.message}
+                                        // Пока открыт эмодзи-пикер — софт-клавиатура
+                                        // не должна подниматься при фокусе (иначе
+                                        // мерцает: поднялась -> прячет пикер -> обратно)
+                                        showSoftInputOnFocus={!showPicker}
                                         style={[
                                             styles.inputBody,
                                             isFocused && styles.inputFocused,
@@ -795,7 +1855,6 @@ export const InputFormation = React.memo(({
                                         multiline={true} 
                                         blurOnSubmit={false}
                                         returnKeyType="next"
-                                        onFocus={handleInputFocus}
                                         onBlur={handleInputBlur}
                                     />
                                 ) : null}
@@ -803,20 +1862,12 @@ export const InputFormation = React.memo(({
                         ))}
                     </ScrollView>
                 </View>
-                
-                {isVoiceRecording && (
-                    <View style={styles.voiceRecordingBar}>
-                        <View style={styles.recordingDot} />
-                        <Text style={styles.voiceRecordingTime}>
-                            Запись {formatVoiceTime(voiceRecordingDuration)}
-                        </Text>
-                        <Text style={styles.voiceRecordingHint}>Отпустите для отправки</Text>
                     </View>
-                )}
+                </View>
 
                 <View style={styles.buttonRow}>
                     <View style={styles.leftButtons}>
-                        <TouchableOpacity style={styles.toolButton} onPress={selectImage} activeOpacity={0.6}>
+                        <TouchableOpacity style={styles.toolButton} onPress={selectMedia} activeOpacity={0.6}>
                             <Ionicons name="attach-outline" size={22} color="#fff" />
                         </TouchableOpacity>
                         <TouchableOpacity 
@@ -829,71 +1880,110 @@ export const InputFormation = React.memo(({
                     </View>
 
                     <View style={styles.rightButtons}>
-                        {isVoiceLoading ? (
-                            <View style={styles.toolButton}>
+                        {/* Кнопки записи всегда видны и стоят слева от «отправить».
+                            Обе всегда смонтированы, чтобы удерживаемый жест не прерывался */}
+                        {/* Кружочек: нажать и держать; влево — отмена, вверх — закрепить */}
+                        <View
+                            style={[
+                                styles.recordButton,
+                                isHoldingVideoRecord && styles.recordButtonRecording,
+                                isVoiceRecording && styles.recordButtonDisabled,
+                            ]}
+                            pointerEvents={isVoiceRecording ? 'none' : 'auto'}
+                            {...videoPanResponder.panHandlers}
+                        >
+                            <FontAwesome 
+                                name="video-camera" 
+                                size={19} 
+                                color="#FFFFFF" 
+                            />
+                        </View>
+                        {/* Голосовое: нажать и держать; влево — отмена, вверх — закрепить */}
+                        <View
+                            style={[
+                                styles.recordButton,
+                                isVoicePressed && !isVoiceLocked && styles.recordButtonRecording,
+                                isVoiceLocked && styles.recordButtonStop,
+                                isHoldingVideoRecord && styles.recordButtonDisabled,
+                            ]}
+                            pointerEvents={isHoldingVideoRecord ? 'none' : 'auto'}
+                            {...voicePanResponder.panHandlers}
+                        >
+                            {isVoiceLoading ? (
                                 <ActivityIndicator size="small" color="#4ecdc4" />
-                            </View>
-                        ) : showSendBlock ? (
-                            <View style={{flexDirection: "row"}}>
-                                <TouchableOpacity 
-                                    style={[
-                                        styles.recordButton,
-                                        isVoiceRecording && styles.recordButtonActive,
-                                    ]}
-                                    onPress={handleMainButtonPress}
-                                    onLongPress={currentMessageType === CurrentMessageTypeImage.Voice ? handleVoiceLongPress : handleCameraLongPress}
-                                    onPressOut={currentMessageType === CurrentMessageTypeImage.Voice ? handleVoicePressOut : handleCameraPressOut}
-                                    delayLongPress={250}
-                                    activeOpacity={0.7}
-                                >
-                                    <Animated.View style={{ transform: [{ scale: isVoiceRecording ? pulseAnim : 1 }] }}>
-                                        <FontAwesome 
-                                            name={currentMessageType === CurrentMessageTypeImage.Voice ? "microphone" : "video-camera"} 
-                                            size={20} 
-                                            color={isVoiceRecording ? "#FF3B30" : editMessageData ? "#FFD93D" : "#fff"} 
-                                        />
-                                    </Animated.View>
-                                </TouchableOpacity>
-                                <TouchableOpacity 
-                                    onPress={handleSend} 
-                                    style={[
-                                        styles.sendButton,
-                                        editMessageData && styles.editSendButton
-                                    ]} 
-                                    activeOpacity={0.8}
-                                >
-                                    <Ionicons 
-                                        name={editMessageData ? "checkmark-sharp" : "send-sharp"} 
-                                        size={20} 
-                                        color="#FFFFFF" 
-                                    />
-                                </TouchableOpacity>
-                            </View>
-                            
-                        ) : (
-                            <TouchableOpacity 
-                                style={[
-                                    styles.recordButton,
-                                    isVoiceRecording && styles.recordButtonActive,
-                                ]}
-                                onPress={handleMainButtonPress}
-                                onLongPress={currentMessageType === CurrentMessageTypeImage.Voice ? handleVoiceLongPress : handleCameraLongPress}
-                                onPressOut={currentMessageType === CurrentMessageTypeImage.Voice ? handleVoicePressOut : handleCameraPressOut}
-                                delayLongPress={250}
-                                activeOpacity={0.7}
-                            >
-                                <Animated.View style={{ transform: [{ scale: isVoiceRecording ? pulseAnim : 1 }] }}>
-                                    <FontAwesome 
-                                        name={currentMessageType === CurrentMessageTypeImage.Voice ? "microphone" : "video-camera"} 
-                                        size={20} 
-                                        color={isVoiceRecording ? "#FF3B30" : "#FFFFFF"} 
-                                    />
+                            ) : (
+                                <Animated.View style={{ transform: [{ scale: isVoicePressed ? pulseAnim : 1 }] }}>
+                                    {isVoiceLocked ? (
+                                        <FontAwesome name="stop" size={15} color="#FFFFFF" />
+                                    ) : (
+                                        <FontAwesome name="microphone" size={20} color="#FFFFFF" />
+                                    )}
                                 </Animated.View>
+                            )}
+                        </View>
+                        {/* Кнопка отправки — только когда есть содержимое и не идёт запись */}
+                        {showSendBlock && !isVoiceRecording && !isHoldingVideoRecord && (
+                            <TouchableOpacity 
+                                onPress={handleSend} 
+                                style={[
+                                    styles.sendButton,
+                                    editMessageData && styles.editSendButton
+                                ]} 
+                                activeOpacity={0.8}
+                            >
+                                <Ionicons 
+                                    name={editMessageData ? "checkmark-sharp" : "send-sharp"} 
+                                    size={20} 
+                                    color="#FFFFFF" 
+                                />
                             </TouchableOpacity>
                         )}
                     </View>
                 </View>
             </View>
+
+            {/* Плавающая подсказка закрепления (как в Telegram): замок всплывает над панелью,
+                при пересечении порога стрелка пружинно превращается в замок */}
+            {(isVoicePressed || isVoiceRecording) && (
+                <Animated.View
+                    pointerEvents="none"
+                    style={[
+                        styles.lockFloat,
+                        {
+                            // умножаем на voiceBarAnim, чтобы подсказка уезжала вместе с панелью
+                            opacity: Animated.multiply(
+                                voiceBarAnim,
+                                voiceLockHint.interpolate({
+                                    inputRange: [0, 1],
+                                    outputRange: [0, 1],
+                                })
+                            ),
+                            transform: [{
+                                translateY: voiceLockHint.interpolate({
+                                    inputRange: [0, 1],
+                                    outputRange: [14, 0],
+                                }),
+                            }],
+                        },
+                    ]}
+                >
+                    <Animated.View
+                        style={[
+                            styles.lockFloatIcon,
+                            { transform: [{ scale: lockFloatBounce }] },
+                        ]}
+                    >
+                        {isVoiceLocked ? (
+                            <Ionicons name="lock-closed" size={16} color="#FFD93D" />
+                        ) : (
+                            <Ionicons name="lock-closed-outline" size={16} color="#FFFFFF" />
+                        )}
+                    </Animated.View>
+                    <Text style={styles.lockFloatText}>
+                        {isVoiceLocked ? 'Запись закреплена' : 'Отпустите для закрепления'}
+                    </Text>
+                </Animated.View>
+            )}
 
             {showPicker && (
                 <View style={[
@@ -904,6 +1994,7 @@ export const InputFormation = React.memo(({
                     <EmojiPicker 
                         height={300}
                         onEmojiSelect={handleEmojiSelect}
+                        onBackspace={handleEmojiBackspace}
                     />
                     <TouchableOpacity 
                         style={styles.emojiCloseButton}
@@ -916,7 +2007,17 @@ export const InputFormation = React.memo(({
 
             <VideoRingRecorder
                 visible={showRingRecorder}
+                hostOffset={recorderHostOffset}
+                headerHeight={headerHeight}
                 isHolding={isHoldingVideoRecord}
+                isLocked={isVideoLocked}
+                discard={discardVideo}
+                drag={{
+                    translateX: circleDrag.translateX,
+                    cancelProgress: circleDrag.cancelProgress,
+                    lockProgress: circleDrag.lockProgress,
+                    cancelActive: isVideoCancelCandidate,
+                }}
                 onRecorded={handleVideoRecorded}
                 onDismiss={handleVideoRecorderDismiss}
             />
@@ -1019,10 +2120,15 @@ const styles = StyleSheet.create({
         height: 36,
         justifyContent: 'center',
         alignItems: 'center',
-        borderRadius: 6,
+        borderRadius: 18,
     },
-    recordButtonActive: {
-        backgroundColor: 'rgba(255, 59, 48, 0.12)',
+    // Приглушённая подсветка кнопки записи (без кричащих красных заливок)
+    recordButtonRecording: {
+        backgroundColor: 'rgba(255, 59, 48, 0.16)',
+    },
+    // «Стоп» при закреплённой записи — чуть заметнее
+    recordButtonStop: {
+        backgroundColor: 'rgba(255, 59, 48, 0.24)',
     },
     sendButton: {
         width: 32,
@@ -1035,27 +2141,157 @@ const styles = StyleSheet.create({
     editSendButton: {
         backgroundColor: '#FFD93D',
     },
+    recordButtonDisabled: {
+        opacity: 0.25,
+    },
+    // ---------- Панель записи голосового ----------
     voiceRecordingBar: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
+        gap: 10,
+        minHeight: 44,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
         borderTopWidth: 1,
-        borderTopColor: 'rgba(255, 59, 48, 0.15)',
-        backgroundColor: 'rgba(255, 59, 48, 0.06)',
+        borderTopColor: 'rgba(255, 255, 255, 0.06)',
     },
-    voiceRecordingTime: {
-        color: '#FF3B30',
-        fontSize: 14,
-        fontWeight: '600',
-        fontFamily: 'MyCustomFont',
+    // Панель записи как оверлей поверх поля ввода: поля не размонтируются — клавиатура не закрывается
+    voiceRecordingBarOverlay: {
+        ...StyleSheet.absoluteFillObject,
+        backgroundColor: '#181b22',
+        zIndex: 2,
+        justifyContent: 'center',
     },
-    voiceRecordingHint: {
-        color: 'rgba(255,255,255,0.35)',
+    // Хост области ввода (поле ввода + оверлей панели записи)
+    inputAreaHost: {
+        position: 'relative',
+    },
+    // Во время записи сохраняем минимальную высоту панели записи, как раньше
+    inputAreaHostRecording: {
+        minHeight: 44,
+    },
+    cancelZone: {
+        width: 92,
+        height: 32,
+        borderRadius: 16,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    // Полупрозрачный круг с корзиной: проявляется при движении пальца влево (как в Telegram)
+    cancelTrashCircle: {
+        position: 'absolute',
+        left: 6,
+        width: 28,
+        height: 28,
+        borderRadius: 14,
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: 'rgba(255, 59, 48, 0.28)',
+    },
+    cancelTrashCircleActive: {
+        borderWidth: 2,
+        borderColor: 'rgba(255, 255, 255, 0.9)',
+    },
+    cancelHint: {
+        color: 'rgba(255,255,255,0.55)',
         fontSize: 12,
         fontFamily: 'MyCustomFont',
-        marginLeft: 'auto',
+    },
+    timerWrap: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+    },
+    voiceRecordingTime: {
+        color: '#FFFFFF',
+        fontSize: 15,
+        fontWeight: '600',
+        fontFamily: 'MyCustomFont',
+        fontVariant: ['tabular-nums'],
+    },
+    lockZone: {
+        width: 34,
+        height: 32,
+        borderRadius: 16,
+        justifyContent: 'center',
+        alignItems: 'center',
+        flexDirection: 'column',
+        gap: 1,
+    },
+    lockBadge: {
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    },
+    lockedActions: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+        paddingRight: 4,
+    },
+    lockedActionButton: {
+        width: 30,
+        height: 30,
+        borderRadius: 15,
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    },
+    lockedActionCancel: {
+        backgroundColor: 'rgba(255, 59, 48, 0.22)',
+    },
+    lockedActionSend: {
+        backgroundColor: '#4ecdc4',
+    },
+    // ---------- Живая волна записи ----------
+    waveRow: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'flex-end',
+        justifyContent: 'flex-end',
+        gap: WAVE_GAP,
+        height: WAVE_BAR_H,
+        overflow: 'hidden',
+    },
+    waveBarSlot: {
+        width: WAVE_BAR_W,
+        height: WAVE_BAR_H,
+        justifyContent: 'flex-end',
+    },
+    waveBar: {
+        width: WAVE_BAR_W,
+        height: WAVE_BAR_H,
+        borderRadius: 1.5,
+        backgroundColor: 'rgba(255, 255, 255, 0.75)',
+    },
+    // ---------- Плавающая подсказка закрепления ----------
+    lockFloat: {
+        position: 'absolute',
+        bottom: '100%',
+        left: 0,
+        right: 0,
+        alignItems: 'center',
+        marginBottom: 10,
+    },
+    lockFloatIcon: {
+        width: 36,
+        height: 36,
+        borderRadius: 18,
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: 'rgba(24, 27, 34, 0.95)',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.12)',
+    },
+    lockFloatText: {
+        marginTop: 6,
+        color: 'rgba(255, 255, 255, 0.75)',
+        fontSize: 11,
+        fontFamily: 'MyCustomFont',
     },
     replyContainer: {
         flexDirection: 'row',
@@ -1113,6 +2349,38 @@ const styles = StyleSheet.create({
         marginVertical: 2,
         backgroundColor: 'rgba(255,255,255,0.04)',
         borderRadius: 8,
+    },
+    imageBlockWrapper: {
+        paddingVertical: 6,
+        paddingHorizontal: 4,
+        marginVertical: 2,
+    },
+    imagePreviewContainer: {
+        width: 84,
+        height: 84,
+        borderRadius: 10,
+        marginRight: 8,
+        overflow: 'hidden',
+        backgroundColor: 'rgba(255,255,255,0.06)',
+    },
+    imagePreview: {
+        width: '100%',
+        height: '100%',
+    },
+    videoPreviewBadge: {
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: 'rgba(0,0,0,0.15)',
+    },
+    removeImageOverlay: {
+        position: 'absolute',
+        top: 2,
+        right: 2,
     },
     removeVoiceButton: {
         padding: 4,

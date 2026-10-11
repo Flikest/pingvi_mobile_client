@@ -1,7 +1,7 @@
 // MarkdownMessage.tsx
 import React, { JSX } from "react";
 import { Linking, StyleSheet, Text, View } from "react-native";
-import { EnrichedMarkdownText } from 'react-native-enriched-markdown';
+import { EnrichedMarkdownText, MarkdownStyle } from 'react-native-enriched-markdown';
 import { OpenGraphPreview } from './OpenGraphPreview';
 
 // Вспомогательная функция для извлечения URL из текста
@@ -42,92 +42,172 @@ export const MarkdownMessage = ({
   const urls = extractUrls(text);
   const hasUrls = urls.length > 0;
 
-  // Базовые стили для Markdown
-  const markdownStyles = {
-    body: {
-      fontFamily: "MyCustomFont",
-      color: isMyMessage ? myMessageColor : otherMessageColor,
-      fontSize: textSize,
-      lineHeight: 35,
-    },
-    heading1: {
-      fontFamily: "MyCustomFont",
-      fontSize: textSize + 11,
-      fontWeight: 'bold' as const,
-      color: isMyMessage ? myMessageColor : otherMessageColor,
-      marginBottom: 8,
-    },
-    heading2: {
-      fontFamily: "MyCustomFont",
-      fontSize: textSize + 7,
-      fontWeight: 'bold' as const,
-      color: isMyMessage ? myMessageColor : otherMessageColor,
-      marginBottom: 6,
-    },
-    heading3: {
-      fontFamily: "MyCustomFont",
-      fontSize: textSize + 5,
-      fontWeight: 'bold' as const,
-      color: isMyMessage ? myMessageColor : otherMessageColor,
-      marginBottom: 4,
-    },
+  // Базовые стили для Markdown.
+  // ВАЖНО: react-native-enriched-markdown использует СВОЮ схему ключей
+  // (paragraph, h1-h6, code, strikethrough, ...), а НЕ схему react-native-markdown-display
+  // (body, heading1, inlineCode, s). Неизвестные ключи библиотека молча игнорирует
+  // и подставляет дефолтные цвета, из-за чего markdown-элементы не получали
+  // цвет текста из настроек пользователя.
+  const textColor = isMyMessage ? myMessageColor : otherMessageColor;
+
+  const markdownStyles: MarkdownStyle = {
     paragraph: {
       fontFamily: "MyCustomFont",
+      color: textColor,
       fontSize: textSize,
+      lineHeight: 35,
       marginTop: 0,
       marginBottom: 4,
-      color: isMyMessage ? myMessageColor : otherMessageColor,
+    },
+    h1: {
+      fontFamily: "MyCustomFont",
+      fontSize: textSize + 11,
+      fontWeight: 'bold',
+      color: textColor,
+      lineHeight: Math.round((textSize + 11) * 1.25),
+      marginTop: 0,
+      marginBottom: 8,
+    },
+    h2: {
+      fontFamily: "MyCustomFont",
+      fontSize: textSize + 7,
+      fontWeight: 'bold',
+      color: textColor,
+      lineHeight: Math.round((textSize + 7) * 1.25),
+      marginTop: 0,
+      marginBottom: 6,
+    },
+    h3: {
+      fontFamily: "MyCustomFont",
+      fontSize: textSize + 5,
+      fontWeight: 'bold',
+      color: textColor,
+      lineHeight: Math.round((textSize + 5) * 1.25),
+      marginTop: 0,
+      marginBottom: 4,
+    },
+    h4: {
+      fontFamily: "MyCustomFont",
+      fontSize: textSize + 3,
+      fontWeight: 'bold',
+      color: textColor,
+      lineHeight: Math.round((textSize + 3) * 1.25),
+      marginTop: 0,
+      marginBottom: 4,
+    },
+    h5: {
+      fontFamily: "MyCustomFont",
+      fontSize: textSize + 1,
+      fontWeight: 'bold',
+      color: textColor,
+      lineHeight: Math.round((textSize + 1) * 1.25),
+      marginTop: 0,
+      marginBottom: 4,
+    },
+    h6: {
+      fontFamily: "MyCustomFont",
+      fontSize: textSize,
+      fontWeight: 'bold',
+      color: textColor,
+      lineHeight: 35,
+      marginTop: 0,
+      marginBottom: 4,
     },
     strong: {
       fontFamily: "MyCustomFont",
-      color: isMyMessage ? myMessageColor : otherMessageColor,
-      fontWeight: 'bold' as const,
+      color: textColor,
+      fontWeight: 'bold',
     },
     em: {
       fontFamily: "MyCustomFont",
-      color: isMyMessage ? myMessageColor : otherMessageColor,
-      fontStyle: 'italic' as const,
+      color: textColor,
+      fontStyle: 'italic',
     },
-    s: {
-      fontFamily: "MyCustomFont",
-      color: isMyMessage ? myMessageColor : otherMessageColor,
-      textDecorationLine: 'line-through' as const,
+    // color = цвет линии зачёркивания; текст наследует paragraph
+    strikethrough: {
+      color: textColor,
     },
-    inlineCode: {
-      backgroundColor: isMyMessage ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)',
-      paddingHorizontal: 4,
-      paddingVertical: 2,
-      borderRadius: 4,
+    underline: {
+      color: textColor,
+    },
+    // inline-код (в старом коде был ключ inlineCode — он игнорировался)
+    code: {
       fontFamily: 'monospace',
       fontSize: textSize - 2,
-      color: isMyMessage ? myMessageColor : otherMessageColor,
+      color: textColor,
+      backgroundColor: isMyMessage ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)',
+      borderColor: 'transparent',
     },
     list: {
       fontFamily: "MyCustomFont",
-      color: isMyMessage ? myMessageColor : otherMessageColor,
+      color: textColor,
+      fontSize: textSize,
+      bulletColor: textColor,
+      markerColor: textColor,
+      markerFontWeight: '500',
       marginTop: 0,
       marginBottom: 0,
     },
     link: {
       fontFamily: "MyCustomFont",
       color: '#4ecdc4',
-      textDecorationLine: 'underline' as const,
+      underline: true,
     },
     blockquote: {
+      color: textColor,
+      fontFamily: "MyCustomFont",
+      fontSize: textSize,
       backgroundColor: isMyMessage ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.04)',
-      paddingHorizontal: 12,
-      paddingVertical: 4,
-      borderLeftWidth: 3,
-      borderLeftColor: '#4ecdc4',
-      marginVertical: 4,
+      borderColor: '#4ecdc4',
+      borderWidth: 3,
+      gapWidth: 12,
+      marginTop: 0,
+      marginBottom: 4,
     },
     codeBlock: {
-      backgroundColor: isMyMessage ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)',
-      padding: 10,
-      borderRadius: 8,
       fontFamily: 'monospace',
       fontSize: textSize - 2,
-      color: isMyMessage ? myMessageColor : otherMessageColor,
+      color: textColor,
+      backgroundColor: isMyMessage ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)',
+      borderColor: 'transparent',
+      borderRadius: 8,
+      borderWidth: 0,
+      padding: 10,
+      marginTop: 0,
+      marginBottom: 4,
+    },
+    // --- элементы, которые раньше вообще не стилизировались ---
+    table: {
+      color: textColor,
+      headerTextColor: textColor,
+      headerBackgroundColor: isMyMessage ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)',
+      rowEvenBackgroundColor: 'transparent',
+      rowOddBackgroundColor: isMyMessage ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.04)',
+      borderColor: isMyMessage ? 'rgba(0,0,0,0.1)' : 'rgba(255,255,255,0.1)',
+      fontFamily: "MyCustomFont",
+      fontSize: textSize,
+    },
+    math: {
+      color: textColor,
+      backgroundColor: isMyMessage ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)',
+    },
+    inlineMath: {
+      color: textColor,
+    },
+    taskList: {
+      borderColor: textColor,
+      checkedTextColor: textColor,
+      checkmarkColor: textColor,
+    },
+    highlight: {
+      color: textColor,
+      backgroundColor: isMyMessage ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.08)',
+    },
+    spoiler: {
+      color: textColor,
+    },
+    thematicBreak: {
+      color: isMyMessage ? 'rgba(0,0,0,0.2)' : 'rgba(255,255,255,0.2)',
     },
   };
 

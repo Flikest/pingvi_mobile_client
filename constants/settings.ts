@@ -10,7 +10,6 @@ export const STORAGE_KEYS = {
     BEARISH_BAR_COLOR: 'bearish_bar_color',
 } as const;
 
-// Убираем as const, чтобы массивы были изменяемыми
 export const COLOR_PALETTE = {
     messages: [
         'rgba(43, 82, 120, 0.7)',  

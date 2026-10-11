@@ -25,6 +25,7 @@ const styles = StyleSheet.create({
         paddingVertical: 12,
         borderBottomWidth: StyleSheet.hairlineWidth,
         borderBottomColor: '#24303f',
+        paddingTop: 30,
     },
     backButton: {
         padding: 4,

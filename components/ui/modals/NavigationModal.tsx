@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Link } from "expo-router";
+import { useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 import {
     Animated,
@@ -78,8 +78,11 @@ export function NavigationModal({ visible, onClose, currentPath }: NavigationMod
         }
     }, [visible]);
 
+    const router = useRouter();
+
     const handleNavigation = (path: string) => {
         onClose();
+        router.push(path as any);
     };
 
     if (!visible) return null;
@@ -119,13 +122,9 @@ export function NavigationModal({ visible, onClose, currentPath }: NavigationMod
                                     {navItems.map((item) => {
                                         const isActive = currentPath === item.path;
                                         return (
-                                            <Link 
+                                            <TouchableOpacity 
                                                 key={item.path}
-                                                href={item.path}
-                                                asChild
-                                            >
-                                                <TouchableOpacity 
-                                                    onPress={() => handleNavigation(item.path)}
+                                                onPress={() => handleNavigation(item.path)}
                                                     style={[
                                                         styles.navItem,
                                                         isActive && styles.navItemActive
@@ -153,8 +152,7 @@ export function NavigationModal({ visible, onClose, currentPath }: NavigationMod
                                                     {isActive && (
                                                         <View style={styles.activeIndicator} />
                                                     )}
-                                                </TouchableOpacity>
-                                            </Link>
+                                            </TouchableOpacity>
                                         );
                                     })}
                                 </View>
@@ -167,13 +165,9 @@ export function NavigationModal({ visible, onClose, currentPath }: NavigationMod
                                     {settingsItems.map((item) => {
                                         const isActive = currentPath === item.path;
                                         return (
-                                            <Link 
+                                            <TouchableOpacity 
                                                 key={item.path}
-                                                href={item.path}
-                                                asChild
-                                            >
-                                                <TouchableOpacity 
-                                                    onPress={() => handleNavigation(item.path)}
+                                                onPress={() => handleNavigation(item.path)}
                                                     style={[
                                                         styles.navItem,
                                                         isActive && styles.navItemActive
@@ -201,8 +195,7 @@ export function NavigationModal({ visible, onClose, currentPath }: NavigationMod
                                                     {isActive && (
                                                         <View style={styles.activeIndicator} />
                                                     )}
-                                                </TouchableOpacity>
-                                            </Link>
+                                            </TouchableOpacity>
                                         );
                                     })}
                                 </View>
@@ -268,7 +261,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        paddingVertical: 9,
+        
         paddingHorizontal: 12,
         borderRadius: 8,
     },
@@ -283,16 +276,14 @@ const styles = StyleSheet.create({
     iconWrapper: {
         width: 36,
         height: 36,
-        borderRadius: 18,
-        backgroundColor: 'rgba(255, 255, 255, 0.04)',
+        
+
         justifyContent: 'center',
         alignItems: 'center',
-        borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.05)',
+        
     },
     iconWrapperActive: {
-        backgroundColor: 'rgba(194, 165, 33, 0.12)',
-        borderColor: 'rgba(194, 165, 33, 0.15)',
+        
     },
     navItemLabel: {
         fontSize: 14,
