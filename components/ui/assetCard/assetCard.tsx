@@ -1,8 +1,8 @@
+import { useSettings } from "@/hooks/useSettings";
 import { Link } from "expo-router";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SvgUri } from "react-native-svg";
 import { YourAsset } from "../../../dto/dto";
-import { BezierCurve } from "../charts/bezierCurve";
 
 // TODO: перенести в другой файл
 export const truncateName = (name: string, maxLength: number = 12) => {
@@ -18,42 +18,54 @@ const assetCardStyle = StyleSheet.create({
         borderWidth: 1,
         borderColor: 'rgba(255, 255, 255, 0.05)',
         shadowColor: '#000',
-        shadowOffset: {
-            width: 0,
-            height: 2,
-        },
+        shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.2,
         shadowRadius: 4,
         elevation: 3,
+        overflow: 'hidden',
+    },
+
+    // Цветная полоска слева — индикатор роста/падения
+    accentBar: {
+        position: 'absolute',
+        left: 0,
+        top: 12,
+        bottom: 12,
+        width: 3,
+        borderTopRightRadius: 3,
+        borderBottomRightRadius: 3,
     },
 
     cardContent: {
-        paddingVertical: 12,
+        paddingVertical: 14,
         paddingHorizontal: 16,
         flexDirection: 'row',
         alignItems: 'center',
     },
 
+    // ЛЕВАЯ СЕКЦИЯ
     leftSection: {
-        flex: 1,
-    },
-
-    assetContainer: {
         flexDirection: 'row',
         alignItems: 'center',
-        marginBottom: 8,
+        flex: 1,
+        minWidth: 0,
     },
 
     logoContainer: {
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        backgroundColor: 'rgba(255, 255, 255, 0.03)',
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: 'rgba(255, 255, 255, 0.04)',
         justifyContent: 'center',
         alignItems: 'center',
         marginRight: 12,
         borderWidth: 1,
         borderColor: 'rgba(255, 255, 255, 0.08)',
+    },
+
+    nameBlock: {
+        flex: 1,
+        minWidth: 0,
     },
 
     assetName: {
@@ -62,7 +74,7 @@ const assetCardStyle = StyleSheet.create({
         fontWeight: '600',
         fontFamily: 'MyCustomFont',
         letterSpacing: 0.3,
-        marginBottom: 2,
+        marginBottom: 4,
     },
 
     purchaseInfo: {
@@ -73,81 +85,58 @@ const assetCardStyle = StyleSheet.create({
 
     purchaseLabel: {
         fontSize: 10,
-        color: '#8b8f9c',
+        color: '#6c7080',
         textTransform: 'uppercase',
-        letterSpacing: 0.5,
+        letterSpacing: 0.6,
         fontFamily: 'MyCustomFont',
     },
 
     purchasePrice: {
         fontSize: 12,
-        color: '#8b8f9c',
+        color: '#a8acb8',
         fontWeight: '500',
         fontFamily: 'MyCustomFont',
     },
 
-    priceRow: {
-        flexDirection: 'row',
-        alignItems: 'baseline',
-        gap: 8,
-        marginBottom: 6,
+    // ПРАВАЯ СЕКЦИЯ
+    rightSection: {
+        alignItems: 'flex-end',
+        flexShrink: 0,
+        marginLeft: 12,
     },
 
     currentPrice: {
-        fontSize: 20,
+        fontSize: 18,
         color: '#ffffff',
         fontWeight: '700',
-        letterSpacing: -0.5,
+        letterSpacing: -0.4,
         fontFamily: 'MyCustomFont',
-    },
-
-    changeBadge: {
-        paddingHorizontal: 6,
-        paddingVertical: 2,
-        borderRadius: 10,
-    },
-
-    changeText: {
-        fontSize: 12,
-        fontWeight: '600',
-        fontFamily: 'MyCustomFont',
+        marginBottom: 8,
     },
 
     statsRow: {
         flexDirection: 'row',
-        gap: 12,
+        gap: 16,
     },
 
     stat: {
-        flexDirection: 'row',
-        alignItems: 'baseline',
-        gap: 4,
+        alignItems: 'flex-end',
+        gap: 2,
     },
 
     statLabel: {
-        fontSize: 10,
-        color: '#8b8f9c',
+        fontSize: 9,
+        color: '#6c7080',
         textTransform: 'uppercase',
-        letterSpacing: 0.5,
+        letterSpacing: 0.6,
         fontFamily: 'MyCustomFont',
     },
 
     statValue: {
         fontSize: 12,
         color: '#ffffff',
-        fontWeight: '500',
+        fontWeight: '600',
         fontFamily: 'MyCustomFont',
-    },
-
-    rightSection: {
-        marginLeft: 12,
-    },
-
-    graphContainer: {
-        width: 90,
-        height: 52,
-        justifyContent: 'center',
-        alignItems: 'center',
     },
 });
 
@@ -161,81 +150,80 @@ const formatPrice = (price: number) => {
 
 export function AssetCard(asset: YourAsset) {
     const isPositive = asset.change >= 0;
-    const changeColor = isPositive ? "#4ecdc4" : "#ff6b6b";
-    const changeBgColor = isPositive ? "rgba(78, 205, 196, 0.1)" : "rgba(255, 107, 107, 0.1)";
-    
 
-    // TODO: заменить на данные из api
-    const priceHistory = [asset.purchase_price, asset.price_now];
-    for (let i = 1; i <= 3; i++) {
-        const progress = i / 4;
-        const price = asset.purchase_price + (asset.price_now - asset.purchase_price) * progress;
-        priceHistory.splice(i, 0, price);
-    }
+    const { settings } = useSettings()
+
+    const changeColor = isPositive ? settings.bullishBarColor : settings.bearishBarColor;
 
     return (
         <Link href={`/coin-page?name=${asset.name}`} asChild>
             <TouchableOpacity activeOpacity={0.7}>
                 <View style={assetCardStyle.cardWrapper}>
+                    <View
+                        style={[
+                            assetCardStyle.accentBar,
+                            { backgroundColor: changeColor },
+                        ]}
+                    />
+
                     <View style={assetCardStyle.cardContent}>
                         <View style={assetCardStyle.leftSection}>
-                            <View style={assetCardStyle.assetContainer}>
-                                <View style={assetCardStyle.logoContainer}>
-                                    <SvgUri uri={asset.logo} width={28} height={28} />
-                                </View>
-                                <View>
-                                    <Text style={assetCardStyle.assetName}>
-                                        {truncateName(asset.name)}
-                                    </Text>
-                                    <View style={assetCardStyle.purchaseInfo}>
-                                        <Text style={assetCardStyle.purchaseLabel}>entry</Text>
-                                        <Text style={assetCardStyle.purchasePrice}>
-                                            ${formatPrice(asset.purchase_price)}
-                                        </Text>
-                                    </View>
-                                </View>
+                            <View style={assetCardStyle.logoContainer}>
+                                <SvgUri uri={asset.logo} width={28} height={28} />
                             </View>
-                            
-                            <View style={assetCardStyle.priceRow}>
-                                <Text style={assetCardStyle.currentPrice}>
-                                    ${formatPrice(asset.price_now)}
+                            <View style={assetCardStyle.nameBlock}>
+                                <Text
+                                    style={assetCardStyle.assetName}
+                                    numberOfLines={1}
+                                >
+                                    {truncateName(asset.name)}
                                 </Text>
-                                <View style={[assetCardStyle.changeBadge, { backgroundColor: changeBgColor }]}>
-                                    <Text style={[assetCardStyle.changeText, { color: changeColor }]}>
-                                        {isPositive ? "+" : ""}{asset.change.toFixed(2)}%
+                                <View style={assetCardStyle.purchaseInfo}>
+                                    <Text style={assetCardStyle.purchaseLabel}>
+                                        entry
                                     </Text>
-                                </View>
-                            </View>
-                            
-                            <View style={assetCardStyle.statsRow}>
-                                <View style={assetCardStyle.stat}>
-                                    <Text style={assetCardStyle.statLabel}>P&L</Text>
-                                    <Text style={[assetCardStyle.statValue, { color: changeColor }]}>
-                                        {asset.profit_and_loss_statement >= 0 ? "+" : ""}
-                                        ${formatPrice(Math.abs(asset.profit_and_loss_statement))}
-                                    </Text>
-                                </View>
-                                <View style={assetCardStyle.stat}>
-                                    <Text style={assetCardStyle.statLabel}>QTY</Text>
-                                    <Text style={assetCardStyle.statValue}>
-                                        {asset.qty}
+                                    <Text style={assetCardStyle.purchasePrice}>
+                                        ${formatPrice(asset.purchase_price)}
                                     </Text>
                                 </View>
                             </View>
                         </View>
 
                         <View style={assetCardStyle.rightSection}>
-                            <View style={assetCardStyle.graphContainer}>
-                                <BezierCurve
-                                    priceArray={priceHistory}
-                                    width={82}
-                                    height={48}
-                                    background="transparent"
-                                    strokeWidth={2}
-                                    showCursor={false}
-                                    showArea={false}
-                                    showLegend={false}
-                                />
+                            <Text style={assetCardStyle.currentPrice}>
+                                ${formatPrice(asset.price_now)}
+                            </Text>
+
+                            <View style={assetCardStyle.statsRow}>
+                                <View style={assetCardStyle.stat}>
+                                    <Text style={assetCardStyle.statLabel}>
+                                        P&L
+                                    </Text>
+                                    <Text
+                                        style={[
+                                            assetCardStyle.statValue,
+                                            { color: changeColor },
+                                        ]}
+                                    >
+                                        {asset.profit_and_loss_statement >= 0
+                                            ? "+"
+                                            : ""}
+                                        $
+                                        {formatPrice(
+                                            Math.abs(
+                                                asset.profit_and_loss_statement
+                                            )
+                                        )}
+                                    </Text>
+                                </View>
+                                <View style={assetCardStyle.stat}>
+                                    <Text style={assetCardStyle.statLabel}>
+                                        QTY
+                                    </Text>
+                                    <Text style={assetCardStyle.statValue}>
+                                        {asset.qty}
+                                    </Text>
+                                </View>
                             </View>
                         </View>
                     </View>

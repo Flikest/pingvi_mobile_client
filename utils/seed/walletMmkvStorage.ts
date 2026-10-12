@@ -8,12 +8,17 @@ import { AllWalletKeys, WalletKeys } from "./generateWalletKeys";
  * приватный ключ, публичный ключ и адрес каждой сети.
  * Публичные данные (address/publicKey) читаются без обращения к Keychain
  * через getWalletPublicDataFromMmkv.
+ * Также хранит последний открытый счёт (CeFi / DeFi) на экране Wallet.
  */
 export const walletMmkvStorage = createMMKV({ id: "wallet" });
 
 /** Идентификаторы поддерживаемых сетей */
 export const WALLET_NETWORKS = ["evm", "sol", "btc"] as const;
 export type WalletNetworkId = (typeof WALLET_NETWORKS)[number];
+
+/** Типы счетов на экране Wallet: централизованные (биржи) и децентрализованные */
+export const WALLET_ACCOUNTS = ["cefi", "defi"] as const;
+export type WalletAccount = (typeof WALLET_ACCOUNTS)[number];
 
 /** Публичные данные одной сети (без приватной части) */
 export interface NetworkPublicData {
@@ -23,6 +28,7 @@ export interface NetworkPublicData {
 }
 
 const MNEMONIC_KEY = "wallet_mnemonic";
+const LAST_ACCOUNT_KEY = "wallet_last_account";
 
 const privateKeyOf = (network: WalletNetworkId): string => `wallet_${network}_private_key`;
 const publicKeyOf = (network: WalletNetworkId): string => `wallet_${network}_public_key`;
@@ -141,6 +147,36 @@ export const clearWalletFromMmkv = (): boolean => {
     return true;
   } catch (error) {
     console.error("Error clearing wallet from MMKV:", error);
+    return false;
+  }
+};
+
+/**
+ * Читает из MMKV последний открытый счёт (CeFi / DeFi) на экране Wallet.
+ * Если записей нет или значение некорректно — возвращает "defi".
+ */
+export const getLastWalletAccount = (): WalletAccount => {
+  try {
+    const stored = walletMmkvStorage.getString(LAST_ACCOUNT_KEY);
+    if (stored === "cefi" || stored === "defi") {
+      return stored;
+    }
+    return "defi";
+  } catch (error) {
+    console.error("Error reading last wallet account from MMKV:", error);
+    return "defi";
+  }
+};
+
+/**
+ * Сохраняет в MMKV последний открытый счёт (CeFi / DeFi)
+ */
+export const setLastWalletAccount = (account: WalletAccount): boolean => {
+  try {
+    walletMmkvStorage.set(LAST_ACCOUNT_KEY, account);
+    return true;
+  } catch (error) {
+    console.error("Error saving last wallet account to MMKV:", error);
     return false;
   }
 };

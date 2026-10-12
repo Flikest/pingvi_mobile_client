@@ -1,13 +1,14 @@
 import { Channel } from '@/dto/channels';
-import { StartСommunitiesData } from '@/dto/chats';
+import { SearchedChat, StartСommunitiesData } from '@/dto/chats';
 import { Group } from '@/dto/group';
 import { PersonalChat } from '@/dto/personalChat';
 import Feather from '@expo/vector-icons/Feather';
 import dayjs from "dayjs";
 import 'dayjs/locale/ru';
 import { useRef, useState } from "react";
-import { Animated, Image, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from "react-native";
+import { Animated, Image, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { CreateCommunity } from "../modals/createCommunity";
+import { SearchChatsModal } from "../modals/searchChats";
 
 dayjs.locale('en');
 
@@ -72,41 +73,19 @@ export function CommunitiesList(props: {
   onClick: (community: StartСommunitiesData) => void;
   onCreateCommunity?: (type: 'group' | 'channel', name: string) => void;
 }) {
-  const [searchQuery, setSearchQuery] = useState('');
   const [isModalVisible, setIsModalVisible] = useState<boolean>(false);
   const [isAtTop, setIsAtTop] = useState(true);
-  const [isFocused, setIsFocused] = useState(false);
+  const [isSearchModalVisible, setIsSearchModalVisible] = useState<boolean>(false);
   const [filterType, setFilterType] = useState<FilterType>('all');
   const [sortType, setSortType] = useState<SortType>('recent');
   const [isFilterModalVisible, setIsFilterModalVisible] = useState<boolean>(false);
   
   const buttonAnim = useRef(new Animated.Value(1)).current;
   const searchAnim = useRef(new Animated.Value(1)).current;
-  const inputAnim = useRef(new Animated.Value(0)).current;
 
   const filterByType = (community: StartСommunitiesData) => {
     if (filterType === 'all') return true;
     return community.type === filterType;
-  };
-
-  const filterBySearch = (community: StartСommunitiesData) => {
-    if (!searchQuery.trim()) return true;
-    const query = searchQuery.toLowerCase().trim();
-    
-    // Поиск по имени
-    const name = getCommunityName(community).toLowerCase();
-    if (name.includes(query)) return true;
-    
-    // Поиск по типу
-    const typeMap: Record<string, string> = {
-      'personal_chat': 'personal',
-      'group': 'group',
-      'channel': 'channel'
-    };
-    const typeLabel = typeMap[community.type] || '';
-    if (typeLabel.includes(query)) return true;
-    
-    return false;
   };
 
   const sortCommunities = (a: StartСommunitiesData, b: StartСommunitiesData) => {
@@ -126,7 +105,7 @@ export function CommunitiesList(props: {
   };
 
   const filteredAndSortedCommunities = props.communities
-    .filter(community => filterByType(community) && filterBySearch(community))
+    .filter(filterByType)
     .sort(sortCommunities);
 
   const handleScroll = (event: any) => {
@@ -159,24 +138,40 @@ export function CommunitiesList(props: {
     }
   };
 
-  const handleFocus = () => {
-    setIsFocused(true);
-    Animated.spring(inputAnim, {
-      toValue: 1,
-      useNativeDriver: false,
-      tension: 80,
-      friction: 8,
-    }).start();
+  /** Конвертирует чат из списка в формат результатов поиска (для истории). */
+  const communityToSearchedChat = (community: StartСommunitiesData): SearchedChat => {
+    const id = getCommunityId(community);
+    let avatar: string | null = null;
+
+    if (community.type === 'personal_chat') {
+      const personalChat = community.communities as any;
+      avatar = personalChat.avatar?.[0] ?? null;
+    } else if (community.type === 'group') {
+      const group = community.communities as any;
+      avatar = group.avatar_links?.[0] ?? null;
+    } else {
+      const channel = community.communities as any;
+      avatar = channel.icon_url ?? null;
+    }
+
+    return {
+      type: community.type,
+      id,
+      name: getCommunityName(community),
+      avatar,
+      last_seen: community.sended_at,
+      unread_count: community.unread_messages > 0 ? community.unread_messages : undefined,
+    };
   };
 
-  const handleBlur = () => {
-    setIsFocused(false);
-    Animated.spring(inputAnim, {
-      toValue: 0,
-      useNativeDriver: false,
-      tension: 80,
-      friction: 8,
-    }).start();
+  const recentChats = props.communities.map(communityToSearchedChat);
+
+  /** Выбор чата из модалки поиска: открываем полный чат из списка. */
+  const handleSelectSearchChat = (chat: SearchedChat) => {
+    const community = props.communities.find(item => getCommunityId(item) === chat.id);
+    if (community) {
+      props.onClick(community);
+    }
   };
 
   const getFilterLabel = (filter: FilterType) => {
@@ -205,7 +200,6 @@ export function CommunitiesList(props: {
   };
 
   const hasActiveFilters = filterType !== 'all' || sortType !== 'recent';
-  const hasSearchQuery = searchQuery.length > 0;
   const searchWrapperHeight = hasActiveFilters ? 90 : 60;
 
   return (
@@ -228,43 +222,20 @@ export function CommunitiesList(props: {
         ]}
       >
         <View style={styles.searchContainer}>
-          <Animated.View 
-            style={[
-              styles.searchInputWrapper,
-              {
-                borderColor: inputAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: ['rgba(255,255,255,0.06)', '#4ecdc4']
-                }),
-                shadowOpacity: inputAnim,
-                shadowRadius: inputAnim.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, 12]
-                }),
-              }
-            ]}
+          {/* Поиск чатов: по нажатию открывает модалку с поиском */}
+          <TouchableOpacity
+            style={styles.searchInputWrapper}
+            activeOpacity={0.7}
+            onPress={() => setIsSearchModalVisible(true)}
           >
             <Feather 
               name="search" 
               size={18} 
-              color={isFocused ? '#4ecdc4' : '#6b7280'} 
+              color="#6b7280" 
               style={styles.searchIcon} 
             />
-            <TextInput
-              style={styles.searchInput}
-              placeholder="Search communities..."
-              placeholderTextColor="#6b7280"
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              onFocus={handleFocus}
-              onBlur={handleBlur}
-            />
-            {searchQuery.length > 0 && (
-              <TouchableOpacity onPress={() => setSearchQuery('')} style={styles.clearButton}>
-                <Feather name="x" size={16} color="#6b7280" />
-              </TouchableOpacity>
-            )}
-          </Animated.View>
+            <Text style={styles.searchPlaceholder}>Search communities...</Text>
+          </TouchableOpacity>
           
           <TouchableOpacity 
             style={[
@@ -345,7 +316,7 @@ export function CommunitiesList(props: {
             <Feather name="inbox" size={40} color="#4a4f5e" />
             <Text style={styles.emptyText}>No communities found</Text>
             <Text style={styles.emptySubText}>
-              {hasSearchQuery ? 'Try adjusting your search or filters' : 'Tap + to create a new chat or channel'}
+              {hasActiveFilters ? 'Try adjusting your filters' : 'Tap + to create a new chat or channel'}
             </Text>
           </View>
         ) : (
@@ -480,6 +451,13 @@ export function CommunitiesList(props: {
         visible={isModalVisible}
         onClose={() => setIsModalVisible(false)}
         onCreate={handleCreateCommunity}
+      />
+
+      <SearchChatsModal
+        visible={isSearchModalVisible}
+        onClose={() => setIsSearchModalVisible(false)}
+        recentChats={recentChats}
+        onSelectChat={handleSelectSearchChat}
       />
     </View>
   );
@@ -651,18 +629,11 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   
-  searchInput: {
+  searchPlaceholder: {
     flex: 1,
     fontSize: 15,
     fontFamily: 'MyCustomFont',
-    color: '#ffffff',
-    paddingVertical: 8,
-    paddingHorizontal: 0,
-  },
-  
-  clearButton: {
-    padding: 4,
-    marginLeft: 4,
+    color: '#6b7280',
   },
   
   filterButton: {

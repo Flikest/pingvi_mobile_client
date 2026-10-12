@@ -3,6 +3,7 @@ import React from 'react';
 import { SafeAreaView, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { ColorPicker } from '../components/ui/settings/ColorPicker';
 import { ColorRow } from '../components/ui/settings/ColorRows';
+import { ExchangeApiSection } from '../components/ui/settings/ExchangeApiSection';
 import { FontSizeControl } from '../components/ui/settings/FontSizeControl';
 import { ResetButton } from '../components/ui/settings/ResetButton';
 import { SettingsHeader } from '../components/ui/settings/SettingsHeader';
@@ -90,6 +91,10 @@ const SettingsScreen: React.FC = () => {
                         description="Color of falling candles"
                         onPress={() => openColorPicker('bearish')}
                     />
+                </SettingsSection>
+
+                <SettingsSection title="Exchange API (CeFi)" icon="business-outline">
+                    <ExchangeApiSection />
                 </SettingsSection>
 
                 <ResetButton onReset={resetSettings} />

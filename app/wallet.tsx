@@ -1,6 +1,6 @@
 import { linkTo } from "expo-router/build/global-state/routing";
 import React, { useEffect, useRef, useState } from "react";
-import { BackHandler, Image, NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from "react-native";
+import { BackHandler, Image, NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { ProposalToCreateWallet } from "../components/ui/buttons/proposalToCreateWallet";
 import { BezierCurve } from "../components/ui/charts/bezierCurve";
@@ -8,11 +8,14 @@ import { Histograms } from "../components/ui/charts/histogram";
 import { RingDiagram } from "../components/ui/charts/ringDiagram";
 import { Header } from "../components/ui/header/header";
 import { HistoryView } from "../components/ui/history/history";
+import { SearchAssetsModal } from "../components/ui/modals/searchAssets";
 import { RecomendedAssets } from "../components/ui/recomendedAssets/recomendedAssets";
 import { TapBarInInvestingBagPage } from "../components/ui/tabBars/tabBarInInvestingBagPage";
 import { Trade } from "../components/ui/trade/trade";
+import { WalletAccountSwitcher } from "../components/ui/walletAccount/walletAccountSwitcher";
 import { YourAssets } from "../components/ui/yourAssets/yourAssets";
 import { YourAsset } from "../dto/dto";
+import { useWalletAccount } from "../hooks/useWalletAccount";
 import { useHasSeedPhrase } from "../utils/seed/usehasSeedPhrase";
 
 const style = StyleSheet.create({
@@ -103,9 +106,6 @@ const style = StyleSheet.create({
         paddingHorizontal: 20,
         paddingVertical: 14,
         borderRadius: 25,
-        fontFamily: "MyCustomFont",
-        fontSize: 14,
-        color: "#FFFFFF",
         marginTop: 5,
         marginBottom: 5,
         borderWidth: 1.5, 
@@ -117,6 +117,47 @@ const style = StyleSheet.create({
         elevation: 2,
     },
 
+    searchAssetsPlaceholder: {
+        fontFamily: "MyCustomFont",
+        fontSize: 14,
+        color: "#8b8f9c",
+    },
+
+    cefiBanner: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        marginTop: 10,
+        marginHorizontal: 12,
+        paddingVertical: 12,
+        paddingHorizontal: 14,
+        borderRadius: 14,
+        backgroundColor: "rgba(78, 205, 196, 0.08)",
+        borderWidth: 1,
+        borderColor: "rgba(78, 205, 196, 0.25)",
+    },
+
+    cefiBannerText: {
+        flex: 1,
+        fontFamily: "MyCustomFont",
+        fontSize: 12,
+        color: "#8b8f9c",
+        lineHeight: 16,
+    },
+
+    cefiBannerAction: {
+        fontFamily: "MyCustomFont",
+        fontSize: 12,
+        color: "#4ecdc4",
+        fontWeight: "600",
+    },
+
+    /* Фиксированный блок с переключателем CeFi/DeFi: лежит вне ScrollView,
+       поэтому при прокрутке контента остаётся на месте */
+    fixedTop: {
+        zIndex: 1,
+        elevation: 1,
+    },
 
 })
 
@@ -184,12 +225,14 @@ function Wallet() {
     const height = useWindowDimensions().height
 
     const seedPhrase = useHasSeedPhrase()
+    const { account, isAccountLoaded, hasExchangeKeys, setAccount } = useWalletAccount()
     const [chapter, setChapter] = useState(0)
     const [isLoading, setIsLoading] = useState(true)
     const [isTapBarVisible, setIsTapBarVisible] = useState(true);
     const lastScrollY = useRef(0);
 
     const [infoGraphikType, setInfoGraphikType] = useState(InfoGraphikTypeEnum.bezier)
+    const [isSearchVisible, setIsSearchVisible] = useState(false)
 
     useEffect(() => {
         const backAction = () => {
@@ -204,10 +247,10 @@ function Wallet() {
     }, [])
 
     useEffect(() => {
-        if (seedPhrase !== undefined) {
+        if (seedPhrase !== undefined && isAccountLoaded) {
             setIsLoading(false)
         }
-    }, [seedPhrase])
+    }, [seedPhrase, isAccountLoaded])
 
     const handleBarLongPress = (index: number, label: string, value: number, totalPrice: number) => {
         console.log(`Длительное нажатие на ${label}`);
@@ -238,28 +281,53 @@ function Wallet() {
     return(
         <View style={{backgroundColor: "#0a0c10", flex: 1}}>
             <Header />
-            
+
+            {/* Фиксированный блок: переключатель CeFi/DeFi + баннер.
+                Вне ScrollView — при скролле контента не двигается. */}
+            <View style={style.fixedTop}>
+                {/* Переключение счёта: CeFi (биржи) / DeFi (кошелёк).
+                    Последний открытый счёт запоминается и восстанавливается. */}
+
+                {/* CeFi без добавленных ключей бирж — подсказка про настройки */}
+                {account === "cefi" && !hasExchangeKeys && (
+                    <TouchableOpacity
+                        style={style.cefiBanner}
+                        activeOpacity={0.7}
+                        onPress={() => linkTo("/settings")}
+                    >
+                        <Text style={style.cefiBannerText}>
+                            Connect an exchange account (OKX / ByBit) via API keys to see your CeFi balances
+                        </Text>
+                        <Text style={style.cefiBannerAction}>Settings</Text>
+                    </TouchableOpacity>
+                )}
+            </View>
+
             {seedPhrase !== true && (
                 <View style={style.overlayContent}>
                     <ProposalToCreateWallet />
                 </View>
             )}
-            
+
             <ScrollView 
-                style={{opacity: seedPhrase === true ? 1 : 0.3}}
+                style={{flex: 1, opacity: seedPhrase === true ? 1 : 0.3}}
                 onScroll={handleScroll}
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
             >
                 <View style={{paddingBottom: 15}}>
-                    <TextInput 
-                        placeholder="search assets" 
+                    <WalletAccountSwitcher
+                        account={account ?? "defi"}
+                        onChange={setAccount}
+                    />
+                    {/* Поиск актива: по нажатию открывает модалку с поиском */}
+                    <TouchableOpacity
                         style={style.searchAssets}
-                        underlineColorAndroid="transparent"
-                        autoCorrect={false}
-                        keyboardType="visible-password"
+                        activeOpacity={0.7}
+                        onPress={() => setIsSearchVisible(true)}
                     >
-                    </TextInput>
+                        <Text style={style.searchAssetsPlaceholder}>search assets</Text>
+                    </TouchableOpacity>
                     <View style={style.InfoGraphikTypeBar}>
                         <TouchableOpacity onPress={() => setInfoGraphikType(InfoGraphikTypeEnum.bezier)}>
                             <View style={ infoGraphikType === InfoGraphikTypeEnum.bezier ? style.infoGraphikTypeCardSelected : style.infoGraphikTypeCard }>
@@ -322,6 +390,11 @@ function Wallet() {
             <TapBarInInvestingBagPage 
                 setState={setChapter} 
                 isVisible={isTapBarVisible} 
+            />
+
+            <SearchAssetsModal
+                visible={isSearchVisible}
+                onClose={() => setIsSearchVisible(false)}
             />
         </View>
     )

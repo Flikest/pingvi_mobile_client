@@ -95,3 +95,21 @@ export type Sessions = {
     active: UserSession[]
     this_device: UserSession
 };
+
+/** Актив, найденный поиском в кошельке. */
+export type SearchedAsset = {
+  name: string
+  /** URL svg-иконки актива. */
+  icon: string
+  /** Profit & loss (на сервере поле называется "p&l"). */
+  pnl: number
+  price: number
+}
+
+export type SearchedAssetGroupType = "spot" | "futures"
+
+/** Группа найденных активов, сгруппированная по типу. */
+export type SearchedAssetGroup = {
+  type: SearchedAssetGroupType
+  assets: SearchedAsset[]
+}

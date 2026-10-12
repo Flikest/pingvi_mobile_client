@@ -1070,8 +1070,14 @@ const ChartComponent = (props: ChartProps) => {
     }, [size.width, size.height, screenToWorld]);
 
     const toggleCursor = useCallback(() => {
+        // Кисть работает по координатам касания, курсор ей не нужен:
+        // при выбранной кисти курсор не включается (только принудительно скрывается)
+        if (toolBarInstrument === Tools.brush) {
+            setCursorEnabled(false);
+            return;
+        }
         setCursorEnabled(!cursorVisible);
-    }, [cursorVisible, setCursorEnabled]);
+    }, [cursorVisible, toolBarInstrument, setCursorEnabled]);
 
     // Кнопка «Удалить» в тулбаре — это действие, а не режим: она удаляет ВСЕ
     // нарисованные элементы (линии тренда, фибоначчи, XABCD, длинные позиции,
@@ -1135,9 +1141,10 @@ const ChartComponent = (props: ChartProps) => {
         }
     }, [drawingsBlocked]);
 
-    // При выборе ЛЮБОГО инструмента курсор включается автоматически
+    // При выборе ЛЮБОГО инструмента, кроме кисти, курсор включается автоматически
     // (все отрисовки привязаны к курсору, а курсор — к движению пальца),
     // при сбросе инструмента — выключается (возврат к панорамированию графика).
+    // Кисть рисует по координатам касания — курсор при выборе brush не появляется.
     // Незавершённый рисунок при смене инструмента отменяется.
     const handleToolBarInstrumentChange = useCallback((tool: Tools | undefined) => {
         // Кнопка удаления не становится активным инструментом — сразу чистим холст
@@ -1168,7 +1175,9 @@ const ChartComponent = (props: ChartProps) => {
             endDrawing(toolBarInstrument);
         }
         setToolBarInstrument(tool);
-        setCursorEnabled(tool !== undefined);
+        // Кисть — исключение: она не использует курсор, поэтому при выборе
+        // brush курсор скрывается, а не включается
+        setCursorEnabled(tool !== undefined && tool !== Tools.brush);
     }, [toolBarInstrument, drawingsHidden, drawingState.tempPoint, endDrawing, setCursorEnabled, clearAllDrawings, toggleDrawingsVisibility, toggleDrawingsBlock]);
 
     // Подтверждение ввода текста: создаёт рисунок "text" в выбранной точке

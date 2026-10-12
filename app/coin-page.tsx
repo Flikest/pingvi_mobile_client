@@ -47,7 +47,7 @@ const styles = StyleSheet.create({
         backgroundColor: "#14181f",
         borderBottomStartRadius: 20,
         borderBottomEndRadius: 20,
-        paddingTop: 20
+        paddingTop: 40
     },
     settingsBar: {
         display: "flex",
@@ -162,11 +162,9 @@ const styles = StyleSheet.create({
         fontSize: 18
     },
     shareButton: {
-        backgroundColor: "#1e252f",
-        paddingHorizontal: 12,
         paddingVertical: 8,
         borderRadius: 10,
-        alignItems: "center",
+        alignItems: "flex-start",
         justifyContent: "center",
     },
 
@@ -410,7 +408,7 @@ const CoinPage = () => {
                             accessibilityRole="button"
                             accessibilityLabel="Поделиться графиком"
                         >
-                            <Entypo name="share" size={24} color="black" />
+                            <Entypo name="share" size={30} color="white" />
                         </Pressable>
                     </View>
                 </View>

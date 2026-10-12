@@ -11,3 +11,21 @@ export type StartСommunitiesData = {
 	is_muted: boolean
 	unread_messages: number
 }
+
+/**
+ * Чат, найденный поиском на главной (index).
+ * Похож на StartСommunitiesData, но без последних сообщений:
+ * только avatar, last seen, name и опционально количество непрочитанных.
+ */
+export type SearchedChat = {
+	type: "personal_chat" | "group" | "channel"
+	/** id чата - чтобы открыть его при выборе из результатов. */
+	id: string
+	name: string
+	/** URL аватара, null если отсутствует. */
+	avatar: string | null
+	/** Last seen / последняя активность. */
+	last_seen: string
+	/** Опционально: количество непрочитанных сообщений. */
+	unread_count?: number
+}
