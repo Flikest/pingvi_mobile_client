@@ -153,7 +153,9 @@ export const clearWalletFromMmkv = (): boolean => {
 
 /**
  * Читает из MMKV последний открытый счёт (CeFi / DeFi) на экране Wallet.
- * Если записей нет или значение некорректно — возвращает "defi".
+ * Если записей нет или значение некорректно — возвращает "cefi".
+ * Примечание: DeFi временно отключён, поэтому фактически экран всегда
+ * открывается в режиме CeFi (нормализация значения — в hooks/useWalletAccount).
  */
 export const getLastWalletAccount = (): WalletAccount => {
   try {
@@ -161,10 +163,10 @@ export const getLastWalletAccount = (): WalletAccount => {
     if (stored === "cefi" || stored === "defi") {
       return stored;
     }
-    return "defi";
+    return "cefi";
   } catch (error) {
     console.error("Error reading last wallet account from MMKV:", error);
-    return "defi";
+    return "cefi";
   }
 };
 

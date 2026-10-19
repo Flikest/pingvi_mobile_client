@@ -1328,6 +1328,7 @@ export function ChatView(props: {
                             onCancelEdit={cancelEdit}
                             permissionsToChat={"111111"}
                             headerHeight={HEADER_HEIGHT}
+                            draftKey={`${props.type}:${props.community.id}`}
                         />
                     </KeyboardAvoidingView>
                 </View>

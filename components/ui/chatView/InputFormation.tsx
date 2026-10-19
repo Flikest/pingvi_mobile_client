@@ -24,6 +24,7 @@ import { ImageLibraryOptions, launchImageLibrary } from 'react-native-image-pick
 import * as Haptics from 'expo-haptics';
 import type { ScrollView as RNScrollView } from 'react-native';
 import EmojiPicker from '../modals/EmojiPicker';
+import { useDraftsStore } from '../../../store/useDraftsStore';
 import VoiceMessagePlayer from './PlaySound';
 import VideoThumbPlayer from './VideoThumbPlayer';
 import VideoRingPlayer from './VideoRingPlayer';
@@ -53,6 +54,40 @@ export type EditMessageData = {
     id: string;
     blocks: Block[];
 } | null;
+
+/** Пустое поле ввода — один пустой текстовый блок */
+const EMPTY_INPUT_BLOCKS: Block[] = [{ message: '', type: 'text' }];
+
+/** Черновик пуст, если в нём нет ни текста, ни медиа */
+const isEmptyDraft = (blocks: Block[]): boolean =>
+    blocks.every((block) => {
+        if (block.type === 'text') {
+            return String(block.message ?? '').trim() === '';
+        }
+        // Медиа-блок с пустой галереей тоже считается пустым
+        if (Array.isArray(block.message)) {
+            return block.message.length === 0;
+        }
+        return false;
+    });
+
+/** Сохраняет черновик по ключю чата (пустой — удаляет его) */
+const persistDraft = (key: string, blocks: Block[]) => {
+    if (isEmptyDraft(blocks)) {
+        useDraftsStore.getState().clearDraft(key);
+    } else {
+        useDraftsStore.getState().setDraft(key, blocks);
+    }
+};
+
+/** Черновик чата в виде копии блоков для подстановки в инпут (или пустое поле) */
+const draftToBlocks = (key?: string): Block[] => {
+    if (!key) return EMPTY_INPUT_BLOCKS.map((block) => ({ ...block }));
+    const draft = useDraftsStore.getState().drafts[key];
+    return draft && !isEmptyDraft(draft)
+        ? draft.map((block) => ({ ...block }))
+        : EMPTY_INPUT_BLOCKS.map((block) => ({ ...block }));
+};
 
 // Мигающая красная точка записи (как в Telegram)
 function PulsingDot() {
@@ -174,6 +209,11 @@ interface InputFormationProps {
     onCancelEdit?: () => void;
     /** Высота шапки чата (для позиционирования оверлея записи кружка) */
     headerHeight?: number;
+    /**
+     * Ключ черновика (тип + id чата). Пока он задан, набранный текст
+     * сохраняется и восстанавливается при выходе/входе в чат.
+     */
+    draftKey?: string;
 }
 
 export const InputFormation = React.memo(({ 
@@ -187,11 +227,79 @@ export const InputFormation = React.memo(({
     editMessageData,
     onCancelEdit,
     headerHeight,
+    draftKey,
 }: InputFormationProps) => {
     const [value, setValue] = useState<Block[]>([{ message: '', type: 'text' }]);
     // Актуальные блоки ввода для обработчиков, «замороженных» в PanResponder
     const valueRef = useRef<Block[]>(value);
     valueRef.current = value;
+
+    // ---------- Черновики ----------
+    // Черновик переживает выход из чата: текст сохраняется по ключу чата
+    // (draftKey) в AsyncStorage и восстанавливается при следующем открытии.
+    const draftLoadedRef = useRef(false);
+    // Зеркало editMessageData для эффектов, где оно не в зависимостях
+    const editMessageDataRef = useRef(editMessageData);
+    editMessageDataRef.current = editMessageData;
+    const prevDraftKeyRef = useRef<string | undefined>(draftKey);
+
+    useEffect(() => {
+        if (!draftKey) return;
+
+        let cancelled = false;
+        const prevKey = prevDraftKeyRef.current;
+        prevDraftKeyRef.current = draftKey;
+        const isKeyChange = prevKey !== undefined && prevKey !== draftKey;
+
+        // ChatView при переходе в другой чат не перемонтируется (меняются только
+        // props), поэтому текст предыдущего чата сохраняем в его черновик вручную.
+        if (isKeyChange && !editMessageDataRef.current && prevKey) {
+            persistDraft(prevKey, valueRef.current);
+        }
+
+        draftLoadedRef.current = false;
+        // Значение на момент старта загрузки: если пользователь успел напечатать
+        // (или начал редактировать сообщение) — черновик поверх него не подставляем.
+        const valueAtLoadStart = valueRef.current;
+
+        (async () => {
+            try {
+                await useDraftsStore.getState().ensureHydrated();
+            } finally {
+                if (cancelled) return;
+
+                if (valueRef.current !== valueAtLoadStart) {
+                    // Поле уже изменено — сохраняем введённое и не затираем его
+                    draftLoadedRef.current = true;
+                    if (!editMessageDataRef.current) {
+                        persistDraft(draftKey, valueRef.current);
+                    }
+                    return;
+                }
+
+                const draft = useDraftsStore.getState().drafts[draftKey];
+                if (draft && !isEmptyDraft(draft)) {
+                    setValue(draft.map((block) => ({ ...block })));
+                } else if (isKeyChange) {
+                    // В новом чате черновика нет — убираем текст старого чата
+                    setValue(EMPTY_INPUT_BLOCKS.map((block) => ({ ...block })));
+                }
+                draftLoadedRef.current = true;
+            }
+        })();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [draftKey]);
+
+    // Сохраняем черновик при каждой правке ввода. В режиме редактирования
+    // сообщения поле содержит не черновик, поэтому не трогаем сохранённое.
+    useEffect(() => {
+        if (!draftKey || !draftLoadedRef.current || editMessageData) return;
+        persistDraft(draftKey, value);
+    }, [value, draftKey, editMessageData]);
+
     const [isFocused, setIsFocused] = useState<boolean>(false);
     const [isExpanded, setIsExpanded] = useState<boolean>(false);
     const [isOverflowing, setIsOverflowing] = useState<boolean>(false);
@@ -1240,6 +1348,7 @@ export const InputFormation = React.memo(({
                 return;
             }
             
+            const wasEditing = !!editMessageData;
             // Если есть данные для редактирования - вызываем onEditMessage
             if (editMessageData && onEditMessage) {
                 console.log('✏️ Saving edited message:', editMessageData.id, blocksToSend);
@@ -1251,8 +1360,9 @@ export const InputFormation = React.memo(({
                 onSend(blocksToSend);
             }
             
-            // Очищаем инпут
-            setValue([{ message: '', type: 'text' }]);
+            // Очищаем инпут: после редактирования возвращаем прежний черновик,
+            // иначе — пустое поле (черновик удалится эффектом сохранения)
+            setValue(wasEditing ? draftToBlocks(draftKey) : [{ message: '', type: 'text' }]);
             // Клавиатуру не закрываем (без Keyboard.dismiss) — возвращаем фокус в поле ввода,
             // чтобы можно было отправлять сообщения подряд без повторного открытия клавиатуры
             setTimeout(() => {
@@ -1512,7 +1622,8 @@ export const InputFormation = React.memo(({
         if (onCancelEdit) {
             onCancelEdit();
         }
-        setValue([{ message: '', type: 'text' }]);
+        // Возвращаем черновик, который был до начала редактирования
+        setValue(draftToBlocks(draftKey));
     };
 
     if (!hasChatPermission) {

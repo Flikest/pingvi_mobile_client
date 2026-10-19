@@ -1,13 +1,14 @@
+import { Ionicons } from "@expo/vector-icons";
 import { linkTo } from "expo-router/build/global-state/routing";
 import React, { useEffect, useRef, useState } from "react";
 import { BackHandler, Image, NativeScrollEvent, NativeSyntheticEvent, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { ProposalToCreateWallet } from "../components/ui/buttons/proposalToCreateWallet";
 import { BezierCurve } from "../components/ui/charts/bezierCurve";
 import { Histograms } from "../components/ui/charts/histogram";
 import { RingDiagram } from "../components/ui/charts/ringDiagram";
 import { Header } from "../components/ui/header/header";
 import { HistoryView } from "../components/ui/history/history";
+import { ConnectExchangeModal } from "../components/ui/modals/connectExchange";
 import { SearchAssetsModal } from "../components/ui/modals/searchAssets";
 import { RecomendedAssets } from "../components/ui/recomendedAssets/recomendedAssets";
 import { TapBarInInvestingBagPage } from "../components/ui/tabBars/tabBarInInvestingBagPage";
@@ -83,22 +84,6 @@ const style = StyleSheet.create({
 
     indexText:{color: "#FFF", fontFamily: "MyCustomFont", textAlign: "center"},
     
-    overlayContainer: {
-        flex: 1,
-        position: 'relative',
-    },
-    overlayContent: {
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: 'rgba(10, 12, 16, 0.95)',
-        zIndex: 10,
-    },
-
     searchAssets: {
         alignSelf: "center",
         backgroundColor: "rgba(255, 255, 255, 0.10)",
@@ -123,40 +108,62 @@ const style = StyleSheet.create({
         color: "#8b8f9c",
     },
 
-    cefiBanner: {
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 10,
-        marginTop: 10,
-        marginHorizontal: 12,
-        paddingVertical: 12,
-        paddingHorizontal: 14,
-        borderRadius: 14,
-        backgroundColor: "rgba(78, 205, 196, 0.08)",
-        borderWidth: 1,
-        borderColor: "rgba(78, 205, 196, 0.25)",
-    },
-
-    cefiBannerText: {
+    /* CeFi заблокирован (нет API-ключей бирж): контент заменён заглушкой */
+    cefiLockedWrap: {
         flex: 1,
-        fontFamily: "MyCustomFont",
-        fontSize: 12,
-        color: "#8b8f9c",
-        lineHeight: 16,
     },
 
-    cefiBannerAction: {
+    cefiLocked: {
+        flex: 1,
+        alignItems: "center",
+        justifyContent: "center",
+        paddingHorizontal: 32,
+        gap: 12,
+    },
+
+    cefiLockedIcon: {
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        backgroundColor: "rgba(78, 205, 196, 0.12)",
+        borderWidth: 1,
+        borderColor: "rgba(78, 205, 196, 0.3)",
+        alignItems: "center",
+        justifyContent: "center",
+        marginBottom: 4,
+    },
+
+    cefiLockedTitle: {
         fontFamily: "MyCustomFont",
-        fontSize: 12,
-        color: "#4ecdc4",
+        fontSize: 18,
         fontWeight: "600",
+        color: "#FFF",
+        textAlign: "center",
+        letterSpacing: 0.2,
     },
 
-    /* Фиксированный блок с переключателем CeFi/DeFi: лежит вне ScrollView,
-       поэтому при прокрутке контента остаётся на месте */
-    fixedTop: {
-        zIndex: 1,
-        elevation: 1,
+    cefiLockedText: {
+        fontFamily: "MyCustomFont",
+        fontSize: 13,
+        lineHeight: 19,
+        color: "#8b8f9c",
+        textAlign: "center",
+    },
+
+    cefiLockedButton: {
+        marginTop: 8,
+        backgroundColor: "#4ecdc4",
+        paddingVertical: 12,
+        paddingHorizontal: 26,
+        borderRadius: 999,
+    },
+
+    cefiLockedButtonText: {
+        fontFamily: "MyCustomFont",
+        fontSize: 14,
+        fontWeight: "600",
+        color: "#0a0c10",
+        letterSpacing: 0.3,
     },
 
 })
@@ -234,6 +241,31 @@ function Wallet() {
     const [infoGraphikType, setInfoGraphikType] = useState(InfoGraphikTypeEnum.bezier)
     const [isSearchVisible, setIsSearchVisible] = useState(false)
 
+    /* CeFi без API-ключей бирж — пользоваться CeFi нельзя: показываем модалку,
+       а после её закрытия — заглушку вместо контента */
+    const isCefiLocked = account === "cefi" && !hasExchangeKeys
+    const [isCefiGateDismissed, setIsCefiGateDismissed] = useState(false)
+
+    // Как только CeFi стал заблокирован (первое открытие, удаление ключей) —
+    // показываем модалку заново, даже если её закрывали раньше
+    useEffect(() => {
+        if (isCefiLocked) {
+            setIsCefiGateDismissed(false)
+        }
+    }, [isCefiLocked])
+
+    /* Переключатель счёта: CeFi (биржи) / DeFi (кошелёк).
+       DeFi временно отключён — сегмент неактивен и помечен плашкой "Soon",
+       открывается только CeFi. Последний открытый счёт запоминается
+       и восстанавливается (см. hooks/useWalletAccount).
+       Рендерится и в обычном режиме, и в заблокированном (CeFi без ключей). */
+    const accountSwitcher = (
+        <WalletAccountSwitcher
+            account={account ?? "cefi"}
+            onChange={setAccount}
+        />
+    )
+
     useEffect(() => {
         const backAction = () => {
             linkTo("/")
@@ -282,44 +314,41 @@ function Wallet() {
         <View style={{backgroundColor: "#0a0c10", flex: 1}}>
             <Header />
 
-            {/* Фиксированный блок: переключатель CeFi/DeFi + баннер.
-                Вне ScrollView — при скролле контента не двигается. */}
-            <View style={style.fixedTop}>
-                {/* Переключение счёта: CeFi (биржи) / DeFi (кошелёк).
-                    Последний открытый счёт запоминается и восстанавливается. */}
+            {/* Оверлей «CREATE WALLET» (создание DeFi-кошелька) скрыт:
+                DeFi временно отключён, CeFi доступен и без сид-фразы. */}
 
-                {/* CeFi без добавленных ключей бирж — подсказка про настройки */}
-                {account === "cefi" && !hasExchangeKeys && (
-                    <TouchableOpacity
-                        style={style.cefiBanner}
-                        activeOpacity={0.7}
-                        onPress={() => linkTo("/settings")}
-                    >
-                        <Text style={style.cefiBannerText}>
-                            Connect an exchange account (OKX / ByBit) via API keys to see your CeFi balances
+            {isCefiLocked ? (
+                /* CeFi без API-ключей бирж — контент недоступен,
+                   вместо него заглушка с переходом в настройки */
+                <View style={style.cefiLockedWrap}>
+                    {accountSwitcher}
+                    <View style={style.cefiLocked}>
+                        <View style={style.cefiLockedIcon}>
+                            <Ionicons name="key-outline" size={26} color="#4ecdc4" />
+                        </View>
+                        <Text style={style.cefiLockedTitle}>Connect an exchange</Text>
+                        <Text style={style.cefiLockedText}>
+                            CeFi is unavailable without API keys. Add keys for an exchange
+                            account (OKX / ByBit) to see your balances, history and positions.
                         </Text>
-                        <Text style={style.cefiBannerAction}>Settings</Text>
-                    </TouchableOpacity>
-                )}
-            </View>
-
-            {seedPhrase !== true && (
-                <View style={style.overlayContent}>
-                    <ProposalToCreateWallet />
+                        <TouchableOpacity
+                            style={style.cefiLockedButton}
+                            activeOpacity={0.7}
+                            onPress={() => setIsCefiGateDismissed(false)}
+                        >
+                            <Text style={style.cefiLockedButtonText}>Connect exchange</Text>
+                        </TouchableOpacity>
+                    </View>
                 </View>
-            )}
-
+            ) : (
             <ScrollView 
-                style={{flex: 1, opacity: seedPhrase === true ? 1 : 0.3}}
+                style={{flex: 1}}
                 onScroll={handleScroll}
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
             >
                 <View style={{paddingBottom: 15}}>
-                    <WalletAccountSwitcher
-                        account={account ?? "defi"}
-                        onChange={setAccount}
-                    />
+                    {accountSwitcher}
                     {/* Поиск актива: по нажатию открывает модалку с поиском */}
                     <TouchableOpacity
                         style={style.searchAssets}
@@ -386,15 +415,27 @@ function Wallet() {
                     {chapter === 0 ? <YourAssets assets={assets}/> : chapter === 1 ? <HistoryView /> : chapter === 2 ? <Trade/> : <RecomendedAssets/>}
                 </View>
             </ScrollView>
-            
+            )}
+
+            {/* Нижняя панель скрыта, пока CeFi заблокирован (нет API-ключей) */}
             <TapBarInInvestingBagPage 
                 setState={setChapter} 
-                isVisible={isTapBarVisible} 
+                isVisible={isTapBarVisible && !isCefiLocked} 
             />
 
             <SearchAssetsModal
                 visible={isSearchVisible}
                 onClose={() => setIsSearchVisible(false)}
+            />
+
+            {/* Блокировка CeFi без API-ключей: модалка вместо баннера-предупреждения */}
+            <ConnectExchangeModal
+                visible={isCefiLocked && !isCefiGateDismissed}
+                onClose={() => setIsCefiGateDismissed(true)}
+                onOpenSettings={() => {
+                    setIsCefiGateDismissed(true)
+                    linkTo("/settings")
+                }}
             />
         </View>
     )

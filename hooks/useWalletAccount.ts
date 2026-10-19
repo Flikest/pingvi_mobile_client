@@ -17,6 +17,9 @@ import {
  * из внутреннего хранилища (MMKV) и при каждом переключении сохраняет его.
  * Дополнительно отслеживает, какие API-ключи бирж добавлены
  * (нужно для режима CeFi).
+ *
+ * DeFi временно отключён: какой бы счёт ни был сохранён ранее,
+ * экран всегда открывается в режиме CeFi, а переключение на "defi" игнорируется.
  */
 export function useWalletAccount() {
     const [account, setAccountState] = useState<WalletAccount | undefined>(undefined);
@@ -24,11 +27,13 @@ export function useWalletAccount() {
 
     const load = useCallback(() => {
         try {
-            setAccountState(getLastWalletAccount());
+            const stored = getLastWalletAccount();
+            // DeFi временно отключён — нормализуем сохранённое значение к CeFi
+            setAccountState(stored === "defi" ? "cefi" : stored);
             setExchanges(getConfiguredExchanges());
         } catch (error) {
             console.error("Error loading wallet account:", error);
-            setAccountState("defi");
+            setAccountState("cefi");
             setExchanges([]);
         }
     }, []);
@@ -47,6 +52,8 @@ export function useWalletAccount() {
     );
 
     const setAccount = useCallback((next: WalletAccount) => {
+        // DeFi временно отключён — переключение на него игнорируется
+        if (next === "defi") return;
         setLastWalletAccount(next);
         setAccountState(next);
     }, []);
