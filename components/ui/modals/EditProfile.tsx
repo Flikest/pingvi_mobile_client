@@ -1,10 +1,14 @@
 // @/components/ui/editProfileModal/editProfileModal.tsx
+import { issueTemporaryURL, uploadFilesWithProgress } from "@/api/fileStorage";
 import { UserProfile } from "@/dto/dto";
 import { Ionicons } from "@expo/vector-icons";
+import * as ImagePicker from "expo-image-picker";
 import { useEffect, useRef, useState } from "react";
 import {
+    Alert,
     Animated,
     Easing,
+    Image,
     KeyboardAvoidingView,
     Modal,
     Platform,
@@ -22,15 +26,13 @@ type EditProfileModalProps = {
     visible: boolean;
     onClose: () => void;
     user: UserProfile;
-    onSave?: (data: UserProfile) => void;
+    onSave?: (data: UserProfile) => Promise<void>;
     onChangePassword?: (oldPassword: string, newPassword: string) => void;
     onDisableSession?: (sessionId: string) => void;
     sessions?: {
         id: string;
         device: string;
-        city: string;
-        country: string;
-        ip: string;
+        locale: string;
         time: string;
     }[];
 };
@@ -72,6 +74,10 @@ export function EditProfileModal({
     onDisableSession,
     sessions = [],
 }: EditProfileModalProps) {
+    if (!user) {
+        return null;
+    }
+
     const { height: screenHeight } = useWindowDimensions();
     const sheetHeight = screenHeight * 0.92;
 
@@ -82,9 +88,7 @@ export function EditProfileModal({
         name: user.name,
         email: user.email,
         is_my: user.is_my,
-        phone_number: user.phone_number,
         description: user.description ?? "",
-        profile_status: user.profile_status ?? "",
         risk_profile: user.risk_profile ?? 33,
         is_private: user.is_private ?? false,
         two_factor_enabled: user.two_factor_enabled ?? false,
@@ -92,6 +96,53 @@ export function EditProfileModal({
         created_at: user.created_at,
         updated_at: user.updated_at,
     });
+
+    const [avatarUri, setAvatarUri] = useState<string | null>(null);
+    const [uploadingAvatar, setUploadingAvatar] = useState(false);
+
+    const handlePickImage = async () => {
+        const result = await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ImagePicker.MediaTypeOptions.Images,
+            allowsEditing: true,
+            aspect: [1, 1],
+            quality: 0.8,
+        });
+
+        if (!result.canceled && result.assets[0]) {
+            setAvatarUri(result.assets[0].uri);
+        }
+    };
+
+    const handleUploadAvatar = async () => {
+        if (!avatarUri) return;
+        setUploadingAvatar(true);
+        try {
+            const uploaded = await uploadFilesWithProgress(
+                [{ uri: avatarUri, name: "avatar.jpg", type: "image/jpeg" }],
+                { onProgress: () => {} }
+            );
+            const dimlename = uploaded.files[0]?.dilename;
+            if (!dimlename) {
+                throw new Error("Storage did not return a file path");
+            }
+
+            const urlRes = await issueTemporaryURL([dimlename]);
+            const results = urlRes?.result;
+            const arr = Array.isArray(results) ? results : (results ? [results] : []);
+            const temporaryURL = arr[0]?.temporaryURL;
+            if (!temporaryURL) {
+                throw new Error("Failed to get avatar URL from storage");
+            }
+
+            setForm({ ...form, avatar: [temporaryURL] });
+            setAvatarUri(null);
+        } catch (error) {
+            console.error("Avatar upload failed:", error);
+            Alert.alert("Ошибка", "Не удалось загрузить аватарку");
+        } finally {
+            setUploadingAvatar(false);
+        }
+    };
 
     const [oldPassword, setOldPassword] = useState("");
     const [newPassword, setNewPassword] = useState("");
@@ -302,6 +353,48 @@ export function EditProfileModal({
                             {activeTab === "profile" && (
                                 <>
                                     <Card>
+                                        <CardTitle>Avatar</CardTitle>
+                                        <View style={styles.avatarSection}>
+                                            <TouchableOpacity
+                                                style={styles.avatarContainer}
+                                                onPress={handlePickImage}
+                                            >
+                                                {avatarUri ? (
+                                                    <Image
+                                                        source={{ uri: avatarUri }}
+                                                        style={styles.avatarImage}
+                                                    />
+                                                ) : form.avatar && form.avatar.length > 0 ? (
+                                                    <Image
+                                                        source={{ uri: form.avatar[0] }}
+                                                        style={styles.avatarImage}
+                                                    />
+                                                ) : (
+                                                    <View style={styles.avatarPlaceholder}>
+                                                        <Text style={styles.avatarPlaceholderText}>+</Text>
+                                                    </View>
+                                                )}
+                                                <View style={styles.cameraBadge} />
+                                            </TouchableOpacity>
+                                            {uploadingAvatar && (
+                                                <Text style={styles.uploadingText}>
+                                                    Загрузка аватарки...
+                                                </Text>
+                                            )}
+                                            <TouchableOpacity
+                                                style={styles.changeButton}
+                                                onPress={handleUploadAvatar}
+                                                disabled={!avatarUri || uploadingAvatar}
+                                                activeOpacity={0.7}
+                                            >
+                                                <Text style={styles.changeButtonText}>
+                                                    Сохранить аватарку
+                                                </Text>
+                                            </TouchableOpacity>
+                                        </View>
+                                    </Card>
+
+                                    <Card>
                                         <CardTitle>Personal Information</CardTitle>
                                         <Field label="Full Name">
                                             <TextInput
@@ -329,22 +422,6 @@ export function EditProfileModal({
                                             />
                                         </Field>
 
-                                        <Field label="Phone Number">
-                                            <TextInput
-                                                style={styles.input}
-                                                value={form.phone_number}
-                                                onChangeText={(v) =>
-                                                    setForm({
-                                                        ...form,
-                                                        phone_number: v,
-                                                    })
-                                                }
-                                                placeholder="+1 (000) 000-0000"
-                                                placeholderTextColor="#5a5f6a"
-                                                keyboardType="phone-pad"
-                                            />
-                                        </Field>
-
                                         <Field label="Bio">
                                             <TextInput
                                                 style={[
@@ -368,21 +445,6 @@ export function EditProfileModal({
 
                                     <Card>
                                         <CardTitle>Preferences</CardTitle>
-                                        <Field label="Status">
-                                            <TextInput
-                                                style={styles.input}
-                                                value={form.profile_status}
-                                                onChangeText={(v) =>
-                                                    setForm({
-                                                        ...form,
-                                                        profile_status: v,
-                                                    })
-                                                }
-                                                placeholder="online / offline"
-                                                placeholderTextColor="#5a5f6a"
-                                            />
-                                        </Field>
-
                                         <Field label="Risk Profile (0–100)">
                                             <TextInput
                                                 style={styles.input}
@@ -390,16 +452,7 @@ export function EditProfileModal({
                                                 onChangeText={(v) =>
                                                     setForm({
                                                         ...form,
-                                                        risk_profile: String(
-                                                            Math.min(
-                                                                100,
-                                                                Math.max(
-                                                                    0,
-                                                                    Number(v) ||
-                                                                        0
-                                                                )
-                                                            )
-                                                        ),
+                                                        risk_profile: user.risk_profile
                                                     })
                                                 }
                                                 keyboardType="numeric"
@@ -536,19 +589,11 @@ export function EditProfileModal({
                                                             styles.sessionMeta
                                                         }
                                                     >
-                                                        {session.city},{" "}
-                                                        {session.country}
+                                                        {session.locale}
                                                     </Text>
                                                     <Text
                                                         style={
-                                                            styles.sessionMeta
-                                                        }
-                                                    >
-                                                        IP: {session.ip}
-                                                    </Text>
-                                                    <Text
-                                                        style={
-                                                            styles.sessionMeta
+                                                            styles.sessionTime
                                                         }
                                                     >
                                                         {new Date(
@@ -945,6 +990,12 @@ const styles = StyleSheet.create({
         fontSize: 12,
         marginTop: 2,
     },
+    sessionTime: {
+        color: "#4ecdc4",
+        fontSize: 14,
+        fontWeight: "700",
+        marginTop: 4,
+    },
     dangerButton: {
         backgroundColor: "#1c1013",
         borderRadius: 8,
@@ -958,5 +1009,71 @@ const styles = StyleSheet.create({
         fontSize: 12,
         fontWeight: "700",
         letterSpacing: 0.3,
+    },
+
+    avatarSection: {
+        alignItems: "center",
+        paddingVertical: 16,
+    },
+    avatarContainer: {
+        width: 110,
+        height: 110,
+        borderRadius: 55,
+        backgroundColor: "#14181f",
+        borderWidth: 2,
+        borderColor: "rgba(194, 165, 33, 0.3)",
+        overflow: "hidden",
+        justifyContent: "center",
+        alignItems: "center",
+        marginBottom: 10,
+    },
+    avatarImage: {
+        width: "100%",
+        height: "100%",
+        resizeMode: "cover",
+    },
+    avatarPlaceholder: {
+        width: "100%",
+        height: "100%",
+        justifyContent: "center",
+        alignItems: "center",
+        backgroundColor: "rgba(255, 255, 255, 0.05)",
+    },
+    avatarPlaceholderText: {
+        color: "#6b7280",
+        fontSize: 32,
+    },
+    cameraBadge: {
+        position: "absolute",
+        bottom: 4,
+        right: 4,
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        backgroundColor: "#3b82f6",
+        justifyContent: "center",
+        alignItems: "center",
+        borderWidth: 2,
+        borderColor: "#0a0c10",
+    },
+    uploadingText: {
+        color: "#9ca3af",
+        fontSize: 12,
+        marginBottom: 8,
+    },
+    changeButton: {
+        backgroundColor: "#151820",
+        borderWidth: 1,
+        borderColor: "#222732",
+        borderRadius: 8,
+        paddingVertical: 8,
+        paddingHorizontal: 16,
+        minWidth: 120,
+        alignItems: "center",
+    },
+    changeButtonText: {
+        color: "#9ca3af",
+        fontSize: 12,
+        fontWeight: "600",
     },
 });

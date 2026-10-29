@@ -1,3 +1,5 @@
+import { Reaction } from "./messenger"
+
 export type Message = {
 	id: string 
 	chat_id: string 
@@ -8,6 +10,22 @@ export type Message = {
 	reply_to_id: string 
 	created_at: string 
 	updated_at: string 
+}
+
+export type ServerMessage = {
+	Operation: string
+	Message: Message
+	Reaction: Reaction 
+	Status: string
+	Statuses: Statuses
+}
+
+export type Statuses = {
+	user_id: string
+    active_chat: string
+    typing_chat: string
+    is_online: string
+    last_seen: string
 }
 
 export type LinkPreviewResponse = {

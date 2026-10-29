@@ -1,32 +1,34 @@
+import { ChannelMember } from '@/dto/channels';
+import { GroupMember } from '@/dto/group';
+import { PersonalChat } from '@/dto/personalChat';
 import { create } from 'zustand';
-import { User } from '../dto/messenger';
 
-type UsersInChatState = {
-    usersInChat: Map<string, User>;
-    initUsers: (users: User[]) => void; 
-    setUserInChat: (user: User) => void;
-    removeUserInChat: (userId: string) => void;
+type MembersInChatState = {
+    membersInChat: Map<string, ChannelMember | GroupMember | PersonalChat>;
+    initMembers: (member: ChannelMember[] | GroupMember[] | PersonalChat[]) => void; 
+    setMemberInChat: (member: ChannelMember | GroupMember | PersonalChat) => void;
+    removeMemberInChat: (memberId: string) => void;
 };
 
-export const useUsersInChat = create<UsersInChatState>((set) => ({
-    usersInChat: new Map(),
+export const useUsersInChat = create<MembersInChatState>((set) => ({
+    membersInChat: new Map(),
 
-    initUsers: (users: User[]) => 
+    initMembers: (member: ChannelMember[] | GroupMember[] | PersonalChat[]) => 
         set(() => ({
-            usersInChat: new Map(users.map(user => [user.id, user]))
+            membersInChat: new Map(member.map(member => [member.user_id, member]))
     })),
 
-    setUserInChat: (user: User) => 
+    setMemberInChat: (member: ChannelMember | GroupMember | PersonalChat) => 
         set((state) => {
-            const newMap = new Map(state.usersInChat);
-            newMap.set(user.id, user);
-            return { usersInChat: newMap };
+            const newMap = new Map(state.membersInChat);
+            newMap.set(member.user_id, member);
+            return { membersInChat: newMap };
         }),
 
-    removeUserInChat: (userId: string) => 
+    removeMemberInChat: (memberId: string) => 
         set((state) => {
-            const newMap = new Map(state.usersInChat);
-            newMap.delete(userId);
-            return { usersInChat: newMap };
+            const newMap = new Map(state.membersInChat);
+            newMap.delete(memberId);
+            return { membersInChat: newMap };
         }),
 }));

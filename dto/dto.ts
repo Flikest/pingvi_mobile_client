@@ -68,9 +68,7 @@ export type UserProfile = {
   avatar: string[]
 	email: string
   description: string
-  phone_number: string
-  profile_status: string
-  risk_profile: string
+  risk_profile: number
   two_factor_enabled: boolean,
   is_private: boolean
   created_at: string

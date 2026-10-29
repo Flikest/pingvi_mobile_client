@@ -1,4 +1,8 @@
-import { Link } from "expo-router";
+import { logIn, verify2FA } from "@/api/sso";
+import { LogInRequest, LogInResponse } from "@/dto/sso";
+import { saveToken } from "@/tokens/tokenStorage";
+import * as Location from 'expo-location';
+import { Link, useRouter } from "expo-router";
 import { useState } from "react";
 import {
     KeyboardAvoidingView,
@@ -9,12 +13,212 @@ import {
     TouchableOpacity,
     View
 } from "react-native";
+import DeviceInfo from 'react-native-device-info';
 import { EyeIcon, EyeOffIcon } from '../../../assets/svg/EyeIcons';
 
 export function LoginForm() {
-    const [showPassword, setShowPassword] = useState(false);
-    const [loginIdentifier, setLoginIdentifier] = useState(""); // email or phone number
-    const [password, setPassword] = useState("");
+    const router = useRouter();
+    const [showPassword, setShowPassword] = useState<boolean>(false);
+    const [loginIdentifier, setLoginIdentifier] = useState<string>("");
+    const [password, setPassword] = useState<string>("");
+    const [code, setCode] = useState<string>("");
+    const [jwt2FaToken, setJwt2FaToken] = useState<string>("");
+    const [loading, setLoading] = useState<boolean>(false);
+    const [loginLoading, setLoginLoading] = useState<boolean>(false);
+    const [error, setError] = useState<string | null>(null);
+    const [is2FAView, setIs2FAView] = useState<boolean>(false);
+
+    const [device, setDevice] = useState<string>()
+    const [lat, setLat] = useState<string>("")
+    const [long, setLong] = useState<string>("")
+
+    const getCurrentLocation = async (): Promise<{ lat: string; long: string }> => {
+        try {
+            let { status } = await Location.requestForegroundPermissionsAsync();
+            if (status !== 'granted') {
+                console.log('No access to geolocation');
+                setLat("0");
+                setLong("0");
+                return { lat: "0", long: "0" };
+            }
+          
+            let location = await Location.getCurrentPositionAsync({});
+            const newLat = location.coords.latitude.toString();
+            const newLong = location.coords.longitude.toString();
+            
+            setLat(newLat);
+            setLong(newLong);
+            
+            console.log('Location obtained:', newLat, newLong);
+            return { lat: newLat, long: newLong };
+        } catch (error) {
+            console.error('Error getting location:', error);
+            setLat("0");
+            setLong("0");
+            return { lat: "0", long: "0" };
+        }
+    };
+
+
+    const handleLogin = async () => {
+        if (!loginIdentifier.trim() || !password) return;
+
+        setLoginLoading(true);
+        setError(null);
+
+        try {
+            // Сначала запрашиваем разрешение на геолокацию и получаем данные устройства
+            const deviceName = await DeviceInfo.getModel();
+            setDevice(deviceName);
+
+            // Получаем координаты — используем возвращаемое значение напрямую,
+            // а не состояние React, которое обновляется асинхронно
+            const { lat: locationLat, long: locationLong } = await getCurrentLocation();
+
+            const logInRequest: LogInRequest = {
+                email: loginIdentifier.trim(),
+                password,
+                device: deviceName,
+                lat: locationLat,
+                long: locationLong
+            };
+
+            console.log('Login request:', {
+                email: loginIdentifier.trim(),
+                device: deviceName,
+                lat: locationLat,
+                long: locationLong
+            });
+
+            const response: LogInResponse = await logIn(logInRequest);
+
+            console.log('Login response from server:', response);
+            console.log('Response keys:', Object.keys(response || {}));
+            console.log('accessToken:', response.accessToken);
+            console.log('refreshToken:', response.refreshToken);
+            console.log('sessionID:', response.sessionID);
+            console.log('jwt_2fa_token:', response.jwt_2fa_token);
+
+            // Поддерживаем оба варианта имён полей (camelCase и snake_case)
+            const accessToken = response.accessToken || (response as any).access_token || "";
+            const refreshToken = response.refreshToken || (response as any).refresh_token || "";
+            const sessionID = response.sessionID || (response as any).session_id || "";
+            const jwt2FaToken = response.jwt_2fa_token || "";
+
+            if (jwt2FaToken !== "") {
+                setJwt2FaToken(jwt2FaToken);
+                setIs2FAView(true);
+            } else if (accessToken && refreshToken && sessionID) {
+                await saveToken("session_id", sessionID);
+                await saveToken("access_token", accessToken);
+                await saveToken("refresh_token", refreshToken);
+
+                console.log('Tokens saved successfully');
+                router.replace("/");
+            } else {
+                setError("Incorrect login or password");
+            }
+        } catch (e: any) {
+            console.error('Login error:', e);
+            setError(e.message || "Network error");
+        } finally {
+            setLoginLoading(false);
+        }
+    };   
+
+    const handleVerify2FA = async () => {
+        if (!code.trim()) return;
+
+        setLoading(true);
+        setError(null);
+
+        try {
+            const response: LogInResponse = await verify2FA({
+                jwt_2fa_token: jwt2FaToken,
+                code: code.trim()
+            });
+
+            console.log('2FA response from server:', response);
+
+            const accessToken = response.accessToken || (response as any).access_token || "";
+            const refreshToken = response.refreshToken || (response as any).refresh_token || "";
+            const sessionID = response.sessionID || (response as any).session_id || "";
+
+            if (accessToken && refreshToken && sessionID) {
+                await saveToken("session_id", sessionID);
+                await saveToken("access_token", accessToken);
+                await saveToken("refresh_token", refreshToken);
+
+                console.log('2FA tokens saved successfully');
+                router.replace("/");
+            } else {
+                setError("Incorrect code");
+            }
+        } catch (e: any) {
+            setError(e.message || "Network error");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    if (is2FAView) {
+        return (
+            <KeyboardAvoidingView
+                behavior={Platform.OS === "ios" ? "padding" : "height"}
+                style={styles.container}
+            >
+                <View style={styles.loginContainer}>
+                    <Text style={styles.title}>Enter the code</Text>
+                    <Text style={styles.subtitle}>A confirmation code has been sent to your email.</Text>
+
+                    {error && <Text style={styles.error}>{error}</Text>}
+
+                    <View style={styles.formContainer}>
+                        <View style={styles.inputWrapper}>
+                            <Text style={styles.label}>code</Text>
+                            <TextInput
+                                style={styles.inputs}
+                                placeholder="777777"
+                                placeholderTextColor="#999"
+                                value={code}
+                                onChangeText={setCode}
+                                autoCapitalize="none"
+                                autoCorrect={false}
+                                keyboardType="numeric"
+                                maxLength={6}
+                            />
+                        </View>
+
+                        <TouchableOpacity
+                            style={[styles.button, styles.verifyButton]}
+                            onPress={handleVerify2FA}
+                            disabled={loading || !code.trim()}
+                        >
+                            <Text style={styles.buttonText}>
+                                {loading ? "Examination..." : "Confirm"}
+                            </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                            onPress={() => {
+                                setJwt2FaToken("");
+                                setCode("");
+                                setIs2FAView(false);
+                                setError(null);
+                            }}
+                            style={styles.resendContainer}
+                        >
+                            <Text style={styles.resendLink}>Resend code</Text>
+                        </TouchableOpacity>
+                    </View>
+
+                    <TouchableOpacity onPress={() => setIs2FAView(false)}>
+                        <Text style={styles.backLink}>Back to the entrance</Text>
+                    </TouchableOpacity>
+                </View>
+            </KeyboardAvoidingView>
+        );
+    }
 
     return (
         <KeyboardAvoidingView 
@@ -27,7 +231,7 @@ export function LoginForm() {
                 
                 <View style={styles.formContainer}>
                     <View style={styles.inputWrapper}>
-                        <Text style={styles.label}>Email or Phone Number</Text>
+                        <Text style={styles.label}>Email</Text>
                         <TextInput 
                             style={styles.inputs} 
                             placeholder="Enter your email or phone number"
@@ -71,10 +275,18 @@ export function LoginForm() {
                         <Text style={styles.forgotPasswordLink}>Forgot Password?</Text>
                     </TouchableOpacity>
 
-                    <TouchableOpacity style={styles.button}>
-                        <Text style={styles.buttonText}>Sign In</Text>
+                    <TouchableOpacity
+                        style={[styles.button, styles.loginButton]}
+                        onPress={() => handleLogin()}
+                        disabled={loginLoading}
+                    >
+                        <Text style={styles.buttonText}>
+                            {loginLoading ? "Signing in..." : "Sign In"}
+                        </Text>
                     </TouchableOpacity>
                 </View>
+
+                {error && <Text style={styles.error}>{error}</Text>}
 
                 <TouchableOpacity>
                     <Link href={"/register"}>
@@ -83,7 +295,8 @@ export function LoginForm() {
                 </TouchableOpacity>
             </View>
         </KeyboardAvoidingView>
-    )
+    );
+
 }
 
 const styles = StyleSheet.create({
@@ -195,6 +408,59 @@ const styles = StyleSheet.create({
         fontFamily: "bold",
     },
     registerLink: {
+        color: "#CCC",
+        textAlign: 'center',
+        fontSize: 14,
+        marginTop: 15,
+        fontFamily: "regular",
+    },
+    error: {
+        color: "#FF6B6B",
+        fontSize: 14,
+        textAlign: 'center',
+        marginBottom: 15,
+        fontFamily: "regular",
+    },
+    loginButton: {
+        backgroundColor: '#463df3',
+        borderRadius: 15,
+        padding: 18,
+        alignItems: 'center',
+        marginTop: 10,
+        shadowColor: "#463df3",
+        shadowOffset: {
+            width: 0,
+            height: 5,
+        },
+        shadowOpacity: 0.3,
+        shadowRadius: 10,
+        elevation: 5,
+    },
+    verifyButton: {
+        backgroundColor: '#463df3',
+        borderRadius: 15,
+        padding: 18,
+        alignItems: 'center',
+        marginTop: 10,
+        shadowColor: "#463df3",
+        shadowOffset: {
+            width: 0,
+            height: 5,
+        },
+        shadowOpacity: 0.3,
+        shadowRadius: 10,
+        elevation: 5,
+    },
+    resendContainer: {
+        alignItems: 'center',
+        marginTop: 15,
+    },
+    resendLink: {
+        color: "#463df3",
+        fontSize: 14,
+        fontFamily: "medium",
+    },
+    backLink: {
         color: "#CCC",
         textAlign: 'center',
         fontSize: 14,

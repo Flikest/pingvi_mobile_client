@@ -58,7 +58,15 @@ export interface RingBlock {
     duration: number;
 }
 
-export type MessageBlock = TextBlock | StickerBlock | VoiceBlock | VideoBlock | RingBlock;
+export interface FileBlock {
+    type: 'file';
+    message: string;
+    uri?: string;
+    media?: ('photo' | 'video')[];
+    isGif?: boolean;
+    width?: number;
+    height?: number;
+}
 
 export const CHANNEL_TOPICS: Topic[] = [
     {

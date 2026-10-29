@@ -14,7 +14,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 24,
-    paddingBottom: 24,
+    paddingBottom: 0,
   },
 
   profileHeader: {
@@ -306,7 +306,7 @@ function formateDate(dateKey: string) {
     } else if (date.isSame(yesterday, 'day')) {
       return 'YESTERDAY';
     } else {
-      return date.format('D/MM/YYYY').toUpperCase();
+      return date.format('D.MM.YYYY').toUpperCase();
     }
 }
 
@@ -326,15 +326,16 @@ export function UserInfo(props: { user: UserProfile, onEdit: () => void}) {
             <View style={styles.avatarWrapper}>
               <Image 
                 style={styles.avatarImage} 
-                source={{ uri: props.user.avatar[0] }}
+                source={{ uri: props.user.avatar?.[0] ?? "" }}
               />
             </View>
             <View style={styles.onlineIndicator} />
           </View>
 
           <Text style={styles.userName}>{props.user.name}</Text>
-          <Text style={styles.userId}>status: {props.user.profile_status}</Text>
-          <Text style={styles.userId}>description: {props.user.description}</Text>
+          {props.user.description ? (
+            <Text style={styles.userId}>description: {props.user.description}</Text>
+          ) : null}
         </View>
 
         <View style={styles.infoSection}>
@@ -351,18 +352,6 @@ export function UserInfo(props: { user: UserProfile, onEdit: () => void}) {
               <Text style={styles.infoLabel}>Email</Text>
               <Text style={styles.infoValue} numberOfLines={1}>
                 {props.user.email}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.infoRow}>
-            <View style={styles.infoIcon}>
-              <Feather name="phone" size={18} color="#c2a521" />
-            </View>
-            <View style={styles.infoContent}>
-              <Text style={styles.infoLabel}>Phone number</Text>
-              <Text style={styles.infoValue} numberOfLines={1}>
-                {props.user.phone_number || 'Not specified'}
               </Text>
             </View>
           </View>
@@ -397,18 +386,6 @@ export function UserInfo(props: { user: UserProfile, onEdit: () => void}) {
             </View>
             <View style={styles.securityBadge}>
               <Text style={styles.securityBadgeText}>Off</Text>
-            </View>
-          </View>
-
-          <View style={styles.securityItem}>
-            <View style={styles.securityLeft}>
-              <View style={styles.securityIcon}>
-                <Feather name="clock" size={18} color="#4ecdc4" />
-              </View>
-              <View style={styles.securityInfo}>
-                <Text style={styles.securityTitle}>Last entry</Text>
-                <Text style={styles.securityDescription}>Just now</Text>
-              </View>
             </View>
           </View>
         </View>

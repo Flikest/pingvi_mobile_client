@@ -1,13 +1,15 @@
+import { ChannelMember } from '@/dto/channels';
+import { GroupMember } from '@/dto/group';
+import { PersonalChat } from '@/dto/personalChat';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import React, { useEffect, useState } from 'react';
 import {
-    Dimensions,
     Image,
     StyleSheet,
     Text,
     TouchableOpacity,
     TouchableWithoutFeedback,
-    View,
+    View
 } from 'react-native';
 import { Message, Reaction } from '../../../dto/messenger';
 import { formatMessageTime } from '../../../shared/timeFormat';
@@ -16,6 +18,7 @@ import { useUsersInChat } from '../../../store/useUsersInChat';
 import { CompactEmojiPicker } from './CompactEmojiPicker';
 
 interface MessageInfoPopupProps {
+    type: "channel" | "group" | "personal_chat";
     visible: boolean;
     message: Message;
     position: { x: number; y: number };
@@ -27,9 +30,9 @@ interface MessageInfoPopupProps {
 }
 
 const QUICK_REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🔥'];
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 export const MessageInfoPopup: React.FC<MessageInfoPopupProps> = ({
+    type,
     visible,
     message,
     position,
@@ -39,7 +42,7 @@ export const MessageInfoPopup: React.FC<MessageInfoPopupProps> = ({
     onEdit,
     onDelete,
 }) => {
-    const usersInChat = useUsersInChat((state) => state.usersInChat);
+    const usersInChat = useUsersInChat((state) => state.membersInChat);
     const reactionsInChat = useReactionsInChat((state) => state.reactions);
     const [isExpanded, setIsExpanded] = useState(false);
     const [showEmojiPicker, setShowEmojiPicker] = useState(false);
@@ -126,7 +129,7 @@ export const MessageInfoPopup: React.FC<MessageInfoPopupProps> = ({
                                                 <Image source={{ uri: avatarUri }} style={styles.avatar} />
                                                 <View style={styles.userReactionInfo}>
                                                     <Text style={styles.userName} numberOfLines={1}>
-                                                        {user?.name || "Загрузка..."}
+                                                        {type === "personal_chat" ? (user as PersonalChat).name : type === "channel" ? (user as ChannelMember).nickname : (user as GroupMember).name || "Загрузка..."}
                                                     </Text>
                                                     <View style={styles.reactionDetail}>
                                                         <Text style={styles.userReactionText}>{reaction.Reaction}</Text>

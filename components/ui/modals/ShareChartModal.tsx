@@ -14,14 +14,13 @@ import {
 } from 'react-native';
 import { GetStartMyChats } from '../../../api/chats';
 import { StartСommunitiesData } from '../../../dto/chats';
-import { mockCommunitiesData } from '../communities/mockData';
 
 /**
  * ShareChartModal - selects chats to share a coin chart from coin-page.
  *
  * The chat list is fetched from the backend (GET chats/me) on each modal
- * open. If the backend is unavailable - the mock list is used (as in
- * app/index.tsx).
+ * open. If the backend is unavailable, the list stays empty so sending is
+ * not blocked, but no chats can be selected until chats are loaded.
  */
 
 interface ShareChartModalProps {
@@ -98,7 +97,7 @@ export function ShareChartModal({ visible, chartLabel, onConfirm, onClose }: Sha
     const [isLoading, setIsLoading] = useState(false);
 
     // The chat list is fetched from the backend on each modal open.
-    // If the backend is unavailable - the mock list is used (as in app/index.tsx).
+    // If the backend is unavailable, the list stays empty.
     useEffect(() => {
         if (!visible) return;
 
@@ -112,31 +111,21 @@ export function ShareChartModal({ visible, chartLabel, onConfirm, onClose }: Sha
         const loadChats = async () => {
             setIsLoading(true);
             try {
-                const response = await GetStartMyChats();
-                if (!response.ok) {
-                    throw new Error(`HTTP ${response.status}`);
-                }
-
-                const json = await response.json();
-                // The response format: either an array or { chats: [...] }
-                const list: StartСommunitiesData[] | null = Array.isArray(json)
-                    ? (json as StartСommunitiesData[])
-                    : json && Array.isArray((json as { chats?: unknown }).chats)
-                        ? ((json as { chats: unknown[] }).chats as StartСommunitiesData[])
-                        : null;
+                // GetStartMyChats уже возвращает распарсенный массив чатов
+                const list = await GetStartMyChats();
 
                 if (!list || list.length === 0) {
                     throw new Error('Empty chat list');
                 }
 
                 if (!cancelled) {
-                    setChats(list as StartСommunitiesData[]);
+                    setChats(list);
                 }
             } catch (error) {
-                // Backend unavailable - do not block sending, use the mock list
-                console.warn('ShareChartModal: chats/me unavailable, using mock list', error);
+                // Backend unavailable - do not block sending, leave list empty
+                console.warn('ShareChartModal: chats/me unavailable, chat list is empty', error);
                 if (!cancelled) {
-                    setChats(mockCommunitiesData);
+                    setChats([]);
                 }
             } finally {
                 if (!cancelled) {
@@ -401,7 +390,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'rgba(255, 255, 255, 0.06)',
+        backgroundColor: 'rgba(255, 255, 255, 0.06)',
         borderWidth: 1,
         borderColor: 'rgba(255, 255, 255, 0.12)',
         borderRadius: 999,

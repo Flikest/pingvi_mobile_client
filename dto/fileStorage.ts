@@ -17,3 +17,11 @@ export type IssueTemporaryURLResponse = {
 export type DeleteRequest = {
 	Paths: string[]
 }
+
+export type FileUploadProgress = {
+	index: number
+	fileName: string
+	progress: number   // 0..100
+	loaded: number
+	total: number
+}

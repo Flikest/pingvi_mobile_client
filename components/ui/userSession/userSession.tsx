@@ -1,301 +1,225 @@
-import dayjs from "dayjs";
+import { Session } from '@/dto/sso';
+import dayjs from 'dayjs';
 import 'dayjs/locale/ru';
-import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Sessions, UserSession } from "../../../dto/dto";
+import React from 'react';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-dayjs.locale("ru");
+dayjs.locale('ru');
+
+export type SessionWithStatus = Session & {
+    status: import('@/dto/messages').Statuses | null;
+    isCurrentUser: boolean;
+};
 
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: "#0a0c10",
+        backgroundColor: '#0a0c10',
         paddingBottom: 16,
     },
-
     scrollContent: {
         paddingHorizontal: 16,
-        paddingTop: 16,
-        paddingBottom: 24,
+        paddingTop:2,
+        paddingBottom: 0,
     },
-
     sectionHeader: {
         marginBottom: 12,
     },
-
     sectionTitle: {
         fontSize: 14,
-        fontFamily: "MyCustomFont",
-        color: "#8b8f9c",
-        fontWeight: "500",
+        fontFamily: 'MyCustomFont',
+        color: '#8b8f9c',
+        fontWeight: '500',
         letterSpacing: 0.5,
-        textTransform: "uppercase",
+        textTransform: 'uppercase',
     },
-
     sessionCard: {
-        backgroundColor: "#14181f",
+        backgroundColor: '#14181f',
         borderRadius: 20,
         marginBottom: 8,
         borderWidth: 1,
-        borderColor: "rgba(255, 255, 255, 0.05)",
-        shadowColor: "#000",
-        shadowOffset: {
-            width: 0,
-            height: 2,
-        },
+        borderColor: 'rgba(255, 255, 255, 0.05)',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.2,
         shadowRadius: 4,
         elevation: 3,
         padding: 16,
     },
-
     cardHeader: {
-        flexDirection: "row",
-        alignItems: "center",
+        flexDirection: 'row',
+        alignItems: 'center',
         marginBottom: 12,
         paddingBottom: 12,
         borderBottomWidth: 1,
-        borderBottomColor: "rgba(255, 255, 255, 0.08)",
+        borderBottomColor: 'rgba(255, 255, 255, 0.08)',
     },
-
     flagContainer: {
         width: 40,
         height: 30,
         borderRadius: 6,
-        backgroundColor: "rgba(255, 255, 255, 0.03)",
-        justifyContent: "center",
-        alignItems: "center",
+        backgroundColor: 'rgba(255, 255, 255, 0.03)',
+        justifyContent: 'center',
+        alignItems: 'center',
         marginRight: 12,
         borderWidth: 1,
-        borderColor: "rgba(255, 255, 255, 0.08)",
-        overflow: "hidden",
+        borderColor: 'rgba(255, 255, 255, 0.08)',
+        overflow: 'hidden',
     },
-
     countryImage: {
-        width: "100%",
-        height: "100%",
-        resizeMode: "cover",
+        width: '100%',
+        height: '100%',
+        resizeMode: 'cover',
     },
-
     deviceInfo: {
         flex: 1,
     },
-
     deviceName: {
         fontSize: 16,
-        fontFamily: "MyCustomFont",
-        color: "#ffffff",
-        fontWeight: "600",
+        fontFamily: 'MyCustomFont',
+        color: '#ffffff',
+        fontWeight: '600',
         letterSpacing: 0.3,
         marginBottom: 4,
     },
-
     ipAddress: {
         fontSize: 13,
-        fontFamily: "MyCustomFont",
-        color: "#8b8f9c",
+        fontFamily: 'MyCustomFont',
+        color: '#8b8f9c',
     },
 
-    currentDeviceBadge: {
-        flexDirection: "row",
-        alignItems: "center",
-        marginTop: 4,
-    },
-
-    badgeDot: {
-        width: 6,
-        height: 6,
-        borderRadius: 3,
-        backgroundColor: "#4ecdc4",
-        marginRight: 4,
-    },
-
-    badgeText: {
-        fontSize: 11,
-        fontFamily: "MyCustomFont",
-        color: "#4ecdc4",
-        textTransform: "uppercase",
-        letterSpacing: 0.5,
-    },
-
-    // Нижняя часть с деталями
     detailsRow: {
-        flexDirection: "row",
-        justifyContent: "space-between",
-        alignItems: "center",
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
     },
-
     detailItem: {
         flex: 1,
-        flexDirection: "row",
-        alignItems: "center",
+        flexDirection: 'row',
+        alignItems: 'center',
     },
-
-    detailIcon: {
-        fontSize: 14,
-        color: "#8b8f9c",
-        marginRight: 6,
-        width: 20,
-        textAlign: "center",
-    },
-
     detailContent: {
         flex: 1,
     },
-
     detailLabel: {
         fontSize: 10,
-        fontFamily: "MyCustomFont",
-        color: "#8b8f9c",
-        textTransform: "uppercase",
+        fontFamily: 'MyCustomFont',
+        color: '#8b8f9c',
+        textTransform: 'uppercase',
         letterSpacing: 0.5,
         marginBottom: 2,
     },
-
     detailValue: {
         fontSize: 14,
-        fontFamily: "MyCustomFont",
-        color: "#ffffff",
-        fontWeight: "500",
+        fontFamily: 'MyCustomFont',
+        color: '#ffffff',
+        fontWeight: '500',
     },
-
+    localeValue: {
+        color: '#4ecdc4',
+    },
     timeValue: {
-        color: "#4ecdc4",
+        color: '#4ecdc4',
+        fontSize: 16,
+        fontWeight: '700',
     },
-
-    cityValue: {
-        color: "#c2a521",
-    },
-
     emptyState: {
-        alignItems: "center",
-        justifyContent: "center",
+        alignItems: 'center',
+        justifyContent: 'center',
         paddingVertical: 40,
-        backgroundColor: "#14181f",
-        borderRadius: 20,
-        borderWidth: 1,
-        borderColor: "rgba(255, 255, 255, 0.05)",
     },
-
     emptyStateText: {
+        color: '#8b8f9c',
         fontSize: 14,
-        fontFamily: "MyCustomFont",
-        color: "#8b8f9c",
-        textAlign: "center",
+        fontFamily: 'MyCustomFont',
     },
 });
 
+function formatDateHeader(date: string | null): string {
+    if (!date) return '—';
+    return dayjs(date).locale('ru').format('DD MMM HH:mm');
+}
 
-function formatDateHeader(dateKey: string) {
-    const date = dayjs(dateKey);
-    const today = dayjs();
-    
-    if (date.isSame(today, 'day')) {
-      return `${date.hour}:${date.minute}`;
-    } else {
-      return date.format('D/MM/YYYY').toUpperCase();
+
+
+export function UserSessions({ session, currentUserID }: {
+    session: SessionWithStatus[];
+    currentUserID: string;
+}) {
+    if (session.length === 0) {
+        return (
+            <View style={styles.container}>
+                <ScrollView
+                    style={{ marginTop: 0 }}
+                    showsVerticalScrollIndicator={false}
+                >
+                    <View style={[styles.sectionHeader, { marginTop: 24 }]}>
+                        <Text style={styles.sectionTitle}>SESSIONS</Text>
+                    </View>
+                    <View style={styles.emptyState}>
+                        <Text style={styles.emptyStateText}>No sessions</Text>
+                    </View>
+                </ScrollView>
+            </View>
+        );
     }
-  };
 
-export function UserSessions(props: { session: Sessions }) {
     return (
         <View style={styles.container}>
-            <Text style={{
-                color: "#ffffff",
-                fontFamily: "MyCustomFont",
-                textAlign: "center",
-                fontSize: 20
-            }}>SESSIONS</Text>
-            <ScrollView 
+            <ScrollView
+                style={{ marginTop: 0 }}
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={styles.scrollContent}
             >
-                <View style={styles.sectionHeader}>
-                    <Text style={styles.sectionTitle}>CURRENT DEVICE</Text>
-                </View>
-                <UserSessionCard 
-                    session={props.session.this_device} 
-                    isCurrentDevice={true}
-                />
-
-                {/* Активные сессии */}
                 <View style={[styles.sectionHeader, { marginTop: 24 }]}>
-                    <Text style={styles.sectionTitle}>ACTIVE SESSIONS</Text>
+                    <Text style={styles.sectionTitle}>SESSIONS</Text>
                 </View>
-                
-                {props.session.active && props.session.active.length > 0 ? (
-                    props.session.active.map((session: UserSession, index: number) => (
-                        <UserSessionCard key={index} session={session} />
-                    ))
-                ) : (
-                    <View style={styles.emptyState}>
-                        <Text style={styles.emptyStateText}>
-                            There are no active sessions on other devices.
-                        </Text>
-                    </View>
+
+                {session.map((s) => (
+                    <View key={s.id} style={styles.sessionCard}>
+                        <View style={styles.cardHeader}>
+                            <View style={styles.flagContainer}>
+                                <Image
+                                    style={styles.countryImage}
+                                    source={{ uri: s.locale_img_url  }}
+                                />
+                            </View>
+
+                            <View style={styles.deviceInfo}>
+                                <Text style={styles.deviceName} numberOfLines={1}>
+                                    {s.user_device || 'Unknown device'}
+                                </Text>
+                                <Text style={styles.ipAddress}>
+                                    {s.locale || 'IP not defined'}
+                                </Text>
+                            </View>
+                        </View>
+
+                        <View style={styles.detailsRow}>
+                                <View style={styles.detailItem}>
+                                    <View style={styles.detailContent}>
+                                        <Text style={styles.detailLabel}>Locale</Text>
+                                        <Text style={[styles.detailValue, styles.localeValue]} numberOfLines={1}>
+                                            {s.locale || '—'}
+                                        </Text>
+                                    </View>
+                                </View>
+
+                                <View style={styles.detailItem}>
+                                    <View style={styles.detailContent}>
+                                        <Text style={styles.detailLabel}>Время</Text>
+                                        <Text style={[styles.detailValue, styles.timeValue]}>
+                                            {formatDateHeader(s.created_at)}
+                                        </Text>
+                                    </View>
+                                </View>
+                            </View>
+
+
+                        </View>
+                    )
                 )}
             </ScrollView>
-        </View>
-    );
-}
-
-function UserSessionCard(props: { session: UserSession; isCurrentDevice?: boolean }) {
-    const { session, isCurrentDevice } = props;
-
-    return (
-        <View style={styles.sessionCard}>
-            <View style={styles.cardHeader}>
-            <View style={styles.flagContainer}>
-                <Image 
-                    style={styles.countryImage} 
-                    source={{ uri: session.country_img_url }}
-                />
-            </View>
-
-                <View style={styles.deviceInfo}>
-                    <Text style={styles.deviceName} numberOfLines={1}>
-                        {session.device || 'Unknown device'}
-                    </Text>
-                    <Text style={styles.ipAddress}>
-                        {session.ip || 'IP not defined'}
-                    </Text>
-                    
-                    {isCurrentDevice && (
-                        <View style={styles.currentDeviceBadge}>
-                            <View style={styles.badgeDot} />
-                            <Text style={styles.badgeText}>This device</Text>
-                        </View>
-                    )}
-                </View>
-            </View>
-
-            <View style={styles.detailsRow}>
-                <View style={styles.detailItem}>
-                    <View style={styles.detailContent}>
-                        <Text style={styles.detailLabel}>City</Text>
-                        <Text style={[styles.detailValue, styles.cityValue]} numberOfLines={1}>
-                            {session.city || '—'}
-                        </Text>
-                    </View>
-                </View>
-
-                <View style={styles.detailItem}>
-                    <View style={styles.detailContent}>
-                        <Text style={styles.detailLabel}>Country</Text>
-                        <Text style={styles.detailValue} numberOfLines={1}>
-                            {session.country || '—'}
-                        </Text>
-                    </View>
-                </View>
-
-                <View style={styles.detailItem}>
-                    <View style={styles.detailContent}>
-                        <Text style={styles.detailLabel}>time</Text>
-                        <Text style={[styles.detailValue, styles.timeValue]}>
-                            {formatDateHeader(props.session.time)}
-                        </Text>
-                    </View>
-                </View>
-            </View>
         </View>
     );
 }

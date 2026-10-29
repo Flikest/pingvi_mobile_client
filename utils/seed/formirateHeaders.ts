@@ -6,7 +6,7 @@ export async function formirateHeader(contentType: string) {
     return {
         headers: {
             'Content-Type': contentType,
-            'Authorization': `Bearer ${accessToken}`
+            ...(accessToken ? { 'Authorization': `${accessToken}` } : {}),
         },
     }
 }

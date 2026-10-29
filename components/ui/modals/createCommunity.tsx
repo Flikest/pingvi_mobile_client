@@ -1,3 +1,8 @@
+import { issueTemporaryURL, uploadFilesWithProgress } from "@/api/fileStorage";
+import { Channel, CreateChannelRequest } from '@/dto/channels';
+import { StartСommunitiesData } from '@/dto/chats';
+import { CreateGroup, Group } from '@/dto/group';
+import { useStartMyChatsStore } from '@/store/useStartMyChatsStore';
 import { Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from "react";
@@ -26,9 +31,10 @@ export function OpenGalery() {
 export function CreateCommunity(props: {
     visible: boolean;
     onClose: () => void;
-    onCreate?: (type: "channel" | "group", data: any) => void;
+    createChannel: (body: CreateChannelRequest) => Promise<Channel>;
+    createGroup: (body: CreateGroup) => Promise<Group>;
 }) {
-    const [selectCommunityType, setSelectCommunityType] = useState<"channel" | "group">("channel")
+    const [selectCommunityType, setSelectCommunityType] = useState<"channel" | "group" | "personal_chat">("channel")
     const [step, setStep] = useState<"select" | "create">("select")
 
     const [channelName, setChannelName] = useState("")
@@ -39,6 +45,14 @@ export function CreateCommunity(props: {
     const [groupName, setGroupName] = useState("")
     const [groupPublick, setGroupPublick] = useState<boolean>(false)
     const [groupAvatar, setGroupAvatar] = useState<string | null>(null)
+    const [isCreatingGroup, setIsCreatingGroup] = useState(false)
+    const [isCreatingChannel, setIsCreatingChannel] = useState(false)
+
+    const addChat = useStartMyChatsStore().addChat
+
+    const [personalChatName, setPersonalChatName] = useState("")
+    const [personalChatUserId, setPersonalChatUserId] = useState("")
+    const [personalChatAvatar, setPersonalChatAvatar] = useState<string | null>(null)
 
     useEffect(() => {
         if (!props.visible) {
@@ -50,10 +64,13 @@ export function CreateCommunity(props: {
             setGroupName("")
             setGroupPublick(false)
             setGroupAvatar(null)
+            setPersonalChatName("")
+            setPersonalChatUserId("")
+            setPersonalChatAvatar(null)
         }
     }, [props.visible])
 
-    const handlePickImage = async (type: "channel" | "group") => {
+    const handlePickImage = async (type: "channel" | "group" | "personal_chat") => {
         const imageUri = await OpenGalery();
         if (imageUri) {
             if (type === "channel") {
@@ -64,7 +81,7 @@ export function CreateCommunity(props: {
         }
     };
 
-    const handleCreateChannel = () => {
+    const handleCreateChannel = async () => {
         if (!channelName.trim()) {
             Alert.alert("Error", "Please enter channel name");
             return;
@@ -74,31 +91,118 @@ export function CreateCommunity(props: {
             Alert.alert("Error", "Please enter channel description");
             return;
         }
-        
-        props.onCreate?.("channel", {
-            name: channelName,
-            description: channelAbout,
-            isPublic: channelPublick,
-            avatar: channelAvatar
-        });
-        props.onClose();
+
+        setIsCreatingChannel(true);
+        try {
+            let iconUrl: string | null = null;
+
+            // 1. Сначала загружаем аватар канала в S3 (fileStorage)
+            if (channelAvatar) {
+                const uploaded = await uploadFilesWithProgress(
+                    [{ uri: channelAvatar, name: 'channel-avatar.jpg', type: 'image/jpeg' }],
+                    { onProgress: () => {} }
+                );
+                const dimlename = uploaded.files[0]?.dilename;
+                if (!dimlename) {
+                    throw new Error('Storage did not return a file path');
+                }
+
+                // 2. Запрашиваем временную ссылку на загруженный файл
+                const urlRes = await issueTemporaryURL([dimlename]);
+                const results = urlRes?.result;
+                const arr = Array.isArray(results) ? results : (results ? [results] : []);
+                iconUrl = arr[0]?.temporaryURL ?? null;
+                if (!iconUrl) {
+                    throw new Error('Failed to get avatar URL from storage');
+                }
+            }
+
+            // 3. Только теперь создаём канал с реальным URL из хранилища
+            const channel = await props.createChannel({
+                name: channelName,
+                description: channelAbout,
+                icon_urls: iconUrl !== null ? [iconUrl] : [""],
+                isPublic: channelPublick
+            })
+
+            const communitiy: StartСommunitiesData = {
+                type: "channel" ,
+                communities: channel,
+                last_message: "create channel",
+                sended_at: Date.now().toString(),
+                is_bot: false,
+                is_muted: false,
+                unread_messages: 1,
+            } 
+
+            addChat(communitiy)
+
+            props.onClose();
+        } catch (error) {
+            Alert.alert("Error", `Failed to create channel: ${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+            setIsCreatingChannel(false);
+        }
     };
 
-    const handleCreateGroup = () => {
+    const handleCreateGroup = async () => {
         if (!groupName.trim()) {
             Alert.alert("Error", "Please enter group name");
             return;
         }
-        
-        props.onCreate?.("group", {
-            name: groupName,
-            isPublic: groupPublick,
-            avatar: groupAvatar
-        });
-        props.onClose();
+
+        setIsCreatingGroup(true);
+        try {
+            let avatarUrl: string | null = null;
+
+            // 1. Сначала загружаем аватар в S3 (fileStorage)
+            if (groupAvatar) {
+                const uploaded = await uploadFilesWithProgress(
+                    [{ uri: groupAvatar, name: 'group-avatar.jpg', type: 'image/jpeg' }],
+                    { onProgress: () => {} }
+                );
+                const dimlename = uploaded.files[0]?.dilename;
+                if (!dimlename) {
+                    throw new Error('Storage did not return a file path');
+                }
+
+                // 2. Запрашиваем временную ссылку на загруженный файл
+                const urlRes = await issueTemporaryURL([dimlename]);
+                const results = urlRes?.result;
+                const arr = Array.isArray(results) ? results : (results ? [results] : []);
+                avatarUrl = arr[0]?.temporaryURL ?? null;
+                if (!avatarUrl) {
+                    throw new Error('Failed to get avatar URL from storage');
+                }
+            }
+
+            // 3. Только теперь создаём группу с реальным URL из хранилища
+            const group = await props.createGroup({
+                name: groupName,
+                avatarLinks: avatarUrl ? [avatarUrl] : [],
+                is_public: groupPublick,
+            })
+            const community: StartСommunitiesData = {
+                type: "group" ,
+                communities: group,
+                last_message: "create group",
+                sended_at: Date.now().toString(),
+                is_bot: false,
+                is_muted: false,
+                unread_messages: 1,
+            }
+
+            addChat(community)
+
+            props.onClose();
+        } catch (error) {
+            Alert.alert("Error", `Failed to create group: ${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+            setIsCreatingGroup(false);
+        }
     };
 
-    const handleTypeSelect = (type: "channel" | "group") => {
+    const handleTypeSelect = (type: "channel" | "group" | "personal_chat") => {
         setSelectCommunityType(type);
         setStep("create");
     };
@@ -168,7 +272,13 @@ export function CreateCommunity(props: {
                                     <Feather name="arrow-left" size={22} color="#e5e7eb" />
                                 </TouchableOpacity>
                                 <Text style={styles.headerTitle}>
-                                    New {selectCommunityType === "channel" ? "Channel" : "Group"}
+                                    New {
+                                        selectCommunityType === "channel"
+                                            ? "Channel"
+                                            : selectCommunityType === "group"
+                                            ? "Group"
+                                            : "Personal chat"
+                                    }
                                 </Text>
                                 <TouchableOpacity onPress={() => {
                                     setStep("select");
@@ -241,7 +351,7 @@ export function CreateCommunity(props: {
                                                 />
                                             </View>
                                         </View>
-                                    ) : (
+                                    ) : selectCommunityType === "group" ? (
                                         <View>
                                             <View style={styles.inputGroup}>
                                                 <Text style={styles.label}>Group Name</Text>
@@ -286,6 +396,49 @@ export function CreateCommunity(props: {
                                                 />
                                             </View>
                                         </View>
+                                    ) : (
+                                        <View>
+                                            <View style={styles.inputGroup}>
+                                                <Text style={styles.label}>Chat Name</Text>
+                                                <TextInput
+                                                    style={styles.input}
+                                                    placeholder="Enter chat name"
+                                                    placeholderTextColor="#6b7280"
+                                                    value={personalChatName}
+                                                    onChangeText={setPersonalChatName}
+                                                />
+                                            </View>
+
+                                            <View style={styles.inputGroup}>
+                                                <Text style={styles.label}>ID пользователя</Text>
+                                                <TextInput
+                                                    style={styles.input}
+                                                    placeholder="Enter user ID"
+                                                    placeholderTextColor="#6b7280"
+                                                    value={personalChatUserId}
+                                                    onChangeText={setPersonalChatUserId}
+                                                />
+                                            </View>
+
+                                            <View style={styles.inputGroup}>
+                                                <Text style={styles.label}>Add Photo</Text>
+                                                <TouchableOpacity 
+                                                    style={styles.avatarPicker}
+                                                    onPress={() => handlePickImage("personal_chat")}
+                                                >
+                                                    {personalChatAvatar ? (
+                                                        <Image source={{ uri: personalChatAvatar }} style={styles.avatarPreview} />
+                                                    ) : (
+                                                        <>
+                                                            <View style={styles.avatarPlaceholder}>
+                                                                <Feather name="camera" size={28} color="#4ecdc4" />
+                                                            </View>
+                                                            <Text style={styles.avatarPickerText}>Choose a photo</Text>
+                                                        </>
+                                                    )}
+                                                </TouchableOpacity>
+                                            </View>
+                                        </View>
                                     )}
                                 </View>
                             </ScrollView>
@@ -308,12 +461,25 @@ export function CreateCommunity(props: {
                                             ? styles.createButtonDisabled 
                                             : styles.createButtonActive
                                     ]}
-                                    onPress={selectCommunityType === "channel" ? handleCreateChannel : handleCreateGroup}
-                                    disabled={(selectCommunityType === "channel" && (!channelName.trim() || !channelAbout.trim())) ||
-                                        (selectCommunityType === "group" && !groupName.trim())}
+                                    onPress={
+                                        selectCommunityType === "channel"
+                                            ? handleCreateChannel
+                                            : handleCreateGroup
+                                    }
+                                    disabled={
+                                        selectCommunityType === "channel"
+                                            ? (!channelName.trim() || !channelAbout.trim() || isCreatingChannel)
+                                            : selectCommunityType === "group"
+                                            ? !groupName.trim() || isCreatingGroup
+                                            : (!personalChatName.trim() || !personalChatUserId.trim())
+                                    }
                                 >
                                     <Text style={styles.createButtonText}>
-                                        {selectCommunityType === "channel" ? "Create Channel" : "Create Group"}
+                                        {selectCommunityType === "channel"
+                                            ? "Create Channel"
+                                            : selectCommunityType === "group"
+                                            ? "Create Group"
+                                            : "Create Personal Chat"}
                                     </Text>
                                 </TouchableOpacity>
                             </View>
@@ -411,6 +577,9 @@ const styles = StyleSheet.create({
         backgroundColor: 'rgba(78, 205, 196, 0.12)',
     },
     groupIcon: {
+        backgroundColor: 'rgba(78, 205, 196, 0.12)',
+    },
+    personalIcon: {
         backgroundColor: 'rgba(78, 205, 196, 0.12)',
     },
     selectTextContainer: {

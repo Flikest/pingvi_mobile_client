@@ -1,15 +1,15 @@
-export const baseMessengerUrl = "http://localhost:8082/"
+export const baseMessengerUrl = "http://192.168.0.110:8082/v1/"
 
-export const baseFileStorageUrl = "http://localhost:8088/"
+export const baseFileStorageUrl = "http://192.168.0.110:8088/v1/"
 
-export const baseCryptoBridge = "http://localhost:8084/"
+export const baseExchangeUrl = "http://192.168.0.110:8084/v1/"
 
-export const baseSSOUrl = "http://localhost:8080/"
+export const baseSSOUrl = "http://192.168.0.110:8080/v1/users/"
 
-export const baseBotsUrl = "http://localhost:8089/"
+export const baseBotsUrl = "http://192.168.0.110:8089/v1/"
 
-export const baseSFUUrl = "http://localhost:8085/"
+export const baseSFUUrl = "http://192.168.0.110:8085/v1/"
 
-export const baseP2PUrl = "http://localhost:8087/"
+export const baseP2PUrl = "http://192.168.0.110:8087/v1/"
 
-export const baseNotificationsUrl = "http://localhost:8086"
+export const baseNotificationsUrl = "http://192.168.0.110:8086/v1"

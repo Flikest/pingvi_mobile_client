@@ -1,6 +1,5 @@
 export type CreateUserRequest = {
 	name: string
-	phone_number: string
 	email: string
 	password: string
 }
@@ -8,12 +7,11 @@ export type CreateUserRequest = {
 export type UpdateUserRequest = {
 	id: string 
 	name: string 
-	avatar: string 
+	avatar: string[] 
 	email: string 
-	phone_number: string 
 	profile_status: number 
 	description: string 
-	risk_profile: string 
+	risk_profile: number
 	is_private: boolean
 }
 
@@ -39,7 +37,7 @@ export type LogInResponse = {
 }
 
 export type TwoFaRequest = {
-	hwt_2fa_token: string
+	jwt_2fa_token: string
 	code: string
 }
 
@@ -72,7 +70,6 @@ export type User = {
 	name: string
 	avatar: string[]
 	email: string
-	phone_number: string
 	profile_status: string
 	description: string
 	risk_profile: number
@@ -101,5 +98,6 @@ export type Session = {
 	session_token: string 
 	created_at: string 
 	locale: string 
-	locale_img_url: string  
+	locale_img_url: string
+	ip?: string  
 }

@@ -17,6 +17,53 @@ type DraftsState = {
     clearDraft: (key: string) => void;
 };
 
+/**
+ * Единый ключ черновика для чата — используется и инпутом (InputFormation),
+ * и карточками списка чатов (CommunitiesCard), чтобы совпадали гарантированно.
+ */
+export const chatDraftKey = (
+    type: string,
+    community: { id: string },
+): string => `${type}:${community.id}`;
+
+/** Подписи нетекстовых блоков для однострочного превью черновика */
+const DRAFT_BLOCK_LABELS: Record<string, string> = {
+    image: '📷 Photo',
+    video: '🎬 Video',
+    ring: '📹 Video message',
+    voice: '🎤 Voice message',
+    audio: '🎤 Audio',
+    sticker: '😀 Sticker',
+    file: '📎 File',
+    geo: '📍 Location',
+    contact: '👤 Contact',
+    assets: '💼 Asset',
+    'invest chart': '📈 Chart',
+    'math chart': '📊 Chart',
+};
+
+/**
+ * Короткий текст черновика для карточки чата.
+ * Возвращает `null`, если черновика нет или он пуст — карточка в этом
+ * случае показывает обычное последнее сообщение.
+ */
+export const draftPreviewText = (blocks?: Block[]): string | null => {
+    if (!blocks || blocks.length === 0) return null;
+
+    const parts: string[] = [];
+    for (const block of blocks) {
+        if (block.type === 'text') {
+            const text = String(block.message ?? '').trim();
+            if (text) parts.push(text);
+            continue;
+        }
+        parts.push(DRAFT_BLOCK_LABELS[block.type] ?? '📎 Attachment');
+    }
+
+    const preview = parts.join(' ');
+    return preview.length > 0 ? preview : null;
+};
+
 let hydratePromise: Promise<void> | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 

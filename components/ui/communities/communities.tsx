@@ -1,11 +1,11 @@
-import { Channel } from '@/dto/channels';
+import { Channel, CreateChannelRequest } from '@/dto/channels';
 import { SearchedChat, StartСommunitiesData } from '@/dto/chats';
-import { Group } from '@/dto/group';
+import { CreateGroup, Group } from '@/dto/group';
 import { PersonalChat } from '@/dto/personalChat';
 import Feather from '@expo/vector-icons/Feather';
 import dayjs from "dayjs";
 import 'dayjs/locale/ru';
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Animated, Image, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { CreateCommunity } from "../modals/createCommunity";
 import { SearchChatsModal } from "../modals/searchChats";
@@ -71,7 +71,9 @@ const getCommunityId = (community: StartСommunitiesData): string => {
 export function CommunitiesList(props: {
   communities: StartСommunitiesData[];
   onClick: (community: StartСommunitiesData) => void;
-  onCreateCommunity?: (type: 'group' | 'channel', name: string) => void;
+  createChannel: (body: CreateChannelRequest) => Promise<Channel>;
+  createGroup: (body: CreateGroup) => Promise<Group>;
+
 }) {
   const [isModalVisible, setIsModalVisible] = useState<boolean>(false);
   const [isAtTop, setIsAtTop] = useState(true);
@@ -104,9 +106,10 @@ export function CommunitiesList(props: {
     }
   };
 
-  const filteredAndSortedCommunities = props.communities
-    .filter(filterByType)
-    .sort(sortCommunities);
+  const filteredAndSortedCommunities = useMemo(() => {
+    const list = Array.isArray(props.communities) ? props.communities : [];
+    return list.filter(filterByType).sort(sortCommunities);
+  }, [props.communities]);
 
   const handleScroll = (event: any) => {
     const offsetY = event.nativeEvent.contentOffset.y;
@@ -131,12 +134,6 @@ export function CommunitiesList(props: {
     }
   };
 
-  const handleCreateCommunity = (type: 'group' | 'channel', data: any) => {
-    console.log('Created:', type, data);
-    if (props.onCreateCommunity) {
-      props.onCreateCommunity(type, data.name);
-    }
-  };
 
   /** Конвертирует чат из списка в формат результатов поиска (для истории). */
   const communityToSearchedChat = (community: StartСommunitiesData): SearchedChat => {
@@ -151,7 +148,7 @@ export function CommunitiesList(props: {
       avatar = group.avatar_links?.[0] ?? null;
     } else {
       const channel = community.communities as any;
-      avatar = channel.icon_url ?? null;
+      avatar = channel.icon_urls?.[0] ?? null;
     }
 
     return {
@@ -450,7 +447,9 @@ export function CommunitiesList(props: {
       <CreateCommunity
         visible={isModalVisible}
         onClose={() => setIsModalVisible(false)}
-        onCreate={handleCreateCommunity}
+        createChannel={props.createChannel}
+        createGroup={props.createGroup}
+
       />
 
       <SearchChatsModal
@@ -464,7 +463,8 @@ export function CommunitiesList(props: {
 }
 
 function CommunitiesCard(props: {communities: StartСommunitiesData}) {
-  const { type, communities, last_message, sended_at } = props.communities;
+  const { type, communities, last_message, sended_at, unread_messages } = props.communities;
+  const unread = unread_messages || 0;
   
   switch (type) {
     case "personal_chat": {
@@ -478,7 +478,14 @@ function CommunitiesCard(props: {communities: StartСommunitiesData}) {
       if (!username) return null;
       
       return (
-        <View style={styles.cardContainer}>
+        <View style={[styles.cardContainer, unread > 0 && styles.cardContainerUnread]}>
+          {unread > 0 && (
+            <View style={styles.unreadBadgeContainer}>
+              <Text style={styles.unreadBadgeText}>
+                {unread > 99 ? '99+' : unread}
+              </Text>
+            </View>
+          )}
           <View style={styles.cardContent}>
             <View style={styles.avatarContainer}>
               <Image source={{ uri: avatarUrl }} style={styles.avatarCircle} />
@@ -487,13 +494,13 @@ function CommunitiesCard(props: {communities: StartСommunitiesData}) {
             
             <View style={styles.infoContainer}>
               <View style={styles.headerRow}>
-                <Text style={styles.username} numberOfLines={1}>
+                <Text style={[styles.username, unread > 0 && styles.usernameUnread]} numberOfLines={1}>
                   {truncateName(username)}
                 </Text>
                 <Text style={styles.time}>{formatMessageTime(sended_at)}</Text>
               </View>
               
-              <Text style={styles.lastMessage} numberOfLines={1}>
+              <Text style={[styles.lastMessage, unread > 0 && styles.lastMessageUnread]} numberOfLines={1}>
                 {truncateMessage(last_message)}
               </Text>
             </View>
@@ -506,7 +513,14 @@ function CommunitiesCard(props: {communities: StartСommunitiesData}) {
       const group = communities as Group;
       
       return (
-        <View style={styles.cardContainer}>
+        <View style={[styles.cardContainer, unread > 0 && styles.cardContainerUnread]}>
+          {unread > 0 && (
+            <View style={styles.unreadBadgeContainer}>
+              <Text style={styles.unreadBadgeText}>
+                {unread > 99 ? '99+' : unread}
+              </Text>
+            </View>
+          )}
           <View style={styles.cardContent}>
             <View style={styles.avatarContainer}>
               {group.avatar_links && group.avatar_links.length > 0 && group.avatar_links[0].startsWith('http') ? (
@@ -522,13 +536,13 @@ function CommunitiesCard(props: {communities: StartСommunitiesData}) {
             
             <View style={styles.infoContainer}>
               <View style={styles.headerRow}>
-                <Text style={styles.username} numberOfLines={1}>
+                <Text style={[styles.username, unread > 0 && styles.usernameUnread]} numberOfLines={1}>
                   {truncateName(group.name)}
                 </Text>
                 <Text style={styles.time}>{formatMessageTime(sended_at)}</Text>
               </View>
               
-              <Text style={styles.lastMessage} numberOfLines={1}>
+              <Text style={[styles.lastMessage, unread > 0 && styles.lastMessageUnread]} numberOfLines={1}>
                 {truncateMessage(last_message)}
               </Text>
             </View>
@@ -541,11 +555,18 @@ function CommunitiesCard(props: {communities: StartСommunitiesData}) {
       const channel = communities as Channel;
       
       return (
-        <View style={styles.cardContainer}>
+        <View style={[styles.cardContainer, unread > 0 && styles.cardContainerUnread]}>
+          {unread > 0 && (
+            <View style={styles.unreadBadgeContainer}>
+              <Text style={styles.unreadBadgeText}>
+                {unread > 99 ? '99+' : unread}
+              </Text>
+            </View>
+          )}
           <View style={styles.cardContent}>
             <View style={styles.avatarContainer}>
-              {channel.icon_url && channel.icon_url.startsWith('http') ? (
-                <Image source={{ uri: channel.icon_url }} style={styles.avatarSquare} />
+              {channel.icon_urls && channel.icon_urls.length > 0 && channel.icon_urls[0].startsWith('http') ? (
+                <Image source={{ uri: channel.icon_urls[0] }} style={styles.avatarSquare} />
               ) : (
                 <View style={styles.avatarPlaceholderSquare}>
                   <Text style={styles.avatarPlaceholderText}>
@@ -557,13 +578,13 @@ function CommunitiesCard(props: {communities: StartСommunitiesData}) {
             
             <View style={styles.infoContainer}>
               <View style={styles.headerRow}>
-                <Text style={styles.username} numberOfLines={1}>
+                <Text style={[styles.username, unread > 0 && styles.usernameUnread]} numberOfLines={1}>
                   {truncateName(channel.name)}
                 </Text>
                 <Text style={styles.time}>{formatMessageTime(sended_at)}</Text>
               </View>
               
-              <Text style={styles.lastMessage} numberOfLines={1}>
+              <Text style={[styles.lastMessage, unread > 0 && styles.lastMessageUnread]} numberOfLines={1}>
                 {truncateMessage(last_message)}
               </Text>
               
@@ -723,6 +744,7 @@ const styles = StyleSheet.create({
   },
   
   cardContainer: {
+    position: 'relative',
     marginBottom: 10,
     borderRadius: 14,
     backgroundColor: '#14181f',
@@ -737,7 +759,44 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
     elevation: 2,
   },
-  
+
+  cardContainerUnread: {
+    borderColor: '#4ecdc4',
+  },
+
+  unreadBadgeContainer: {
+    position: 'absolute',
+    top: 10,
+    right: 12,
+    zIndex: 2,
+  },
+
+  unreadBadge: {
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#4ecdc4',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 6,
+  },
+
+  unreadBadgeText: {
+    color: '#0a0c10',
+    fontFamily: 'MyCustomFont',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+
+  usernameUnread: {
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+
+  lastMessageUnread: {
+    color: '#ffffff',
+  },
+
   cardContent: {
     flexDirection: 'row',
     alignItems: 'center',

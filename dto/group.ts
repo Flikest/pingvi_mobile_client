@@ -12,7 +12,6 @@ export type Group = {
 export type CreateGroup = {
 	name: string   
 	avatarLinks: string[] 
-	owner_id: string
 	is_public: boolean
 }
 
@@ -29,6 +28,8 @@ export type KickGroupMember = {
 export type GroupMember = {
 	group_id: string 
 	user_id: string 
+	name: string
+	avatar: string 
 	is_muted: boolean
 	is_admin: boolean
 	joined_at: string

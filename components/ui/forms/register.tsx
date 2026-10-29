@@ -1,4 +1,7 @@
+import { logUp } from "@/api/sso";
+import { CreateUserRequest } from "@/dto/sso";
 import { Link } from "expo-router";
+import { linkTo } from "expo-router/build/global-state/routing";
 import { useState } from "react";
 import {
     KeyboardAvoidingView,
@@ -13,6 +16,25 @@ import { EyeIcon, EyeOffIcon } from '../../../assets/svg/EyeIcons';
 
 export function RegisterForm() {
     const [showPassword, setShowPassword] = useState(false);
+
+    const [name, setName] = useState<string>("");
+    const [email, setEmail] = useState<string>("");
+    const [password, setPassword] = useState<string>("");
+
+
+    const handleRegister = async () => {
+        const logUpRequest: CreateUserRequest = {
+            name: name,
+            email: email,
+            password: password
+        }
+
+        const response = await logUp(logUpRequest)
+        if (response.name !== "") {
+            console.log("User created successfully");
+            linkTo("/login")
+        }
+    }
 
     return (
         <KeyboardAvoidingView 
@@ -30,6 +52,7 @@ export function RegisterForm() {
                             style={styles.inputs} 
                             placeholder="Enter your username"
                             placeholderTextColor="#999"
+                            onChangeText={setName}
                         />
                     </View>
                     
@@ -40,6 +63,7 @@ export function RegisterForm() {
                             placeholder="Enter your email"
                             placeholderTextColor="#999"
                             keyboardType="email-address"
+                            onChangeText={setEmail}
                             autoCapitalize="none"
                             autoComplete="email"
                             textContentType="emailAddress"
@@ -54,6 +78,7 @@ export function RegisterForm() {
                             <TextInput 
                                 style={styles.passwordInput}
                                 placeholder="Enter your password"
+                                onChangeText={setPassword}
                                 placeholderTextColor="#999"
                                 secureTextEntry={!showPassword}
                             />
@@ -70,7 +95,7 @@ export function RegisterForm() {
                         </View>
                     </View>
 
-                    <TouchableOpacity style={styles.button}>
+                    <TouchableOpacity style={styles.button} onPress={handleRegister}>
                         <Text style={styles.buttonText}>Sign Up</Text>
                     </TouchableOpacity>
                 </View>

@@ -31,7 +31,7 @@ export function HeaderFormation(props: {
     onDeleteChat?: () => void;
 }) {
     const [imageViewerVisible, setImageViewerVisible] = useState<boolean>(false);
-    const usersInChat = useUsersInChat((state) => state.usersInChat);
+    const usersInChat = useUsersInChat((state) => state.membersInChat);
 
     const [dropdownVisible, setDropdownVisible] = useState<boolean>(false)
 
@@ -47,7 +47,7 @@ export function HeaderFormation(props: {
         if (props.type === "personal_chat") {
             const personalChat = props.community as PersonalChat;
             const otherUser = usersInChat.get(personalChat.user_id);
-            return otherUser?.name || personalChat.user_id;
+            return (otherUser as PersonalChat)?.name || personalChat.user_id;
         }
         return "Chat";
     };
@@ -72,7 +72,7 @@ export function HeaderFormation(props: {
     const getAvatar = () => {
         if (props.type === "channel") {
             const channel = props.community as Channel;
-            return channel.icon_url;
+            return channel.icon_urls;
         }
         if (props.type === "group") {
             const group = props.community as Group;

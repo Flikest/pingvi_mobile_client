@@ -1,13 +1,94 @@
-import { baseMessengerUrl } from "@/constants/baseurls"
-import { formirateHeader } from "@/utils/seed/formirateHeaders"
+import { baseMessengerUrl } from "@/constants/baseurls";
+import { StartСommunitiesData } from "@/dto/chats";
+import { formirateHeader } from "@/utils/seed/formirateHeaders";
+import { apiFetch } from "@/utils/seed/apiClient";
 
 export async function GetStartMyChats() {
-    const { headers } = await formirateHeader("application/json")
+    try {
+        const { headers } = await formirateHeader("application/json");
 
-    const response = await fetch(baseMessengerUrl + `chats/me`, {
-        method: "GET",
-        headers,
-    })
+        const url = baseMessengerUrl + `chats/me`;
+        console.log("[GetStartMyChats] → Request:", {
+            url,
+            method: "GET",
+            headers,
+        });
 
-    return response
+        const response = await apiFetch(url, {
+            method: "GET",
+            headers,
+        });
+
+        console.log("[GetStartMyChats] ← Response:", {
+            url,
+            status: response.status,
+            statusText: response.statusText,
+            ok: response.ok,
+            headers: Object.fromEntries(response.headers.entries()),
+        });
+
+        if (!response.ok) {
+            let errorBody: unknown = null;
+            try {
+                errorBody = await response.json();
+            } catch {
+                try {
+                    errorBody = await response.text();
+                } catch {
+                    errorBody = "<failed to read response body>";
+                }
+            }
+
+            console.error("[GetStartMyChats] ✖ Non-OK response:", {
+                url,
+                status: response.status,
+                statusText: response.statusText,
+                body: errorBody,
+            });
+
+            // 400 (и 401) — повод отправить пользователя на логин
+            if (response.status === 400 || response.status === 401) {
+                const authError = new Error(
+                    `GET v1/chats/me failed with status ${response.status} ${response.statusText}`
+                ) as Error & { status?: number; redirectTo?: string };
+
+                authError.status = response.status;
+                authError.redirectTo = "/login";
+
+                throw authError;
+            }
+
+            const err = new Error(
+                `GET v1/chats/me failed with status ${response.status} ${response.statusText}`
+            ) as Error & { status?: number };
+
+            err.status = response.status;
+            throw err;
+        }
+
+        const data = (await response.json()) as StartСommunitiesData[];
+
+        console.log("[GetStartMyChats] ✔ Parsed data:", {
+            count: Array.isArray(data) ? data.length : "not an array",
+            data,
+        });
+
+        return data;
+    } catch (error) {
+        if (error instanceof Error) {
+            console.error("[GetStartMyChats] ✖ Error:", {
+                name: error.name,
+                message: error.message,
+                stack: error.stack,
+                status: (error as any).status,
+                redirectTo: (error as any).redirectTo,
+                cause: (error as any).cause,
+            });
+        } else {
+            console.error("[GetStartMyChats] ✖ Unknown error:", error);
+        }
+        throw error;
+    }
 }
+
+

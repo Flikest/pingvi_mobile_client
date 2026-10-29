@@ -3,7 +3,7 @@ export type Channel = {
     name: string 
     description: string
     ownerID: string
-    iconURL: string
+    icon_urls: string[]
     isPublic: boolean
     createdAt: string
     updatedAt: string
@@ -12,7 +12,7 @@ export type Channel = {
 export type CreateChannelRequest = {
     name: string
     description: string
-    iconURL: string
+    icon_urls: string[]
     isPublic: boolean
 }
 
@@ -23,6 +23,7 @@ export type ChannelMember = {
     is_muted: boolean
     role_id: string
     nickname: string
+    avatar: string
     joined_at: string
 }
 
@@ -40,7 +41,7 @@ export type UpdateChannelRequest = {
 	name: string
 	description : string
 	owner_id: string
-	icon_url: string
+	icon_urls: string[]
 	is_public: boolean
 	created_at: string
 }

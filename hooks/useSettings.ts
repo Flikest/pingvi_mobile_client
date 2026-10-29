@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createMMKV } from 'react-native-mmkv';
 import { DEFAULT_SETTINGS, getPaletteByType, STORAGE_KEYS } from '../constants/settings';
-import { ColorPickerType, SettingsState } from '../dto/settings';
+import { ColorPickerState, ColorPickerType, SettingsState } from '../dto/settings';
 
 const storage = createMMKV();
 
@@ -17,10 +17,10 @@ const keyMapping: Record<keyof SettingsState, keyof typeof STORAGE_KEYS> = {
 
 export const useSettings = () => {
     const [settings, setSettings] = useState<SettingsState>(DEFAULT_SETTINGS);
-    const [colorPicker, setColorPicker] = useState<{
-        type: ColorPickerType | null;
-        palette: readonly string[];
-    }>({ type: null, palette: [] });
+    const [colorPicker, setColorPicker] = useState<ColorPickerState>({
+        type: null,
+        palette: [],
+    });
 
     const loadSettings = () => {
         try {

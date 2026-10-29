@@ -6,6 +6,7 @@ import { CandleDataset } from "../../../dto/dto";
 import { useSettings } from "../../../hooks/useSettings";
 import { CHAT_CHART_MOCK_DATA } from "../../../utils/mockData";
 import AudioMessagePlayer from "./AudioMesagePlayer";
+import FileBlock from "./FileBlock";
 import ImageMessageGallery from "./ImageMessageGallery";
 import { InvestChartMessage } from "./InvestChartMessage";
 import { MarkdownMessage } from "./MarkdownMessage";
@@ -13,7 +14,6 @@ import VoiceMessagePlayer from "./PlaySound";
 import { ReactionList } from "./ReactionList";
 import { StickerBlock } from "./StickerBlock";
 import { blockType } from "./types";
-import VideoMessagePlayer from "./VideoMessagePlayer";
 import VideoRingPlayer from "./VideoRingPlayer";
 
 const MessageItemComponent = ({ 
@@ -81,15 +81,15 @@ const MessageItemComponent = ({
             case blockType.Sticker:
                 return <StickerBlock key={index} block={block} isMyMessage={isMy}/>
             case blockType.Image:
-                return <ImageMessageGallery key={index} uris={block.message} media={block.media}/>;
+                return <ImageMessageGallery key={index} uris={block.message} media={block.media} />;
             case blockType.Voice:
-                return <VoiceMessagePlayer key={index} uri={block.message}/>;
+                return <VoiceMessagePlayer key={index} uri={block.message} />;
             case blockType.Audio:
                 return <AudioMessagePlayer key={index} uris={block.message} />;
+            case blockType.File:
+                return <FileBlock key={index} block={block} isMyMessage={isMy} />;
             case blockType.Ring:
-                return <VideoRingPlayer key={index} uri={block.message}/>;
-            case blockType.Video:
-                return <VideoMessagePlayer key={index} uris={block.message} />;
+                return <VideoRingPlayer key={index} uri={block.message} />;
             case blockType.InvestChart: {
                 // Свечи, отправленные с coin-page (см. store/useSharedChartStore).
                 // У старых сообщений полезной нагрузки нет — рисуем мок-график.

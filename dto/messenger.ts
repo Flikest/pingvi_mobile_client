@@ -104,7 +104,6 @@ export type User = {
     name: string
     avatar: string[]
     email: string
-    phone_number: string
     profile_status: string
     risk_profile: string
     is_private: boolean

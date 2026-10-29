@@ -1,165 +1,182 @@
 import { baseSSOUrl } from "@/constants/baseurls";
-import { CreateUserRequest, LogInRequest, LogoutRequest, RecoverPasswordRequest, TwoFaRequest, UpdatePasswordRequest, UpdateUserRequest } from "@/dto/sso";
+import { UserProfile } from "@/dto/dto";
+import { CreateUserRequest, LogInRequest, LogInResponse, LogoutRequest, RecoverPasswordRequest, RefreshTokens, Session, TwoFaRequest, UpdatePasswordRequest, UpdateUserRequest, User } from "@/dto/sso";
+import { apiFetch } from "@/utils/seed/apiClient";
 import { formirateHeader } from "@/utils/seed/formirateHeaders";
 
 export async function logUp(body: CreateUserRequest) {
-    const response = await fetch(baseSSOUrl + "/logup", {
+    const response = await apiFetch(baseSSOUrl + "logup", {
         method: "POST",
         body: JSON.stringify(body)
     });
 
-    return response;
+    return await response.json() as User;
 };
 
 export async function logIn(body: LogInRequest) {
-    const response = await fetch(baseSSOUrl + "/login", {
+    const response = await apiFetch(baseSSOUrl + "login", {
         method: "POST",
         body: JSON.stringify(body)
     });
 
-    return response;
+    return await response.json() as LogInResponse;
 };
 
 export async function logOut(body: LogoutRequest) {
     const { headers } = await formirateHeader("application/json");
 
-    const response = await fetch(baseSSOUrl + "/logout", {
+    const response = await apiFetch(baseSSOUrl + "logout", {
         method: "POST",
         headers,
         body: JSON.stringify(body)
     });
 
-    return response;
+    return await response.json() as LogInResponse;
 };
 
 export async function updateUser(body: UpdateUserRequest) {
     const { headers } = await formirateHeader("application/json");
 
-    const response = await fetch(baseSSOUrl,{
+    const response = await apiFetch(baseSSOUrl, {
         method: "PUT",
         headers,
         body: JSON.stringify(body)
     });
 
-    return response;
+    if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(`Update user failed: ${response.status} ${errorText}`);
+    }
+
+    return await response.json() as UserProfile;
 };
 
 export async function updatePassword(body: UpdatePasswordRequest) {
     const { headers } = await formirateHeader("application/json");
 
-    const response = await fetch(baseSSOUrl + "password", {
+    const response = await apiFetch(baseSSOUrl + "password", {
         method: "PATCH",
         headers,
         body: JSON.stringify(body)
     })
 
-    return response;
+    return await response.json() as User;
 };
 
 export async function verify2FA(body: TwoFaRequest) {
     const { headers } = await formirateHeader("application/json");
 
-    const response = await fetch(baseSSOUrl + "/2fa", {
+    const response = await apiFetch(baseSSOUrl + "2fa", {
         method: "POST",
         headers,
         body: JSON.stringify(body)
     });
 
-    return response;
+    return await response.json() as LogInResponse;
 };
 
 export async function enableTwoFactorAuth() {
     const { headers } = await formirateHeader("application/json");
 
-    const response = await fetch(baseSSOUrl + "/enable_2fa", {
+    const response = await apiFetch(baseSSOUrl + "enable_2fa", {
         method: "PATCH",
         headers,
     });
 
-    return response;
+    return await response.json() as User;
 }
 
 export async function disableTwoFactorAuth() {
     const { headers } = await formirateHeader("application/json");
 
-    const response = await fetch(baseSSOUrl + "/disable_2fa", {
+    const response = await apiFetch(baseSSOUrl + "disable_2fa", {
         method: "PATCH",
         headers,
     });
 
-    return response;
+    return await response.json() as User;
 }
 
 export async function sendTemporaryLink(body: {email: string}) {
-    const response = await fetch(baseSSOUrl + "/temporary_link", {
+    const response = await apiFetch(baseSSOUrl + "temporary_link", {
         method: "POST",
         body: JSON.stringify(body)
     });
 
-    return response;
+    return await response.json() as string;
 }
 
 export async function recoverPassword(body: RecoverPasswordRequest) {
-    const response = await fetch(baseSSOUrl + "/recover_password", {
+    const response = await apiFetch(baseSSOUrl + "recover_password", {
         method: "PATCH",
         body: JSON.stringify(body)
     });
 
-    return response;
+    return await response.json() as string;
 };
 
 export async function getUserById(user_id: string) {
     const { headers } = await formirateHeader("application/json");
 
-    const response = await fetch(baseSSOUrl + `/${user_id}`, {
+    const response = await apiFetch(baseSSOUrl + `${user_id}`, {
         method: "GET",
         headers,
     })
 
-    return response;
+    return await response.json() as User;
 };
 
 export async function getMeProfile() {
     const { headers } = await formirateHeader("application/json");
 
-    const response = await fetch(baseSSOUrl + `/me`, {
+    const response = await apiFetch(baseSSOUrl + `me`, {
         method: "GET",
         headers,
     })
 
-    return response;
+    return await response.json() as UserProfile;
 };
 
 export async function getUserSessions() {
     const { headers } = await formirateHeader("application/json");
 
-    const response = await fetch(baseSSOUrl + `/sessions`, {
+    const response = await apiFetch(baseSSOUrl + `sessions`, {
         method: "GET",
         headers,
     })
 
-    return response;
+    return await response.json() as Session[];
 };
 
 export async function refreshTokens() {
     const { headers } = await formirateHeader("application/json");
 
-    const response = await fetch(baseSSOUrl + `/refresh`, {
+    const response = await fetch(baseSSOUrl + `refresh`, {
         method: "POST",
         headers,
     })
 
-    return response;
+    return await response.json() as RefreshTokens;
 };
 
 export async function deleteUser() {
     const { headers } = await formirateHeader("application/json");
 
-    const response = await fetch(baseSSOUrl, {
+    const response = await apiFetch(baseSSOUrl, {
         method: "DELETE",
         headers,
     })
 
-    return response;
+    return await response.json() as string;
 }
 
+export async function deleteSession(sessionId: string) {
+    const { headers } = await formirateHeader("application/json");
+
+    const response = await apiFetch(baseSSOUrl + `session/${sessionId}`, {
+        method: "DELETE",
+        headers,
+    })
+
+    return await response.json() as string;
+}
