@@ -5,7 +5,7 @@ import { create } from 'zustand';
 
 type MembersInChatState = {
     membersInChat: Map<string, ChannelMember | GroupMember | PersonalChat>;
-    initMembers: (member: ChannelMember[] | GroupMember[] | PersonalChat[]) => void; 
+    initMembers: (member: ChannelMember[] | GroupMember[] | PersonalChat) => void; 
     setMemberInChat: (member: ChannelMember | GroupMember | PersonalChat) => void;
     removeMemberInChat: (memberId: string) => void;
 };
@@ -13,9 +13,11 @@ type MembersInChatState = {
 export const useUsersInChat = create<MembersInChatState>((set) => ({
     membersInChat: new Map(),
 
-    initMembers: (member: ChannelMember[] | GroupMember[] | PersonalChat[]) => 
-        set(() => ({
-            membersInChat: new Map(member.map(member => [member.user_id, member]))
+    initMembers: (member: ChannelMember[] | GroupMember[] | PersonalChat) =>
+    set(() => ({
+        membersInChat: new Map(
+            (Array.isArray(member) ? member : [member]).map(m => [m.user_id, m])
+        )
     })),
 
     setMemberInChat: (member: ChannelMember | GroupMember | PersonalChat) => 

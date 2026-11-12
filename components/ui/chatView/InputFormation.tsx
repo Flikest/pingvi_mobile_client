@@ -2,7 +2,9 @@
 
 import { FontAwesome, FontAwesome5, Ionicons } from '@expo/vector-icons';
 import { Audio } from 'expo-av';
+import * as Haptics from 'expo-haptics';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { ScrollView as RNScrollView } from 'react-native';
 import {
     ActivityIndicator,
     Alert,
@@ -21,14 +23,12 @@ import {
 } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { ImageLibraryOptions, launchImageLibrary } from 'react-native-image-picker';
-import * as Haptics from 'expo-haptics';
-import type { ScrollView as RNScrollView } from 'react-native';
-import EmojiPicker from '../modals/EmojiPicker';
 import { useDraftsStore } from '../../../store/useDraftsStore';
+import EmojiPicker from '../modals/EmojiPicker';
 import VoiceMessagePlayer from './PlaySound';
-import VideoThumbPlayer from './VideoThumbPlayer';
 import VideoRingPlayer from './VideoRingPlayer';
 import VideoRingRecorder from './VideoRingRecorder';
+import VideoThumbPlayer from './VideoThumbPlayer';
 
 export type MediaKind = 'photo' | 'video';
 
@@ -214,6 +214,8 @@ interface InputFormationProps {
      * сохраняется и восстанавливается при выходе/входе в чат.
      */
     draftKey?: string;
+    startTyping: () => void;
+    stopTyping: () => void;
 }
 
 export const InputFormation = React.memo(({ 
@@ -228,6 +230,8 @@ export const InputFormation = React.memo(({
     onCancelEdit,
     headerHeight,
     draftKey,
+    startTyping,
+    stopTyping
 }: InputFormationProps) => {
     const [value, setValue] = useState<Block[]>([{ message: '', type: 'text' }]);
     // Актуальные блоки ввода для обработчиков, «замороженных» в PanResponder
@@ -389,6 +393,31 @@ export const InputFormation = React.memo(({
 
     const [showPicker, setShowPicker] = useState<boolean>(false)
     const [keyboardHeight, setKeyboardHeight] = useState<number>(0);
+
+    const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const isTypingRef = useRef(false);
+
+    const emitTypingStart = useCallback(() => {
+        if (isTypingRef.current) return;
+        isTypingRef.current = true;
+        startTyping();
+        if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+        typingTimeoutRef.current = setTimeout(() => {
+            isTypingRef.current = false;
+            stopTyping();
+        }, 3000);
+    }, [startTyping, stopTyping]);
+
+    const emitTypingStop = useCallback(() => {
+        if (typingTimeoutRef.current) {
+            clearTimeout(typingTimeoutRef.current);
+            typingTimeoutRef.current = null;
+        }
+        if (isTypingRef.current) {
+            isTypingRef.current = false;
+            stopTyping();
+        }
+    }, [stopTyping]);
 
     // Загружаем данные для редактирования
     useEffect(() => {
@@ -703,6 +732,7 @@ export const InputFormation = React.memo(({
     };
 
     const stopVoiceRecording = async () => {
+        emitTypingStop();
         const recording = voiceRecordingRef.current;
         const recordedDuration = voiceDurationRef.current;
         const wasLocked = isVoiceLockedRef.current;
@@ -1016,7 +1046,8 @@ export const InputFormation = React.memo(({
 
     const handleVideoRecorded = (uri: string, duration: number) => {
         console.log('🎥 Video recorded:', { uri, duration });
-        
+        emitTypingStop();
+
         setShowRingRecorder(false);
         setIsHoldingVideoRecord(false);
         setIsVideoLocked(false);
@@ -1199,6 +1230,8 @@ export const InputFormation = React.memo(({
             if (voiceRecordingRef.current) {
                 voiceRecordingRef.current.stopAndUnloadAsync().catch(() => {});
             }
+            if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+            if (isTypingRef.current) stopTyping();
             if (voiceTimerRef.current) {
                 clearInterval(voiceTimerRef.current);
             }
@@ -1287,6 +1320,8 @@ export const InputFormation = React.memo(({
 
     const handleTextChange = (index: number, textValue: string) => {
         setValue(prev => prev.map((block, i) => i === index ? { ...block, message: textValue } : block));
+        if (textValue.length > 0) emitTypingStart();
+        else emitTypingStop();
     };
 
     const handleEnter = (index: number, currentText: string, selectionStart: number) => {
@@ -1331,6 +1366,7 @@ export const InputFormation = React.memo(({
     };
 
     const handleSend = () => {
+        emitTypingStop();
         const hasContent = value.some(block => {
             if (block.type === 'text') {
                 return block.message.trim().length > 0;
@@ -1753,7 +1789,7 @@ export const InputFormation = React.memo(({
                                 ]}
                                 numberOfLines={1}
                             >
-                                ‹ Отмена
+                                ‹ cancel
                             </Animated.Text>
                             <Animated.View
                                 style={[

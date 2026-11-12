@@ -2,6 +2,7 @@ import { createChannel } from "@/api/channels";
 import { GetStartMyChats } from "@/api/chats";
 import { createGroup } from "@/api/groups";
 import { ActionModal, modalType } from "@/components/ui/modals/ActionModal";
+import { WebSocketMessengerProvider } from "@/context/WebSocketMessengerContext";
 import { Channel, CreateChannelRequest } from "@/dto/channels";
 import { CreateGroup, Group } from "@/dto/group";
 import '@/polyfills';
@@ -17,13 +18,12 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import SystemNavigationBar from 'react-native-system-navigation-bar';
 import { ChatView } from "../components/ui/chatView/ChatView";
 import { CommunitiesList } from "../components/ui/communities/communities";
-import { WebSocketMessengerProvider } from "@/context/WebSocketMessengerContext";
 import { Header } from "../components/ui/header/header";
 import { Home } from "../components/ui/home/home";
 import { InflationMap } from "../components/ui/inflationMap/inflationMap";
 import { RecomendedAssets } from "../components/ui/recomendedAssets/recomendedAssets";
 import { StartСommunitiesData } from "../dto/chats";
-import { useStartMyChatsStore, getChatId } from "../store/useStartMyChatsStore";
+import { getChatId, useStartMyChatsStore } from "../store/useStartMyChatsStore";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -52,9 +52,6 @@ const App = () => {
 
   useEffect(() => {
     if (Platform.OS === 'android') {
-      // Библиотека может отклонить промис с "current activity is null", если
-      // нативный Activity ещё не готов — гасим отклонение, чтобы не было
-      // необёрнутого unhandled promise rejection.
       SystemNavigationBar.stickyImmersive().catch(() => {});
     }
   }, [])
@@ -78,6 +75,8 @@ const App = () => {
       } else {
         setChats(communities);
       }
+      console.log("чаты полученны вот результаты: ", communities)
+
     } catch (error) {
       console.error(error);
     
@@ -101,7 +100,6 @@ const App = () => {
     return createGroup(body)
   }
   const handleCommunityClick = (community: StartСommunitiesData) => {
-    // Сбрасываем счетчик непрочитанных при открытии чата
     updateChat(getChatId(community), { unread_messages: 0 });
     setCurrentChatData(community);
     setCurrentChatId(community.communities.id);

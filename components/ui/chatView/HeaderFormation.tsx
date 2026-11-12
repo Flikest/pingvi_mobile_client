@@ -57,7 +57,7 @@ export function HeaderFormation(props: {
         if (!name) return name;
         
         const isChannel = props.type === "channel";
-        const maxLength = isChannel ? 15 : 14;
+        const maxLength = isChannel ? 15 : 12;
 
         if (isChannel) {
           return name;

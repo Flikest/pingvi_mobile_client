@@ -1,8 +1,3 @@
-import { Topic } from "../../../dto/messenger";
-
-
-export const CURRENT_USER_ID = "123-123-123";
-
 export enum blockType {
     Message = "text",
     Voice = "voice",
@@ -67,46 +62,3 @@ export interface FileBlock {
     width?: number;
     height?: number;
 }
-
-export const CHANNEL_TOPICS: Topic[] = [
-    {
-        id: "0000-0000-0000-0000",
-        channel_id: "channel_1",
-        name: "general chat",
-        topic_type: "text",
-        position: 0,
-        is_private: false,
-        created_at: "",
-        updated_at: "",
-    },
-    {
-        id: "0000-0000-0000-0001",
-        channel_id: "channel_1",
-        name: "general voice chat",
-        topic_type: "voice",
-        position: 1,
-        is_private: false,
-        created_at: "",
-        updated_at: "",
-    },
-    {
-        id: "0000-0000-0000-0002",
-        channel_id: "channel_1",
-        name: "news/новости проекта",
-        topic_type: "text",
-        position: 2,
-        is_private: false,
-        created_at: "",
-        updated_at: "",
-    },
-    {
-        id: "0000-0000-0000-0003",
-        channel_id: "channel_1",
-        name: "feedback/обратная связь",
-        topic_type: "text",
-        position: 3,
-        is_private: false,
-        created_at: "",
-        updated_at: "",
-    },
-];

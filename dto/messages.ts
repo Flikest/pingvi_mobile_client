@@ -9,7 +9,7 @@ export type Message = {
 	is_system: boolean 
 	reply_to_id: string 
 	created_at: string 
-	updated_at: string 
+	updated_at?: string 
 }
 
 export type ServerMessage = {

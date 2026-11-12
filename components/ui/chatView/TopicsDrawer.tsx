@@ -88,7 +88,7 @@ export const TopicsDrawer = ({
 
     useEffect(() => {
         if (!isVisible && !shouldRender) {
-            // Компонент скрыт
+            // Component is hidden
         }
     }, [isVisible, shouldRender]);
 
@@ -106,6 +106,10 @@ export const TopicsDrawer = ({
                 return <Ionicons name="chatbubble" size={20} color="#ffffff" />;
         }
     };
+
+    const isEmpty =
+        Object.keys(groupedTopics).length === 0 ||
+        Object.values(groupedTopics).every(topics => topics.length === 0);
 
     return (
         <>
@@ -147,37 +151,51 @@ export const TopicsDrawer = ({
                     showsVerticalScrollIndicator={false}
                     contentContainerStyle={styles.drawerContent}
                 >
-                    {Object.entries(groupedTopics).map(([dirName, dirTopics]) => (
-                        <View key={dirName}>
-                            <View style={styles.drawerSectionHeader}>
-                                <Ionicons name="folder" size={16} color="rgba(255,255,255,0.5)" />
-                                <Text style={styles.drawerSectionTitle}>{dirName}</Text>
-                            </View>
-                            {dirTopics.map(topic => (
-                                <Pressable
-                                    key={topic.id}
-                                    onPress={() => onSelectTopic(topic.id)}
-                                    style={[
-                                        styles.drawerTopicItem,
-                                        selectedTopicId === topic.id && styles.drawerTopicItemActive
-                                    ]}
-                                >
-                                    <View style={styles.drawerTopicContent}>
-                                        {getTopicIcon(topic.topic_type || "text")}
-                                        <Text style={[
-                                            styles.drawerTopicName,
-                                            selectedTopicId === topic.id && styles.drawerTopicNameActive
-                                        ]}>
-                                            {topic.name}
-                                        </Text>
-                                    </View>
-                                    {selectedTopicId === topic.id && (
-                                        <Ionicons name="checkmark" size={16} color="#ffffff" />
-                                    )}
-                                </Pressable>
-                            ))}
+                    {isEmpty ? (
+                        <View style={styles.emptyState}>
+                            <Ionicons
+                                name="chatbubbles-outline"
+                                size={48}
+                                color="rgba(255, 255, 255, 0.25)"
+                            />
+                            <Text style={styles.emptyStateTitle}>No topics</Text>
+                            <Text style={styles.emptyStateSubtitle}>
+                                Unable to start a conversation
+                            </Text>
                         </View>
-                    ))}
+                    ) : (
+                        Object.entries(groupedTopics).map(([dirName, dirTopics]) => (
+                            <View key={dirName}>
+                                <View style={styles.drawerSectionHeader}>
+                                    <Ionicons name="folder" size={16} color="rgba(255,255,255,0.5)" />
+                                    <Text style={styles.drawerSectionTitle}>{dirName}</Text>
+                                </View>
+                                {dirTopics.map(topic => (
+                                    <Pressable
+                                        key={topic.id}
+                                        onPress={() => onSelectTopic(topic.id)}
+                                        style={[
+                                            styles.drawerTopicItem,
+                                            selectedTopicId === topic.id && styles.drawerTopicItemActive
+                                        ]}
+                                    >
+                                        <View style={styles.drawerTopicContent}>
+                                            {getTopicIcon(topic.topic_type || "text")}
+                                            <Text style={[
+                                                styles.drawerTopicName,
+                                                selectedTopicId === topic.id && styles.drawerTopicNameActive
+                                            ]}>
+                                                {topic.name}
+                                            </Text>
+                                        </View>
+                                        {selectedTopicId === topic.id && (
+                                            <Ionicons name="checkmark" size={16} color="#ffffff" />
+                                        )}
+                                    </Pressable>
+                                ))}
+                            </View>
+                        ))
+                    )}
                 </ScrollView>
             </Animated.View>
         </>
@@ -248,7 +266,6 @@ const styles = StyleSheet.create({
     drawerContent: {
         paddingBottom: 30,
     },
-    
     drawerSectionHeader: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -293,5 +310,28 @@ const styles = StyleSheet.create({
     drawerTopicNameActive: {
         color: '#ffffff',
         fontWeight: '600',
+    },
+    emptyState: {
+        flex: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 40,
+        paddingVertical: 80,
+    },
+    emptyStateTitle: {
+        fontSize: 18,
+        fontFamily: 'MyCustomFont',
+        color: 'rgba(255, 255, 255, 0.7)',
+        fontWeight: '600',
+        marginTop: 20,
+        textAlign: 'center',
+    },
+    emptyStateSubtitle: {
+        fontSize: 14,
+        fontFamily: 'MyCustomFont',
+        color: 'rgba(255, 255, 255, 0.4)',
+        marginTop: 8,
+        textAlign: 'center',
+        letterSpacing: 0.3,
     },
 });

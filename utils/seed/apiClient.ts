@@ -1,5 +1,5 @@
-import { deleteToken, getToken, saveToken } from "@/tokens/tokenStorage";
 import { refreshTokens } from "@/api/sso";
+import { deleteToken, getToken, saveToken } from "@/tokens/tokenStorage";
 
 export class AuthError extends Error {
     readonly status: number;
@@ -96,10 +96,25 @@ export async function apiFetch(
         headers.set("Authorization", accessToken);
     }
 
-    let response = await fetch(input, {
-        ...init,
-        headers,
-    });
+    let response: Response;
+    try {
+        response = await fetch(input, {
+            ...init,
+            headers,
+        });
+    } catch (error) {
+        // Запрос отменён на стороне клиента (закрытие модалки, уход в фон,
+        // размонтирование компонента на Android и т.п.) — сервер увидит
+        // отмену контекста. Пробрасываем как есть, чтобы вызывающий код
+        // мог обработать это как сетевую отмену, а не как AuthError.
+        if (error instanceof Error && (
+            error.name === "AbortError" ||
+            /abort|cancel|closed|network|failed to fetch/i.test(error.message)
+        )) {
+            throw error;
+        }
+        throw error;
+    }
 
     //_ACCESS_TOKEN истёк — пробуем обновить пару токенов и повторить запрос
     if (response.status === 401) {
@@ -108,10 +123,20 @@ export async function apiFetch(
         if (newToken) {
             const retryHeaders = new Headers(init.headers);
             retryHeaders.set("Authorization", newToken);
-            response = await fetch(input, {
-                ...init,
-                headers: retryHeaders,
-            });
+            try {
+                response = await fetch(input, {
+                    ...init,
+                    headers: retryHeaders,
+                });
+            } catch (error) {
+                if (error instanceof Error && (
+                    error.name === "AbortError" ||
+                    /abort|cancel|closed|network|failed to fetch/i.test(error.message)
+                )) {
+                    throw error;
+                }
+                throw error;
+            }
             return response;
         }
 

@@ -1,7 +1,8 @@
 import { baseMessengerUrl } from "@/constants/baseurls";
 import { CreatePersonalChat, DeletePersonalChat, PersonalChat } from "@/dto/personalChat";
-import { formirateHeader } from "@/utils/seed/formirateHeaders";
 import { apiFetch } from "@/utils/seed/apiClient";
+import { formirateHeader } from "@/utils/seed/formirateHeaders";
+import { refreshTokens } from "./sso";
 
 export async function createPersonalChat(body: CreatePersonalChat) {
     const { headers } = await formirateHeader("application/json");
@@ -11,6 +12,11 @@ export async function createPersonalChat(body: CreatePersonalChat) {
         headers,
         body: JSON.stringify(body)
     });
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await createPersonalChat(body);
+    }
 
     return await response.json() as PersonalChat;
 }
@@ -23,6 +29,11 @@ export async function deletePersonalChat(body: DeletePersonalChat) {
         headers,
         body: JSON.stringify(body)
     });
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await deletePersonalChat(body);
+    }
 
     return await response.json() as string;
 }

@@ -1,18 +1,23 @@
 import { baseBotsUrl } from "@/constants/baseurls";
 import { BotComand, CreateBotCommandRequest } from "@/dto/bots";
-import { formirateHeader } from "@/utils/seed/formirateHeaders";
 import { apiFetch } from "@/utils/seed/apiClient";
+import { formirateHeader } from "@/utils/seed/formirateHeaders";
+import { refreshTokens } from "./sso";
 
-export async function createBotCommand(body: CreateBotCommandRequest) {
-    const { headers } = await formirateHeader("application/json")
+export async function createBotCommand(body: CreateBotCommandRequest): Promise<BotComand> {
+    const { headers } = await formirateHeader("application/json");
 
     const response = await apiFetch(baseBotsUrl + "/commands/create", {
-        method: "FETCH",
+        method: "POST",
         headers,
         body: JSON.stringify(body)
-    })
+    });
 
-    return await response.json() as BotComand
+    if (response.status === 401) {
+        await refreshTokens();
+        return await createBotCommand(body);
+    }
+    return await response.json() as BotComand;
 }
 
 export async function getBotCommandsById(bot_id: string) {
@@ -22,6 +27,11 @@ export async function getBotCommandsById(bot_id: string) {
         method: "GET",
         headers,
     })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await getBotCommandsById(bot_id);
+    }
 
     return await response.json() as BotComand[]
 }
@@ -35,6 +45,11 @@ export async function updateBotCommand(body: BotComand) {
         body: JSON.stringify(body)
     })
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await updateBotCommand(body);
+    }
+
     return await response.json() as BotComand
 }
 
@@ -44,7 +59,12 @@ export async function deleteBotCommand(bot_id: string, command_id: string) {
     const response = await apiFetch(baseBotsUrl + `commands/delete/${bot_id}/${command_id}`, {
         method: "DELETE",
         headers,
-    })
+    });
 
-    return await response.json() as string
+    if (response.status === 401) {
+        await refreshTokens();
+        return await deleteBotCommand(bot_id, command_id);
+    }
+
+    return await response.json() as string;
 }

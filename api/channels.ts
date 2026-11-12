@@ -1,7 +1,8 @@
 import { baseMessengerUrl } from "@/constants/baseurls";
 import { Channel, ChannelMember, CreateChannelRequest, DeleteChannelRequest, KickChannelMemberRequest, UpdateChannelRequest } from "@/dto/channels";
-import { formirateHeader } from "@/utils/seed/formirateHeaders";
 import { apiFetch } from "@/utils/seed/apiClient";
+import { formirateHeader } from "@/utils/seed/formirateHeaders";
+import { refreshTokens } from "./sso";
 
 export async function createChannel(body: CreateChannelRequest) {
     const { headers } = await formirateHeader("application/json");
@@ -11,6 +12,11 @@ export async function createChannel(body: CreateChannelRequest) {
         headers,
         body: JSON.stringify(body),
     });
+
+    if (response.status === 401) {
+            await refreshTokens();
+            return await createChannel(body)
+    }
 
     return await response.json() as Channel;
 }
@@ -22,6 +28,11 @@ export async function joinChannel(channel_id: string) {
         method: "GET",
         headers,
     })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await joinChannel(channel_id)
+    }
 
     return await response.json() as string;
 }
@@ -35,6 +46,11 @@ export async function kickChannelMember(body: KickChannelMemberRequest) {
         body: JSON.stringify(body)
     })
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await kickChannelMember(body)
+    }
+
     return await response.json() as string;
 }
 
@@ -45,6 +61,11 @@ export async function leaveFromChannel(channelId: string) {
         method: "GET",
         headers,
     });
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await leaveFromChannel(channelId)
+    }
 
     return await response.json() as string ;
 }
@@ -57,16 +78,26 @@ export async function getChannels(user_id: string) {
         headers,
     })
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await getChannels(user_id)
+    }
+
     return await response.json() as Channel[];
 }
 
 export async function GetChannelMembers(channelId: string) {
     const { headers } = await formirateHeader("application/json")
 
-    const response = await apiFetch(baseMessengerUrl + `member/all/${channelId}`, {
+    const response = await apiFetch(baseMessengerUrl + `channels/member/all/${channelId}`, {
         method: "GET",
         headers,
     })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await GetChannelMembers(channelId)
+    }
 
     return await response.json() as ChannelMember[];
 }
@@ -80,6 +111,11 @@ export async function updateChannels(body: UpdateChannelRequest) {
         body: JSON.stringify(body)
     })
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await updateChannels(body)
+    }
+
     return await response.json() as Channel;
 }
 
@@ -91,6 +127,11 @@ export async function deleteChannel(body: DeleteChannelRequest) {
         headers,
         body: JSON.stringify(body)
     })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await deleteChannel(body)
+    }
 
     return await response.json() as string;
 }

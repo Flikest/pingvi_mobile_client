@@ -1,7 +1,8 @@
 import { baseMessengerUrl } from "@/constants/baseurls";
 import { CreateGroup, DeleteGroup, Group, GroupMember, KickGroupMember, UpdateGroup } from "@/dto/group";
-import { formirateHeader } from "@/utils/seed/formirateHeaders";
 import { apiFetch } from "@/utils/seed/apiClient";
+import { formirateHeader } from "@/utils/seed/formirateHeaders";
+import { refreshTokens } from "./sso";
 
 export async function createGroup(body: CreateGroup) {
     const { headers } = await formirateHeader("application/json")
@@ -11,6 +12,11 @@ export async function createGroup(body: CreateGroup) {
         headers,
         body: JSON.stringify(body)
     })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await createGroup(body);
+    }
 
     return await response.json() as Group;
 }
@@ -23,6 +29,11 @@ export async function joinGroup(group_id: string) {
         headers,
     })
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await joinGroup(group_id);
+    }
+
     return await response.json() as string;
 }
 
@@ -33,6 +44,11 @@ export async function leaveGroup(group_id: string) {
         method: "DELETE",
         headers,
     })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await leaveGroup(group_id);
+    }
 
     return await response.json() as string;
 }
@@ -45,6 +61,11 @@ export async function getAllGroupMembers(group_id: string) {
         headers,
     })
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await getAllGroupMembers(group_id);
+    }
+
     return await response.json() as GroupMember[];
 }
 
@@ -55,6 +76,11 @@ export async function getMemberGroup(group_id: string) {
         method: "GET",
         headers,
     })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await getMemberGroup(group_id);
+    }
 
     return await response.json() as GroupMember;
 }
@@ -68,6 +94,11 @@ export async function kickMemberFromGroup(body: KickGroupMember) {
         body: JSON.stringify(body)
     })
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await kickMemberFromGroup(body);
+    }
+
     return await response.json() as string;
 }
 
@@ -78,6 +109,11 @@ export async function getGroup() {
         method: "GET",
         headers,
     })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await getGroup();
+    }
 
     return await response.json() as Group[]
 }
@@ -91,6 +127,11 @@ export async function updateGroup(body: UpdateGroup) {
         body: JSON.stringify(body)
     })
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await updateGroup(body);
+    }
+
     return await response.json() as Group;
 }
 
@@ -102,6 +143,11 @@ export async function deleteGroup(body: DeleteGroup) {
         headers,
         body: JSON.stringify(body)
     })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await deleteGroup(body);
+    }
 
     return await response.json() as string;
 }

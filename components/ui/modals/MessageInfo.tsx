@@ -2,26 +2,31 @@ import { ChannelMember } from '@/dto/channels';
 import { GroupMember } from '@/dto/group';
 import { PersonalChat } from '@/dto/personalChat';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+    Animated,
+    Dimensions,
     Image,
+    Pressable,
+    ScrollView,
     StyleSheet,
     Text,
     TouchableOpacity,
-    TouchableWithoutFeedback,
-    View
+    View,
 } from 'react-native';
-import { Message, Reaction } from '../../../dto/messenger';
+import { Message } from "../../../dto/messages";
+import { Reaction } from '../../../dto/messenger';
 import { formatMessageTime } from '../../../shared/timeFormat';
 import { useReactionsInChat } from '../../../store/useReactions';
 import { useUsersInChat } from '../../../store/useUsersInChat';
 import { CompactEmojiPicker } from './CompactEmojiPicker';
 
 interface MessageInfoPopupProps {
-    type: "channel" | "group" | "personal_chat";
+    type: 'channel' | 'group' | 'personal_chat';
     visible: boolean;
     message: Message;
-    position: { x: number; y: number };
+    /** Координаты сообщения в окне (из measureInWindow) */
+    anchor: { x: number; y: number; width: number; height: number };
     onClose: () => void;
     onSendReaction: (emoji: string) => void;
     onCopy: () => void;
@@ -30,29 +35,99 @@ interface MessageInfoPopupProps {
 }
 
 const QUICK_REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🔥'];
+const POPUP_WIDTH = 240;
+const POPUP_MARGIN = 12;
+const SIDE_GAP = 8;
+const SECTION_GAP = 6;
+const ESTIMATED_HEIGHT = 340;
 
 export const MessageInfoPopup: React.FC<MessageInfoPopupProps> = ({
     type,
     visible,
     message,
-    position,
+    anchor,
     onClose,
     onSendReaction,
     onCopy,
     onEdit,
     onDelete,
 }) => {
-    const usersInChat = useUsersInChat((state) => state.membersInChat);
-    const reactionsInChat = useReactionsInChat((state) => state.reactions);
+    const usersInChat = useUsersInChat((s) => s.membersInChat);
+    const reactionsInChat = useReactionsInChat((s) => s.reactions);
     const [isExpanded, setIsExpanded] = useState(false);
     const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+    const [copied, setCopied] = useState(false);
+    const [popupHeight, setPopupHeight] = useState(ESTIMATED_HEIGHT);
+
+    const scale = useRef(new Animated.Value(0.92)).current;
+    const opacity = useRef(new Animated.Value(0)).current;
 
     useEffect(() => {
         if (!visible) {
             setIsExpanded(false);
             setShowEmojiPicker(false);
+            setCopied(false);
+            return;
         }
-    }, [visible]);
+        scale.setValue(0.92);
+        opacity.setValue(0);
+        Animated.parallel([
+            Animated.spring(scale, {
+                toValue: 1,
+                useNativeDriver: true,
+                friction: 7,
+                tension: 120,
+            }),
+            Animated.timing(opacity, {
+                toValue: 1,
+                duration: 140,
+                useNativeDriver: true,
+            }),
+        ]).start();
+    }, [visible, scale, opacity]);
+
+    // Позиционирование «около сообщения», как в Telegram:
+    // - чужое сообщение → попап справа от него, выровнен по верхнему краю сообщения;
+    // - своё сообщение  → попап слева от него, тоже по верхнему краю;
+    // - по горизонтали clamp по краям экрана;
+    // - по вертикали: верх = верх сообщения, но если попап не влезает снизу —
+    //   сдвигаем вверх, чтобы он целиком поместился.
+    const { left, top } = useMemo(() => {
+        const screen = Dimensions.get('window');
+        const h = popupHeight;
+
+        // Горизонталь: сбоку от сообщения
+        let x: number;
+        if (message.is_my) {
+            // своё сообщение (справа) → попап слева от него
+            x = anchor.x - POPUP_WIDTH - SIDE_GAP;
+        } else {
+            // чужое сообщение (слева) → попап справа от него
+            x = anchor.x + anchor.width + SIDE_GAP;
+        }
+
+        // Если сбоку не влезает — прижимаем к противоположному краю экрана
+        if (x + POPUP_WIDTH + POPUP_MARGIN > screen.width) {
+            x = screen.width - POPUP_WIDTH - POPUP_MARGIN;
+        }
+        if (x < POPUP_MARGIN) {
+            x = POPUP_MARGIN;
+        }
+
+        // Вертикаль: выравниваем верх попапа по верху сообщения
+        let y = anchor.y;
+
+        // Если попап не влезает снизу — поднимаем вверх
+        if (y + h > screen.height - POPUP_MARGIN) {
+            y = screen.height - h - POPUP_MARGIN;
+        }
+        // И не даём уехать за верх
+        if (y < POPUP_MARGIN) {
+            y = POPUP_MARGIN;
+        }
+
+        return { left: x, top: y };
+    }, [anchor, message.is_my, popupHeight]);
 
     if (!visible) return null;
 
@@ -61,12 +136,17 @@ export const MessageInfoPopup: React.FC<MessageInfoPopupProps> = ({
         setShowEmojiPicker(false);
     };
 
-    // Если открыт пикер эмодзи
+    const handleCopy = () => {
+        onCopy();
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1600);
+    };
+
     if (showEmojiPicker) {
         return (
             <CompactEmojiPicker
                 visible={showEmojiPicker}
-                position={position}
+                position={{ x: left, y: top }}
                 onSelect={handleSelectReaction}
                 onClose={() => setShowEmojiPicker(false)}
             />
@@ -74,166 +154,239 @@ export const MessageInfoPopup: React.FC<MessageInfoPopupProps> = ({
     }
 
     const messageReactions = reactionsInChat.get(message.id) || [];
+    const visibleReactions = isExpanded
+        ? messageReactions
+        : messageReactions.slice(0, 3);
 
     return (
-        <TouchableWithoutFeedback onPress={onClose}>
-            <View style={styles.overlay}>
-                <TouchableWithoutFeedback onPress={e => e.stopPropagation()}>
-                    <View style={[styles.popup, { left: position.x, top: position.y - 10 }]}>
-                        <View style={styles.triangle} />
+        <View style={styles.overlay} pointerEvents="box-none">
+            {/* Подложка: ловит клик мимо попапа и закрывает его */}
+            <Pressable style={styles.backdrop} onPress={onClose} />
 
-                        {/* Быстрые реакции */}
-                        <View style={styles.reactionsBlock}>
-                            <View style={styles.reactionsRow}>
-                                {QUICK_REACTIONS.map((emoji) => (
-                                    <TouchableOpacity
-                                        key={emoji}
-                                        onPress={() => handleSelectReaction(emoji)}
-                                        style={styles.reactionButton}
-                                    >
-                                        <Text style={styles.reactionEmoji}>{emoji}</Text>
-                                    </TouchableOpacity>
-                                ))}
-                                <TouchableOpacity
-                                    onPress={() => setShowEmojiPicker(true)}
-                                    style={[styles.reactionButton, styles.moreReactionsButton]}
-                                >
-                                    <Ionicons name="add" size={22} color="#707579" />
-                                </TouchableOpacity>
+            {/* Контейнер: три парящих блока, сам клики не ловит */}
+            <Animated.View
+                style={[
+                    styles.popupContainer,
+                    {
+                        left,
+                        top,
+                        width: POPUP_WIDTH,
+                        opacity,
+                        transform: [{ scale }],
+                    },
+                ]}
+                pointerEvents="box-none"
+                onLayout={(e) => {
+                    const h = e.nativeEvent.layout.height;
+                    if (h > 0 && Math.abs(h - popupHeight) > 4) setPopupHeight(h);
+                }}
+            >
+                {/* Блок 1: быстрые реакции (скролл) + кнопка + справа */}
+                <View
+                    style={[styles.floatingBlock, styles.reactionsBlock]}
+                    onStartShouldSetResponder={() => true}
+                    onResponderTerminationRequest={() => false}
+                    // @ts-ignore web
+                    onClick={(e: any) => e.stopPropagation()}
+                >
+                    <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.reactionsScroll}
+                        style={styles.reactionsScrollView}
+                    >
+                        {QUICK_REACTIONS.map((emoji) => (
+                            <TouchableOpacity
+                                key={emoji}
+                                onPress={() => handleSelectReaction(emoji)}
+                                style={styles.reactionButton}
+                                activeOpacity={0.6}
+                            >
+                                <Text style={styles.reactionEmoji}>{emoji}</Text>
+                            </TouchableOpacity>
+                        ))}
+                    </ScrollView>
+
+                    {/* Кнопка + статична, справа от скролла */}
+                    <View style={styles.plusDivider} />
+                    <TouchableOpacity
+                        onPress={() => setShowEmojiPicker(true)}
+                        style={[styles.reactionButton, styles.moreReactionsButton]}
+                        activeOpacity={0.7}
+                    >
+                        <Ionicons name="add" size={20} color="#8aa0b3" />
+                    </TouchableOpacity>
+                </View>
+
+                {/* Блок 2: список реакций / просмотров */}
+                <View
+                    style={[styles.floatingBlock, styles.sectionBlock]}
+                    onStartShouldSetResponder={() => true}
+                    onResponderTerminationRequest={() => false}
+                    // @ts-ignore web
+                    onClick={(e: any) => e.stopPropagation()}
+                >
+                    {messageReactions.length === 0 ? (
+                        <View style={styles.emptyState}>
+                            <View style={styles.iconCircle}>
+                                <Ionicons name="eye-off-outline" size={18} color="#8a96a3" />
                             </View>
+                            <Text style={styles.emptyStateText}>
+                                This message has not yet been viewed.
+                            </Text>
                         </View>
+                    ) : (
+                        <>
+                            {visibleReactions.map((reaction: Reaction, index: number) => {
+                                const user = usersInChat.get(reaction.UserID);
+                                const avatarUri =
+                                    user?.avatar && user.avatar.length > 0
+                                        ? user.avatar[0]
+                                        : 'https://via.placeholder.com/40/24303f/FFFFFF?text=?';
+                                const name =
+                                    type === 'personal_chat'
+                                        ? (user as PersonalChat)?.name
+                                        : type === 'channel'
+                                        ? (user as ChannelMember)?.nickname
+                                        : (user as GroupMember)?.name;
 
-                        <View style={{ height: 5 }} />
-
-                        {/* Список реакций */}
-                        <View style={styles.sendedReactionBlock}>
-                            {messageReactions.length === 0 ? (
-                                <View style={styles.emptyStateContainer}>
-                                    <View style={styles.iconCircle}>
-                                        <Ionicons name="eye-off-outline" size={20} color="#707579" />
-                                    </View>
-                                    <Text style={styles.emptyStateText}>
-                                        This message has not yet been viewed.
-                                    </Text>
-                                </View>
-                            ) : (
-                                <View>
-                                    {messageReactions.slice(0, isExpanded ? undefined : 3).map((reaction: Reaction, index: number) => {
-                                        const user = usersInChat.get(reaction.UserID);
-                                        const avatarUri = user?.avatar && user.avatar.length > 0
-                                            ? user.avatar[0]
-                                            : 'https://via.placeholder.com/40/24303f/FFFFFF?text=?';
-
-                                        return (
-                                            <View key={index} style={styles.userReactionRow}>
-                                                <Image source={{ uri: avatarUri }} style={styles.avatar} />
-                                                <View style={styles.userReactionInfo}>
-                                                    <Text style={styles.userName} numberOfLines={1}>
-                                                        {type === "personal_chat" ? (user as PersonalChat).name : type === "channel" ? (user as ChannelMember).nickname : (user as GroupMember).name || "Загрузка..."}
-                                                    </Text>
-                                                    <View style={styles.reactionDetail}>
-                                                        <Text style={styles.userReactionText}>{reaction.Reaction}</Text>
-                                                        <Text style={styles.userReactionTime}>• {formatMessageTime(reaction.SendedAt)}</Text>
-                                                    </View>
-                                                </View>
-                                            </View>
-                                        );
-                                    })}
-
-                                    {messageReactions.length > 3 && (
-                                        <TouchableOpacity 
-                                            style={styles.expandButton} 
-                                            onPress={() => setIsExpanded(!isExpanded)}
-                                            activeOpacity={0.7}
-                                        >
-                                            <Text style={styles.expandButtonText}>
-                                                {isExpanded ? "Collapse" : `Show more (${messageReactions.length - 3})`}
+                                return (
+                                    <View
+                                        key={`${reaction.UserID}-${index}`}
+                                        style={styles.userRow}
+                                    >
+                                        <Image source={{ uri: avatarUri }} style={styles.avatar} />
+                                        <View style={styles.userInfo}>
+                                            <Text style={styles.userName} numberOfLines={1}>
+                                                {name || 'Загрузка...'}
                                             </Text>
-                                            <Ionicons 
-                                                name={isExpanded ? "chevron-up" : "chevron-down"} 
-                                                size={16} 
-                                                color="#5288c1" 
-                                            />
-                                        </TouchableOpacity>
-                                    )}
-                                </View>
-                            )}
-                        </View>
+                                            <View style={styles.reactionDetail}>
+                                                <Text style={styles.userReactionText}>
+                                                    {reaction.Reaction}
+                                                </Text>
+                                                <Text style={styles.userReactionTime}>
+                                                    • {formatMessageTime(reaction.SendedAt)}
+                                                </Text>
+                                            </View>
+                                        </View>
+                                    </View>
+                                );
+                            })}
 
-                        {/* Действия */}
-                        <View style={styles.actionsBlock}>
-                            <TouchableOpacity onPress={onCopy} style={styles.actionButton}>
-                                <Ionicons name="copy-outline" size={20} color="#aaaaaa" />
-                                <Text style={styles.actionText}>Copy</Text>
-                            </TouchableOpacity>
-                            
-                            {message?.is_my && (
-                                <TouchableOpacity onPress={onEdit} style={[styles.actionButton, styles.actionButtonBorder]}>
-                                    <Ionicons name="create-outline" size={20} color="#aaaaaa" />
-                                    <Text style={styles.actionText}>Edit</Text>
+                            {messageReactions.length > 3 && (
+                                <TouchableOpacity
+                                    style={styles.expandButton}
+                                    onPress={() => setIsExpanded((v) => !v)}
+                                    activeOpacity={0.7}
+                                >
+                                    <Text style={styles.expandButtonText}>
+                                        {isExpanded
+                                            ? 'Collapse'
+                                            : `Show more (${messageReactions.length - 3})`}
+                                    </Text>
+                                    <Ionicons
+                                        name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                                        size={14}
+                                        color="#5288c1"
+                                    />
                                 </TouchableOpacity>
                             )}
-                            
-                            <TouchableOpacity onPress={onDelete} style={[styles.actionButton, styles.actionButtonBorder]}>
-                                <Ionicons name="trash-outline" size={20} color="#ff453a" />
-                                <Text style={[styles.actionText, styles.deleteText]}>Delete</Text>
-                            </TouchableOpacity>
-                        </View>
-                    </View>
-                </TouchableWithoutFeedback>
-            </View>
-        </TouchableWithoutFeedback>
+                        </>
+                    )}
+                </View>
+
+                {/* Блок 3: действия */}
+                <View
+                    style={[styles.floatingBlock, styles.actionsBlock]}
+                    onStartShouldSetResponder={() => true}
+                    onResponderTerminationRequest={() => false}
+                    // @ts-ignore web
+                    onClick={(e: any) => e.stopPropagation()}
+                >
+                    <ActionRow
+                        icon={copied ? 'checkmark-outline' : 'copy-outline'}
+                        label={copied ? 'Copied' : 'Copy'}
+                        onPress={handleCopy}
+                        tint={copied ? '#4cd964' : '#d6dde3'}
+                    />
+                    {message?.is_my && (
+                        <ActionRow
+                            icon="create-outline"
+                            label="Edit"
+                            onPress={onEdit}
+                            tint="#d6dde3"
+                        />
+                    )}
+                    <ActionRow
+                        icon="trash-outline"
+                        label="Delete"
+                        onPress={onDelete}
+                        tint="#ff453a"
+                        danger
+                    />
+                </View>
+            </Animated.View>
+        </View>
     );
 };
 
+const ActionRow: React.FC<{
+    icon: any;
+    label: string;
+    onPress: () => void;
+    tint: string;
+    danger?: boolean;
+}> = ({ icon, label, onPress, tint }) => (
+    <TouchableOpacity
+        onPress={onPress}
+        style={styles.actionButton}
+        activeOpacity={0.65}
+        android_ripple={{ color: 'rgba(255,255,255,0.06)' }}
+    >
+        <Ionicons name={icon} size={18} color={tint} />
+        <Text style={[styles.actionText, { color: tint }]}>{label}</Text>
+    </TouchableOpacity>
+);
+
 const styles = StyleSheet.create({
     overlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0,0,0,0.2)',
+        ...StyleSheet.absoluteFillObject,
+        backgroundColor: 'transparent',
     },
-    popup: {
+    backdrop: {
+        ...StyleSheet.absoluteFillObject,
+    },
+    popupContainer: {
         position: 'absolute',
-        backgroundColor: '#17212b',
+    },
+
+    floatingBlock: {
+        backgroundColor: '#1b2733',
         borderRadius: 14,
-        padding: 0,
-        minWidth: 200,
-        maxWidth: 240,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: 'rgba(255,255,255,0.08)',
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 8,
-        elevation: 8,
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.4,
+        shadowRadius: 14,
+        elevation: 10,
     },
-    triangle: {
-        position: 'absolute',
-        top: -6,
-        left: 24,
-        width: 0,
-        height: 0,
-        borderLeftWidth: 6,
-        borderRightWidth: 6,
-        borderBottomWidth: 6,
-        borderLeftColor: 'transparent',
-        borderRightColor: 'transparent',
-        borderBottomColor: '#17212b',
-        zIndex: 1,
-    },
+
+    // Блок 1
     reactionsBlock: {
-        backgroundColor: '#17212b',
-        borderRadius: 14,
-        padding: 6,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.25,
-        shadowRadius: 5,
-        elevation: 5,
-    },
-    reactionsRow: {
-        flexWrap: "wrap",
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 4,
+        paddingVertical: 4,
+        paddingLeft: 4,
+        paddingRight: 6,
+        marginBottom: SECTION_GAP,
+    },
+    reactionsScrollView: {
+        flex: 1,
+    },
+    reactionsScroll: {
+        gap: 2,
+        alignItems: 'center',
     },
     reactionButton: {
         width: 36,
@@ -243,45 +396,49 @@ const styles = StyleSheet.create({
         borderRadius: 18,
     },
     reactionEmoji: {
-        fontSize: 22,
+        fontSize: 20,
+    },
+    plusDivider: {
+        width: StyleSheet.hairlineWidth,
+        height: 22,
+        backgroundColor: 'rgba(255,255,255,0.12)',
+        marginHorizontal: 4,
     },
     moreReactionsButton: {
-        backgroundColor: '#24303f',
+        backgroundColor: 'rgba(255,255,255,0.05)',
         borderWidth: 1,
-        borderColor: '#3a4a5a',
+        borderColor: 'rgba(255,255,255,0.12)',
         borderStyle: 'dashed',
     },
-    sendedReactionBlock: {
-        backgroundColor: '#17212b',
-        borderRadius: 14,
-        paddingVertical: 2,
-        paddingHorizontal: 12,
-        marginBottom: 5,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.25,
-        shadowRadius: 5,
-        elevation: 5,
+
+    // Блок 2
+    sectionBlock: {
+        paddingVertical: 6,
+        paddingHorizontal: 8,
+        marginBottom: SECTION_GAP,
     },
-    userReactionRow: {
+    userRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingVertical: 4,
+        paddingVertical: 6,
+        paddingHorizontal: 6,
+        borderRadius: 10,
     },
     avatar: {
-        width: 28,
-        height: 28,
-        borderRadius: 14,
+        width: 30,
+        height: 30,
+        borderRadius: 15,
         marginRight: 10,
         backgroundColor: '#24303f',
     },
-    userReactionInfo: {
+    userInfo: {
         flex: 1,
     },
     userName: {
-        color: '#f5f5f5',
-        fontSize: 13,
+        color: '#f1f4f7',
+        fontSize: 13.5,
         fontWeight: '600',
+        letterSpacing: 0.1,
     },
     reactionDetail: {
         flexDirection: 'row',
@@ -289,78 +446,64 @@ const styles = StyleSheet.create({
         marginTop: 1,
     },
     userReactionText: {
-        color: '#b0b5bb',
+        color: '#b7c2cc',
         fontSize: 12,
     },
     userReactionTime: {
-        color: '#707579',
-        fontSize: 10,
+        color: '#6f7d8c',
+        fontSize: 10.5,
         marginLeft: 4,
     },
-    emptyStateContainer: {
+
+    emptyState: {
         alignItems: 'center',
-        justifyContent: 'center',
         paddingVertical: 16,
-        paddingHorizontal: 8,
+        paddingHorizontal: 10,
     },
     iconCircle: {
-        width: 38,
-        height: 38,
-        borderRadius: 19,
-        backgroundColor: '#24303f',
+        width: 36,
+        height: 36,
+        borderRadius: 18,
+        backgroundColor: 'rgba(255,255,255,0.05)',
         alignItems: 'center',
         justifyContent: 'center',
         marginBottom: 8,
     },
     emptyStateText: {
-        color: '#707579',
-        fontSize: 13,
-        fontWeight: '400',
+        color: '#8a96a3',
+        fontSize: 12.5,
         textAlign: 'center',
-        lineHeight: 18,
+        lineHeight: 17,
     },
+
     expandButton: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: 6,
+        gap: 4,
         paddingVertical: 8,
         marginTop: 2,
-        borderTopWidth: StyleSheet.hairlineWidth,
-        borderTopColor: '#24303f',
     },
     expandButtonText: {
         color: '#5288c1',
-        fontSize: 13,
-        fontWeight: '500',
+        fontSize: 12.5,
+        fontWeight: '600',
     },
+
+    // Блок 3
     actionsBlock: {
-        backgroundColor: '#17212b',
-        borderRadius: 14,
-        paddingVertical: 2,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.25,
-        shadowRadius: 5,
-        elevation: 5,
+        paddingVertical: 4,
     },
     actionButton: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 16,
-        paddingVertical: 12,
+        gap: 14,
+        paddingVertical: 11,
         paddingHorizontal: 16,
     },
-    actionButtonBorder: {
-        borderTopWidth: StyleSheet.hairlineWidth,
-        borderTopColor: '#24303f',
-    },
     actionText: {
-        color: '#f5f5f5',
-        fontSize: 15,
-        fontWeight: '400',
-    },
-    deleteText: {
-        color: '#ff453a',
+        fontSize: 14.5,
+        fontWeight: '500',
+        letterSpacing: 0.1,
     },
 });

@@ -1,6 +1,7 @@
 import { baseSSOUrl } from "@/constants/baseurls";
 import { UserProfile } from "@/dto/dto";
 import { CreateUserRequest, LogInRequest, LogInResponse, LogoutRequest, RecoverPasswordRequest, RefreshTokens, Session, TwoFaRequest, UpdatePasswordRequest, UpdateUserRequest, User } from "@/dto/sso";
+import { saveToken } from "@/tokens/tokenStorage";
 import { apiFetch } from "@/utils/seed/apiClient";
 import { formirateHeader } from "@/utils/seed/formirateHeaders";
 
@@ -31,6 +32,11 @@ export async function logOut(body: LogoutRequest) {
         body: JSON.stringify(body)
     });
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await logOut(body);
+    }
+
     return await response.json() as LogInResponse;
 };
 
@@ -42,6 +48,11 @@ export async function updateUser(body: UpdateUserRequest) {
         headers,
         body: JSON.stringify(body)
     });
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await updateUser(body);
+    }
 
     if (!response.ok) {
         const errorText = await response.text();
@@ -60,6 +71,11 @@ export async function updatePassword(body: UpdatePasswordRequest) {
         body: JSON.stringify(body)
     })
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await updatePassword(body);
+    }
+
     return await response.json() as User;
 };
 
@@ -72,6 +88,11 @@ export async function verify2FA(body: TwoFaRequest) {
         body: JSON.stringify(body)
     });
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await verify2FA(body);
+    }
+
     return await response.json() as LogInResponse;
 };
 
@@ -82,6 +103,11 @@ export async function enableTwoFactorAuth() {
         method: "PATCH",
         headers,
     });
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await enableTwoFactorAuth();
+    }
 
     return await response.json() as User;
 }
@@ -94,6 +120,11 @@ export async function disableTwoFactorAuth() {
         headers,
     });
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await disableTwoFactorAuth();
+    }
+
     return await response.json() as User;
 }
 
@@ -103,6 +134,11 @@ export async function sendTemporaryLink(body: {email: string}) {
         body: JSON.stringify(body)
     });
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await sendTemporaryLink(body);
+    }
+
     return await response.json() as string;
 }
 
@@ -111,6 +147,11 @@ export async function recoverPassword(body: RecoverPasswordRequest) {
         method: "PATCH",
         body: JSON.stringify(body)
     });
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await recoverPassword(body);
+    }
 
     return await response.json() as string;
 };
@@ -123,6 +164,11 @@ export async function getUserById(user_id: string) {
         headers,
     })
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await getUserById(user_id);
+    }
+
     return await response.json() as User;
 };
 
@@ -133,6 +179,11 @@ export async function getMeProfile() {
         method: "GET",
         headers,
     })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await getMeProfile();
+    }
 
     return await response.json() as UserProfile;
 };
@@ -145,6 +196,11 @@ export async function getUserSessions() {
         headers,
     })
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await getUserSessions();
+    }
+
     return await response.json() as Session[];
 };
 
@@ -154,9 +210,11 @@ export async function refreshTokens() {
     const response = await fetch(baseSSOUrl + `refresh`, {
         method: "POST",
         headers,
-    })
+    });
 
-    return await response.json() as RefreshTokens;
+    const newTokens = await response.json() as RefreshTokens;
+    await saveToken("access_token", newTokens.access_token);
+    await saveToken("refresh_token", newTokens.refresh_tokens);
 };
 
 export async function deleteUser() {
@@ -166,6 +224,11 @@ export async function deleteUser() {
         method: "DELETE",
         headers,
     })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await deleteUser();
+    }
 
     return await response.json() as string;
 }
@@ -177,6 +240,11 @@ export async function deleteSession(sessionId: string) {
         method: "DELETE",
         headers,
     })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await deleteSession(sessionId);
+    }
 
     return await response.json() as string;
 }

@@ -1,5 +1,5 @@
 // @/components/ui/editProfileModal/editProfileModal.tsx
-import { issueTemporaryURL, uploadFilesWithProgress } from "@/api/fileStorage";
+import { uploadToFileStorage } from "@/api/fileStorage";
 import { UserProfile } from "@/dto/dto";
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
@@ -98,6 +98,8 @@ export function EditProfileModal({
     });
 
     const [avatarUri, setAvatarUri] = useState<string | null>(null);
+    const [avatarFileName, setAvatarFileName] = useState<string>()
+    const [fileType, setFileType] = useState<string>()
     const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
     const handlePickImage = async () => {
@@ -110,6 +112,8 @@ export function EditProfileModal({
 
         if (!result.canceled && result.assets[0]) {
             setAvatarUri(result.assets[0].uri);
+            setAvatarFileName(result.assets[0].fileName as string)
+            setFileType(result.assets[0].mimeType as string || result.assets[0].type as string)
         }
     };
 
@@ -117,28 +121,24 @@ export function EditProfileModal({
         if (!avatarUri) return;
         setUploadingAvatar(true);
         try {
-            const uploaded = await uploadFilesWithProgress(
-                [{ uri: avatarUri, name: "avatar.jpg", type: "image/jpeg" }],
-                { onProgress: () => {} }
-            );
-            const dimlename = uploaded.files[0]?.dilename;
+            const file = {
+                uri: avatarUri,
+                name: avatarFileName,
+                type: "image/jpeg",
+            } as any;
+
+            const uploaded = await uploadToFileStorage([file], "avatar");
+            const dimlename = uploaded.files[0]?.bucket;
             if (!dimlename) {
-                throw new Error("Storage did not return a file path");
+                throw new Error("Storage did not return a file path" + dimlename);
             }
 
-            const urlRes = await issueTemporaryURL([dimlename]);
-            const results = urlRes?.result;
-            const arr = Array.isArray(results) ? results : (results ? [results] : []);
-            const temporaryURL = arr[0]?.temporaryURL;
-            if (!temporaryURL) {
-                throw new Error("Failed to get avatar URL from storage");
-            }
+            console.info(uploaded)
 
-            setForm({ ...form, avatar: [temporaryURL] });
-            setAvatarUri(null);
+            setAvatarUri(uploaded.files[0].bucket);
         } catch (error) {
             console.error("Avatar upload failed:", error);
-            Alert.alert("Ошибка", "Не удалось загрузить аватарку");
+            Alert.alert("Ошибка", "Не удалось загрузить аватарку" + error);
         } finally {
             setUploadingAvatar(false);
         }
@@ -569,7 +569,7 @@ export function EditProfileModal({
                                             </Text>
                                         </View>
                                     ) : (
-                                        sessions.map((session) => (
+                                        sessions.reverse().map((session) => (
                                             <View
                                                 key={session.id}
                                                 style={styles.sessionCard}

@@ -6,7 +6,20 @@ import { useStartMyChatsStore } from '@/store/useStartMyChatsStore';
 import { Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from "react";
-import { Alert, Dimensions, Image, Modal, ScrollView, StyleSheet, Switch, Text, TextInput, TouchableOpacity, View } from "react-native";
+import {
+    ActivityIndicator,
+    Alert,
+    Dimensions,
+    Image,
+    Modal,
+    ScrollView,
+    StyleSheet,
+    Switch,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
+} from "react-native";
 
 const { height: SCREEN_HEIGHT, width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -34,51 +47,80 @@ export function CreateCommunity(props: {
     createChannel: (body: CreateChannelRequest) => Promise<Channel>;
     createGroup: (body: CreateGroup) => Promise<Group>;
 }) {
-    const [selectCommunityType, setSelectCommunityType] = useState<"channel" | "group" | "personal_chat">("channel")
-    const [step, setStep] = useState<"select" | "create">("select")
+    const [selectCommunityType, setSelectCommunityType] = useState<"channel" | "group" | "personal_chat">("channel");
+    const [step, setStep] = useState<"select" | "create">("select");
 
-    const [channelName, setChannelName] = useState("")
-    const [channelAbout, setChannelAbout] = useState("")
-    const [channelPublick, setChannelPublick] = useState<boolean>(false)
-    const [channelAvatar, setChannelAvatar] = useState<string | null>(null)
+    const [channelName, setChannelName] = useState("");
+    const [channelAbout, setChannelAbout] = useState("");
+    const [channelPublick, setChannelPublick] = useState<boolean>(false);
+    const [channelAvatar, setChannelAvatar] = useState<string | null>(null);
 
-    const [groupName, setGroupName] = useState("")
-    const [groupPublick, setGroupPublick] = useState<boolean>(false)
-    const [groupAvatar, setGroupAvatar] = useState<string | null>(null)
-    const [isCreatingGroup, setIsCreatingGroup] = useState(false)
-    const [isCreatingChannel, setIsCreatingChannel] = useState(false)
+    const [groupName, setGroupName] = useState("");
+    const [groupPublick, setGroupPublick] = useState<boolean>(false);
+    const [groupAvatar, setGroupAvatar] = useState<string | null>(null);
 
-    const addChat = useStartMyChatsStore().addChat
+    const [personalChatName, setPersonalChatName] = useState("");
+    const [personalChatUserId, setPersonalChatUserId] = useState("");
+    const [personalChatAvatar, setPersonalChatAvatar] = useState<string | null>(null);
 
-    const [personalChatName, setPersonalChatName] = useState("")
-    const [personalChatUserId, setPersonalChatUserId] = useState("")
-    const [personalChatAvatar, setPersonalChatAvatar] = useState<string | null>(null)
+    const [isCreatingGroup, setIsCreatingGroup] = useState(false);
+    const [isCreatingChannel, setIsCreatingChannel] = useState(false);
+    const [isCreatingPersonalChat, setIsCreatingPersonalChat] = useState(false);
+
+    // 'idle' | 'pending' | 'success'
+    const [createStatus, setCreateStatus] = useState<'idle' | 'pending' | 'success'>('idle');
+
+    const addChat = useStartMyChatsStore().addChat;
 
     useEffect(() => {
         if (!props.visible) {
-            setStep("select")
-            setChannelName("")
-            setChannelAbout("")
-            setChannelPublick(false)
-            setChannelAvatar(null)
-            setGroupName("")
-            setGroupPublick(false)
-            setGroupAvatar(null)
-            setPersonalChatName("")
-            setPersonalChatUserId("")
-            setPersonalChatAvatar(null)
+            setStep("select");
+            setChannelName("");
+            setChannelAbout("");
+            setChannelPublick(false);
+            setChannelAvatar(null);
+            setGroupName("");
+            setGroupPublick(false);
+            setGroupAvatar(null);
+            setPersonalChatName("");
+            setPersonalChatUserId("");
+            setPersonalChatAvatar(null);
+            setCreateStatus('idle');
         }
-    }, [props.visible])
+    }, [props.visible]);
 
     const handlePickImage = async (type: "channel" | "group" | "personal_chat") => {
         const imageUri = await OpenGalery();
-        if (imageUri) {
-            if (type === "channel") {
-                setChannelAvatar(imageUri);
-            } else {
-                setGroupAvatar(imageUri);
-            }
+        if (!imageUri) return;
+
+        if (type === "channel") {
+            setChannelAvatar(imageUri);
+        } else if (type === "group") {
+            setGroupAvatar(imageUri);
+        } else {
+            setPersonalChatAvatar(imageUri);
         }
+    };
+
+    /** Загружает файл в S3 и возвращает временный URL (или null, если uri не передан). */
+    const uploadAvatar = async (uri: string, name: string): Promise<string | null> => {
+        const uploaded = await uploadFilesWithProgress(
+            [{ uri, name, type: 'image/jpeg' }],
+            { onProgress: () => {} }
+        );
+        const dimlename = uploaded.files[0]?.filename;
+        if (!dimlename) {
+            throw new Error('Storage did not return a file path');
+        }
+
+        const urlRes = await issueTemporaryURL([dimlename]);
+        const results = urlRes?.result;
+        const arr = Array.isArray(results) ? results : (results ? [results] : []);
+        const url = arr[0]?.temporaryURL ?? null;
+        if (!url) {
+            throw new Error('Failed to get avatar URL from storage');
+        }
+        return url;
     };
 
     const handleCreateChannel = async () => {
@@ -86,62 +128,43 @@ export function CreateCommunity(props: {
             Alert.alert("Error", "Please enter channel name");
             return;
         }
-
         if (!channelAbout.trim()) {
             Alert.alert("Error", "Please enter channel description");
             return;
         }
 
         setIsCreatingChannel(true);
+        setCreateStatus('pending');
         try {
-            let iconUrl: string | null = null;
+            const iconUrl = channelAvatar
+                ? await uploadAvatar(channelAvatar, 'channel-avatar.jpg')
+                : null;
 
-            // 1. Сначала загружаем аватар канала в S3 (fileStorage)
-            if (channelAvatar) {
-                const uploaded = await uploadFilesWithProgress(
-                    [{ uri: channelAvatar, name: 'channel-avatar.jpg', type: 'image/jpeg' }],
-                    { onProgress: () => {} }
-                );
-                const dimlename = uploaded.files[0]?.dilename;
-                if (!dimlename) {
-                    throw new Error('Storage did not return a file path');
-                }
-
-                // 2. Запрашиваем временную ссылку на загруженный файл
-                const urlRes = await issueTemporaryURL([dimlename]);
-                const results = urlRes?.result;
-                const arr = Array.isArray(results) ? results : (results ? [results] : []);
-                iconUrl = arr[0]?.temporaryURL ?? null;
-                if (!iconUrl) {
-                    throw new Error('Failed to get avatar URL from storage');
-                }
-            }
-
-            // 3. Только теперь создаём канал с реальным URL из хранилища
             const channel = await props.createChannel({
                 name: channelName,
                 description: channelAbout,
                 icon_urls: iconUrl !== null ? [iconUrl] : [""],
-                isPublic: channelPublick
-            })
+                isPublic: channelPublick,
+            });
 
-            const communitiy: StartСommunitiesData = {
-                type: "channel" ,
+            const community: StartСommunitiesData = {
+                type: "channel",
                 communities: channel,
                 last_message: "create channel",
                 sended_at: Date.now().toString(),
                 is_bot: false,
                 is_muted: false,
                 unread_messages: 1,
-            } 
+            };
 
-            addChat(communitiy)
-
+            addChat(community);
+            setCreateStatus('success');
             props.onClose();
         } catch (error) {
             Alert.alert("Error", `Failed to create channel: ${error instanceof Error ? error.message : String(error)}`);
         } finally {
             setIsCreatingChannel(false);
+            setCreateStatus('idle');
         }
     };
 
@@ -152,59 +175,95 @@ export function CreateCommunity(props: {
         }
 
         setIsCreatingGroup(true);
+        setCreateStatus('pending');
         try {
-            let avatarUrl: string | null = null;
+            const avatarUrl = groupAvatar
+                ? await uploadAvatar(groupAvatar, 'group-avatar.jpg')
+                : null;
 
-            // 1. Сначала загружаем аватар в S3 (fileStorage)
-            if (groupAvatar) {
-                const uploaded = await uploadFilesWithProgress(
-                    [{ uri: groupAvatar, name: 'group-avatar.jpg', type: 'image/jpeg' }],
-                    { onProgress: () => {} }
-                );
-                const dimlename = uploaded.files[0]?.dilename;
-                if (!dimlename) {
-                    throw new Error('Storage did not return a file path');
-                }
-
-                // 2. Запрашиваем временную ссылку на загруженный файл
-                const urlRes = await issueTemporaryURL([dimlename]);
-                const results = urlRes?.result;
-                const arr = Array.isArray(results) ? results : (results ? [results] : []);
-                avatarUrl = arr[0]?.temporaryURL ?? null;
-                if (!avatarUrl) {
-                    throw new Error('Failed to get avatar URL from storage');
-                }
-            }
-
-            // 3. Только теперь создаём группу с реальным URL из хранилища
             const group = await props.createGroup({
                 name: groupName,
                 avatarLinks: avatarUrl ? [avatarUrl] : [],
                 is_public: groupPublick,
-            })
+            });
+
             const community: StartСommunitiesData = {
-                type: "group" ,
+                type: "group",
                 communities: group,
                 last_message: "create group",
                 sended_at: Date.now().toString(),
                 is_bot: false,
                 is_muted: false,
                 unread_messages: 1,
-            }
+            };
 
-            addChat(community)
-
+            addChat(community);
+            setCreateStatus('success');
             props.onClose();
         } catch (error) {
             Alert.alert("Error", `Failed to create group: ${error instanceof Error ? error.message : String(error)}`);
         } finally {
             setIsCreatingGroup(false);
+            setCreateStatus('idle');
+        }
+    };
+
+    // Заглушка — замените на реальный вызов API создания личного чата.
+    const handleCreatePersonalChat = async () => {
+        if (!personalChatName.trim()) {
+            Alert.alert("Error", "Please enter chat name");
+            return;
+        }
+        if (!personalChatUserId.trim()) {
+            Alert.alert("Error", "Please enter user ID");
+            return;
+        }
+
+        setIsCreatingPersonalChat(true);
+        setCreateStatus('pending');
+        try {
+            // TODO: реализовать создание личного чата
+            // const chat = await props.createPersonalChat({ ... });
+            throw new Error("Personal chat creation is not implemented yet");
+        } catch (error) {
+            Alert.alert("Error", `Failed to create personal chat: ${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+            setIsCreatingPersonalChat(false);
+            setCreateStatus('idle');
         }
     };
 
     const handleTypeSelect = (type: "channel" | "group" | "personal_chat") => {
+        if (isCreatingChannel || isCreatingGroup || isCreatingPersonalChat) return;
         setSelectCommunityType(type);
         setStep("create");
+    };
+
+    const isBusy = isCreatingChannel || isCreatingGroup || isCreatingPersonalChat;
+
+    const isCreateDisabled =
+        isBusy ||
+        (selectCommunityType === "channel" && (!channelName.trim() || !channelAbout.trim())) ||
+        (selectCommunityType === "group" && !groupName.trim()) ||
+        (selectCommunityType === "personal_chat" && (!personalChatName.trim() || !personalChatUserId.trim()));
+
+    const createButtonLabel =
+        createStatus === 'pending'
+            ? (selectCommunityType === "channel"
+                ? "Создание channel..."
+                : selectCommunityType === "group"
+                ? "Создание group..."
+                : "Создание personal chat...")
+            : (selectCommunityType === "channel"
+                ? "Create Channel"
+                : selectCommunityType === "group"
+                ? "Create Group"
+                : "Create Personal Chat");
+
+    const handleCreate = () => {
+        if (selectCommunityType === "channel") return handleCreateChannel();
+        if (selectCommunityType === "group") return handleCreateGroup();
+        return handleCreatePersonalChat();
     };
 
     return (
@@ -225,11 +284,11 @@ export function CreateCommunity(props: {
                                 </TouchableOpacity>
                             </View>
 
-                            <ScrollView 
+                            <ScrollView
                                 showsVerticalScrollIndicator={false}
                                 contentContainerStyle={styles.scrollContent}
                             >
-                                <TouchableOpacity 
+                                <TouchableOpacity
                                     style={styles.selectCard}
                                     onPress={() => handleTypeSelect("channel")}
                                 >
@@ -245,7 +304,7 @@ export function CreateCommunity(props: {
                                     <Feather name="chevron-right" size={22} color="#6b7280" style={styles.chevronIcon} />
                                 </TouchableOpacity>
 
-                                <TouchableOpacity 
+                                <TouchableOpacity
                                     style={styles.selectCard}
                                     onPress={() => handleTypeSelect("group")}
                                 >
@@ -265,8 +324,8 @@ export function CreateCommunity(props: {
                     ) : (
                         <>
                             <View style={styles.header}>
-                                <TouchableOpacity 
-                                    onPress={() => setStep("select")} 
+                                <TouchableOpacity
+                                    onPress={() => setStep("select")}
                                     style={styles.backButton}
                                 >
                                     <Feather name="arrow-left" size={22} color="#e5e7eb" />
@@ -280,15 +339,18 @@ export function CreateCommunity(props: {
                                             : "Personal chat"
                                     }
                                 </Text>
-                                <TouchableOpacity onPress={() => {
-                                    setStep("select");
-                                    props.onClose();
-                                }} style={styles.closeButton}>
+                                <TouchableOpacity
+                                    onPress={() => {
+                                        setStep("select");
+                                        props.onClose();
+                                    }}
+                                    style={styles.closeButton}
+                                >
                                     <Feather name="x" size={24} color="#8b8f9c" />
                                 </TouchableOpacity>
                             </View>
 
-                            <ScrollView 
+                            <ScrollView
                                 showsVerticalScrollIndicator={false}
                                 contentContainerStyle={styles.scrollContent}
                             >
@@ -321,7 +383,7 @@ export function CreateCommunity(props: {
 
                                             <View style={styles.inputGroup}>
                                                 <Text style={styles.label}>Add Photo</Text>
-                                                <TouchableOpacity 
+                                                <TouchableOpacity
                                                     style={styles.avatarPicker}
                                                     onPress={() => handlePickImage("channel")}
                                                 >
@@ -366,7 +428,7 @@ export function CreateCommunity(props: {
 
                                             <View style={styles.inputGroup}>
                                                 <Text style={styles.label}>Add Photo</Text>
-                                                <TouchableOpacity 
+                                                <TouchableOpacity
                                                     style={styles.avatarPicker}
                                                     onPress={() => handlePickImage("group")}
                                                 >
@@ -422,7 +484,7 @@ export function CreateCommunity(props: {
 
                                             <View style={styles.inputGroup}>
                                                 <Text style={styles.label}>Add Photo</Text>
-                                                <TouchableOpacity 
+                                                <TouchableOpacity
                                                     style={styles.avatarPicker}
                                                     onPress={() => handlePickImage("personal_chat")}
                                                 >
@@ -444,8 +506,8 @@ export function CreateCommunity(props: {
                             </ScrollView>
 
                             <View style={styles.footer}>
-                                <TouchableOpacity 
-                                    style={styles.cancelButton} 
+                                <TouchableOpacity
+                                    style={styles.cancelButton}
                                     onPress={() => {
                                         setStep("select");
                                         props.onClose();
@@ -453,33 +515,26 @@ export function CreateCommunity(props: {
                                 >
                                     <Text style={styles.cancelButtonText}>Cancel</Text>
                                 </TouchableOpacity>
-                                <TouchableOpacity 
+                                <TouchableOpacity
                                     style={[
                                         styles.createButton,
-                                        (selectCommunityType === "channel" && (!channelName.trim() || !channelAbout.trim())) ||
-                                        (selectCommunityType === "group" && !groupName.trim())
-                                            ? styles.createButtonDisabled 
-                                            : styles.createButtonActive
+                                        isCreateDisabled ? styles.createButtonDisabled : styles.createButtonActive,
                                     ]}
-                                    onPress={
-                                        selectCommunityType === "channel"
-                                            ? handleCreateChannel
-                                            : handleCreateGroup
-                                    }
-                                    disabled={
-                                        selectCommunityType === "channel"
-                                            ? (!channelName.trim() || !channelAbout.trim() || isCreatingChannel)
-                                            : selectCommunityType === "group"
-                                            ? !groupName.trim() || isCreatingGroup
-                                            : (!personalChatName.trim() || !personalChatUserId.trim())
-                                    }
+                                    onPress={handleCreate}
+                                    disabled={isCreateDisabled}
                                 >
-                                    <Text style={styles.createButtonText}>
-                                        {selectCommunityType === "channel"
-                                            ? "Create Channel"
-                                            : selectCommunityType === "group"
-                                            ? "Create Group"
-                                            : "Create Personal Chat"}
+                                    {createStatus === 'pending' && (
+                                        <ActivityIndicator
+                                            size="small"
+                                            color="#1a1f26"
+                                            style={styles.buttonLoader}
+                                        />
+                                    )}
+                                    <Text
+                                        style={styles.createButtonText}
+                                        numberOfLines={1}
+                                    >
+                                        {createButtonLabel}
                                     </Text>
                                 </TouchableOpacity>
                             </View>
@@ -488,7 +543,7 @@ export function CreateCommunity(props: {
                 </View>
             </View>
         </Modal>
-    )
+    );
 }
 
 const styles = StyleSheet.create({
@@ -707,14 +762,18 @@ const styles = StyleSheet.create({
     cancelButtonText: {
         color: '#8b8f9c',
         fontSize: 15,
-        fontWeight: '500',
+        fontWeight: '100',
         fontFamily: 'MyCustomFont',
     },
     createButton: {
         flex: 1.5,
         paddingVertical: 14,
+        paddingHorizontal: 12,
         borderRadius: 12,
         alignItems: 'center',
+        justifyContent: 'center',
+        flexDirection: 'row',
+        gap: 8,
     },
     createButtonActive: {
         backgroundColor: '#4ecdc4',
@@ -728,5 +787,9 @@ const styles = StyleSheet.create({
         fontWeight: '600',
         fontFamily: 'MyCustomFont',
         letterSpacing: 0.3,
+        flexShrink: 1,
+    },
+    buttonLoader: {
+        // небольшой отступ уже задан через gap в createButton
     },
 });

@@ -1,15 +1,21 @@
 import { baseMessengerUrl } from "@/constants/baseurls";
 import { ClearMessage, LinkPreviewResponse, Message } from "@/dto/messages";
-import { formirateHeader } from "@/utils/seed/formirateHeaders";
 import { apiFetch } from "@/utils/seed/apiClient";
+import { formirateHeader } from "@/utils/seed/formirateHeaders";
+import { refreshTokens } from "./sso";
 
 export async function getMessages(chat_id: string) {
     const { headers } = await formirateHeader("application/json")
 
-    const response = await apiFetch(baseMessengerUrl + `messages/${chat_id}`, {
+    const response = await apiFetch(baseMessengerUrl + `ws/messages/${chat_id}`, {
         method: "GET",
         headers,
     })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await getMessages(chat_id);
+    }
 
     return await response.json() as Message[];
 }
@@ -23,6 +29,11 @@ export async function clearChat(body: ClearMessage) {
         body: JSON.stringify(body)
     })
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await clearChat(body);
+    }
+
     return await response.json() as {chat_id: string};
 }
 
@@ -33,6 +44,11 @@ export async function previewLink(link: string) {
         method: "GET",
         headers,
     })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await previewLink(link);
+    }
 
     return await response.json() as LinkPreviewResponse;
 }

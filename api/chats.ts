@@ -1,7 +1,9 @@
 import { baseMessengerUrl } from "@/constants/baseurls";
 import { StartСommunitiesData } from "@/dto/chats";
-import { formirateHeader } from "@/utils/seed/formirateHeaders";
+import { getToken } from "@/tokens/tokenStorage";
 import { apiFetch } from "@/utils/seed/apiClient";
+import { formirateHeader } from "@/utils/seed/formirateHeaders";
+import { refreshTokens } from "./sso";
 
 export async function GetStartMyChats() {
     try {
@@ -46,8 +48,24 @@ export async function GetStartMyChats() {
                 body: errorBody,
             });
 
+            if (response.status === 403) {
+                const authError = new Error(
+                    `GET v1/chats/me failed with status ${response.status} ${response.statusText}`
+                ) as Error & { status?: number; redirectTo?: string };
+
+                authError.status = response.status;
+                authError.redirectTo = "/login";
+
+                throw authError;
+            }
+
+            if (response.status === 401 && getToken("refresh_token") !== undefined) {
+                await refreshTokens();
+                return await GetStartMyChats();
+            }
+
             // 400 (и 401) — повод отправить пользователя на логин
-            if (response.status === 400 || response.status === 401) {
+            if (response.status === 400) {
                 const authError = new Error(
                     `GET v1/chats/me failed with status ${response.status} ${response.statusText}`
                 ) as Error & { status?: number; redirectTo?: string };

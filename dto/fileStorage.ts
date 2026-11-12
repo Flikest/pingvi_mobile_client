@@ -1,6 +1,7 @@
 export type FileStatus = {
-	dilename: string 
+	filename: string 
 	status: string 
+	url: string
 	bucket: string 
 	error: string 
 }
@@ -21,7 +22,7 @@ export type DeleteRequest = {
 export type FileUploadProgress = {
 	index: number
 	fileName: string
-	progress: number   // 0..100
+	progress: number
 	loaded: number
 	total: number
 }

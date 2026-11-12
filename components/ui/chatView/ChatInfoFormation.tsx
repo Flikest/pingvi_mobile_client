@@ -18,10 +18,12 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { getUserById } from '@/api/sso';
 import { Channel, ChannelMember } from '@/dto/channels';
 import { Group, GroupMember } from '@/dto/group';
 import { PersonalChat } from '@/dto/personalChat';
 import { User } from '@/dto/sso';
+import { useUserPresence } from '@/store/useUserPresence';
 import { formatMessageTime } from '../../../shared/timeFormat';
 import { useChannelMembers } from '../../../store/useChannelMembers';
 import { useUsersInChat } from '../../../store/useUsersInChat';
@@ -45,7 +47,7 @@ interface ChatInfoFormationProps {
     onlineCount?: number;
     onGoToChat?: () => void;
     onUserPress?: (userId: string) => void;
-    otherUser?: User | null;
+    otherUser?: PersonalChat | ChannelMember | GroupMember;
 }
 
 interface DisplayUser {
@@ -72,7 +74,7 @@ export function ChatInfoFormation({
     onlineCount = 0,
     onGoToChat,
     onUserPress,
-    otherUser: propOtherUser,
+    otherUser,
 }: ChatInfoFormationProps) {
     const insets = useSafeAreaInsets();
     const scrollY = useRef(new Animated.Value(0)).current;
@@ -83,7 +85,14 @@ export function ChatInfoFormation({
     
     const getMemberRole = useChannelMembers((state) => state.getMemberRole);
     const members = useChannelMembers((state) => state.members);
-    const usersInChat = useUsersInChat((state) => state.usersInChat);
+    const userPresences = useUserPresence((state) => state.presences)
+    const usersInChat = useUsersInChat((state) => state.membersInChat);
+    const [user, setUser] = useState<User>()
+
+    const fetchUser = async () => {
+        const user = await getUserById(otherUser?.user_id as string)
+        setUser(user)
+    }
 
     // Моковые данные для медиа, файлов и ссылок
     const mediaItems = [
@@ -114,7 +123,7 @@ export function ChatInfoFormation({
         const user = usersInChat.get(userId);
         if (user) {
             return {
-                name: user.name || 'User',
+                name: type === "channel" ? (user as ChannelMember).nickname : (user as GroupMember).name,
                 avatar: user.avatar?.[0] || null
             };
         }
@@ -128,16 +137,18 @@ export function ChatInfoFormation({
     // Обновляем список пользователей при изменении данных
     useEffect(() => {
         updateDisplayUsers();
-    }, [type, propOtherUser, members, usersInChat, visible]);
+    }, [type, otherUser, members, usersInChat, visible]);
 
     const updateDisplayUsers = () => {
         if (type === 'personal_chat') {
-            if (propOtherUser) {
+            if (otherUser) {
+                const user = (otherUser as PersonalChat)
+                const presences = userPresences.get(user.id)?.is_online ? "online" : userPresences.get(user.id)?.last_seen
                 setDisplayUsers([{
-                    id: propOtherUser.id,
-                    name: propOtherUser.name || 'User',
-                    avatar: propOtherUser.avatar?.[0] || null,
-                    last_time_entered: propOtherUser.last_time_entered
+                    id: user.id,
+                    name: user.name || 'User',
+                    avatar: user.avatar?.[0] || null,
+                    last_time_entered: presences
                 }]);
             } else {
                 setDisplayUsers([]);
@@ -149,13 +160,13 @@ export function ChatInfoFormation({
             const users: DisplayUser[] = [];
             members.forEach((member) => {
                 const userInfo = getUserInfo(member.user_id);
-                
+                const presences = userPresences.get(member.user_id)?.is_online ? "online" : userPresences.get(member.user_id)?.last_seen
                 const baseUser: DisplayUser = {
                     id: member.user_id,
                     name: userInfo.name,
                     avatar: userInfo.avatar,
                     is_muted: member.is_muted,
-                    last_time_entered: undefined
+                    last_time_entered: presences
                 };
 
                 if ('role_id' in member) {
@@ -166,7 +177,7 @@ export function ChatInfoFormation({
                         role_id: channelMember.role_id
                     });
                 } else {
-                    const groupMember = member as GroupMember;
+                    const groupMember = member;
                     users.push({
                         ...baseUser,
                         is_admin: groupMember.is_admin
@@ -179,11 +190,11 @@ export function ChatInfoFormation({
 
     const getHeaderInfo = () => {
         if (type === 'personal_chat') {
-            const user = propOtherUser;
+            const user = (otherUser as PersonalChat);
             return {
                 name: user?.name || 'User',
                 avatar: user?.avatar?.[0] || null,
-                subtitle: user?.last_time_entered ? `Last seen ${formatMessageTime(user.last_time_entered)}` : 'Online',
+                subtitle: user?.createdAt? `Last seen ${formatMessageTime(user.createdAt)}` : 'Online',
                 isOnline: true,
                 userId: user?.id || ''
             };
@@ -201,7 +212,7 @@ export function ChatInfoFormation({
         const channel = community as Channel;
         return {
             name: channel.name || 'Channel',
-            avatar: channel.icon_url || null,
+            avatar: channel.icon_urls[0] || null,
             subtitle: `${displayUsers.length} members • ${onlineCount} online`,
             isOnline: onlineCount > 0,
             userId: ''
@@ -509,21 +520,10 @@ export function ChatInfoFormation({
     };
 
     const renderFullUserInfo = () => {
-        const user = propOtherUser;
         if (!user || type !== 'personal_chat') return null;
 
         return (
             <View style={styles.userInfoCard}>
-                {user.profile_status && (
-                    <View style={styles.userInfoRow}>
-                        <View style={styles.userInfoIconContainer}>
-                            <Ionicons name="happy-outline" size={18} color="#2a7fff" />
-                        </View>
-                        <Text style={styles.userInfoLabel}>Status</Text>
-                        <Text style={styles.userInfoValue}>{user.profile_status}</Text>
-                    </View>
-                )}
-
                 {user.email && (
                     <View style={styles.userInfoRow}>
                         <View style={styles.userInfoIconContainer}>
@@ -531,16 +531,6 @@ export function ChatInfoFormation({
                         </View>
                         <Text style={styles.userInfoLabel}>Email</Text>
                         <Text style={styles.userInfoValue}>{user.email}</Text>
-                    </View>
-                )}
-
-                {user.phone_number && (
-                    <View style={styles.userInfoRow}>
-                        <View style={styles.userInfoIconContainer}>
-                            <Ionicons name="call-outline" size={18} color="#2a7fff" />
-                        </View>
-                        <Text style={styles.userInfoLabel}>Phone</Text>
-                        <Text style={styles.userInfoValue}>{user.phone_number}</Text>
                     </View>
                 )}
 

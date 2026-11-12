@@ -22,9 +22,7 @@ interface SegmentProps {
     icon: keyof typeof Ionicons.glyphMap;
     isActive: boolean;
     onPress: () => void;
-    /** Сегмент недоступен (DeFi временно отключён) — нажатие не срабатывает */
     disabled?: boolean;
-    /** Текст плашки рядом с заголовком, например "Soon" */
     badge?: string;
 }
 
@@ -78,7 +76,6 @@ const styles = StyleSheet.create({
         zIndex: 1,
     },
 
-    // Трек полностью прозрачный — виден только активный сегмент
     track: {
         flexDirection: "row",
         backgroundColor: "transparent",
@@ -114,7 +111,6 @@ const styles = StyleSheet.create({
         color: "#5a5e6b",
     },
 
-    // Плашка "Soon" у отключённого сегмента
     segmentBadge: {
         fontFamily: "MyCustomFont",
         fontSize: 9,

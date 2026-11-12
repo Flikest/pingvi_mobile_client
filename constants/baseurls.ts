@@ -13,3 +13,5 @@ export const baseSFUUrl = "http://192.168.0.110:8085/v1/"
 export const baseP2PUrl = "http://192.168.0.110:8087/v1/"
 
 export const baseNotificationsUrl = "http://192.168.0.110:8086/v1"
+
+export const baseS3Url = "http://192.168.0.110:9000/"

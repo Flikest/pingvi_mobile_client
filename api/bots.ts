@@ -1,7 +1,8 @@
 import { baseBotsUrl } from "@/constants/baseurls";
 import { Bot, BotResponse, CreateBotRequest } from "@/dto/bots";
-import { formirateHeader } from "@/utils/seed/formirateHeaders";
 import { apiFetch } from "@/utils/seed/apiClient";
+import { formirateHeader } from "@/utils/seed/formirateHeaders";
+import { refreshTokens } from "./sso";
 
 export async function createBot(body:CreateBotRequest) {
     const { headers } = await formirateHeader("application/json");
@@ -11,6 +12,11 @@ export async function createBot(body:CreateBotRequest) {
         headers,
         body: JSON.stringify(body)
     });
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await createBot(body)
+    }
 
     return await response.json() as Bot;
 };
@@ -23,6 +29,11 @@ export async function getMyBots() {
         headers,
     });
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await getMyBots();
+    }
+
     return await response.json() as Bot[]
 }
 
@@ -33,6 +44,11 @@ export async function getBotById(bot_id: string) {
         method: "GET",
         headers,
     });
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await getBotById(bot_id);
+    }
 
     return await response.json() as Bot;
 };
@@ -46,6 +62,11 @@ export async function updateBot(body: Bot) {
         body: JSON.stringify(body)
     });
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await updateBot(body)
+    }
+
     return await response.json() as Bot;
 };
 
@@ -56,6 +77,11 @@ export async function deleteBot(bot_id: string) {
         method: "DELETE",
         headers,
     });
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await deleteBot(bot_id);
+    }
 
     return await response.json() as BotResponse;
 }

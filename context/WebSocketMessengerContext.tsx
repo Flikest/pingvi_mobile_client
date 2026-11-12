@@ -22,9 +22,15 @@ export const WebSocketMessengerProvider = ({ children }: WebSocketProviderProps)
   const ws = useRef<WebSocket | null>(null);
   const reconnectTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reconnectAttempts = useRef(0);
+  const connectingRef = useRef(false);
   const [sessionId, setSessionId] = useState<string>('');
 
   const presence = useUserPresence();
+  // presence — новый объект на каждом рендере (zustand/context без мемоизации),
+  // поэтому держим его в ref: connectWebSocket не должен зависеть от presence,
+  // иначе сокет пересоздаётся на каждый рендер провайдера.
+  const presenceRef = useRef(presence);
+  presenceRef.current = presence;
 
   useEffect(() => {
     const loadSessionId = async () => {
@@ -34,13 +40,23 @@ export const WebSocketMessengerProvider = ({ children }: WebSocketProviderProps)
     loadSessionId();
   }, []);
 
-  const connectWebSocket = useCallback(() => {
+  const connectWebSocket = useCallback((): WebSocket | null => {
     if (!sessionId) {
-      return;
+      return null;
     }
+    // Защита от двойного коннекта (StrictMode / повторный вызов до onopen)
+    if (connectingRef.current) {
+      return null;
+    }
+    connectingRef.current = true;
 
-    // Закрываем существующее соединение если есть
+    // Закрываем существующее соединение если есть — БЕЗ вызова onclose,
+    // чтобы старый сокет не запустил reconnect и не породил второй коннект
     if (ws.current) {
+      ws.current.onopen = null;
+      ws.current.onmessage = null;
+      ws.current.onclose = null;
+      ws.current.onerror = null;
       ws.current.close();
       ws.current = null;
     }
@@ -48,17 +64,26 @@ export const WebSocketMessengerProvider = ({ children }: WebSocketProviderProps)
     const url = `ws://192.168.0.110:8082/v1/ws/${sessionId}`;
     console.log('Connecting to WebSocket:', url);
 
-    ws.current = new WebSocket(url);
+    const socket = new WebSocket(url);
+    ws.current = socket;
 
-    ws.current.onopen = () => {
+    socket.onopen = () => {
+      connectingRef.current = false;
       setIsReady(true);
       reconnectAttempts.current = 0;
       console.log('WS global open');
     };
 
-    ws.current.onmessage = (event) => {
+    socket.onmessage = (event) => {
       const raw = event.data;
       if (typeof raw !== 'string') {
+        // Бинарные фреймы (ping/pong/служебные) не парсим
+        console.log('[WS] non-string frame:', typeof raw);
+        return;
+      }
+
+      // Heartbeat-строки (если сервер шлёт текстом) — молча игнорируем
+      if (raw === 'ping' || raw === 'pong' || raw === 'ok') {
         return;
       }
 
@@ -67,20 +92,20 @@ export const WebSocketMessengerProvider = ({ children }: WebSocketProviderProps)
 
         if (message.Operation === 'user_status' && Array.isArray(message.Statuses)) {
           const statusList = message.Statuses as Statuses[];
-          const next = new Map(presence.presences);
+          const next = new Map(presenceRef.current.presences);
           for (const s of statusList) {
             if (s && s.user_id) {
               next.set(s.user_id, s);
             }
           }
-          presence.setPresenties(next);
-          presence.updateOnlineUsers(statusList.map((s) => s.user_id), true);
+          presenceRef.current.setPresenties(next);
+          presenceRef.current.updateOnlineUsers(statusList.map((s) => s.user_id), true);
           return;
         }
 
         if (message.Operation === 'typing' && Array.isArray(message.Statuses)) {
           const statusList = message.Statuses as Statuses[];
-          const next = new Map(presence.presences);
+          const next = new Map(presenceRef.current.presences);
           for (const s of statusList) {
             if (s && s.user_id) {
               const current = next.get(s.user_id) ?? {
@@ -96,13 +121,13 @@ export const WebSocketMessengerProvider = ({ children }: WebSocketProviderProps)
               });
             }
           }
-          presence.setPresenties(next);
+          presenceRef.current.setPresenties(next);
           return;
         }
 
         if (message.Operation === 'read' && Array.isArray(message.Statuses)) {
           const statusList = message.Statuses as Statuses[];
-          const next = new Map(presence.presences);
+          const next = new Map(presenceRef.current.presences);
           for (const s of statusList) {
             if (s && s.user_id) {
               const current = next.get(s.user_id) ?? {
@@ -118,13 +143,13 @@ export const WebSocketMessengerProvider = ({ children }: WebSocketProviderProps)
               });
             }
           }
-          presence.setPresenties(next);
+          presenceRef.current.setPresenties(next);
           return;
         }
 
         if (message.Operation === 'user_offline' && Array.isArray(message.Statuses)) {
           const statusList = message.Statuses as Statuses[];
-          const next = new Map(presence.presences);
+          const next = new Map(presenceRef.current.presences);
           for (const s of statusList) {
             if (s && s.user_id) {
               const current = next.get(s.user_id) ?? {
@@ -138,16 +163,16 @@ export const WebSocketMessengerProvider = ({ children }: WebSocketProviderProps)
                 ...current,
                 is_online: 'offline',
               });
-              presence.updateOnlineUsers([s.user_id], false);
+              presenceRef.current.updateOnlineUsers([s.user_id], false);
             }
           }
-          presence.setPresenties(next);
+          presenceRef.current.setPresenties(next);
           return;
         }
 
         if (message.Operation === 'user_online' && Array.isArray(message.Statuses)) {
           const statusList = message.Statuses as Statuses[];
-          const next = new Map(presence.presences);
+          const next = new Map(presenceRef.current.presences);
           for (const s of statusList) {
             if (s && s.user_id) {
               const current = next.get(s.user_id) ?? {
@@ -161,23 +186,36 @@ export const WebSocketMessengerProvider = ({ children }: WebSocketProviderProps)
                 ...current,
                 is_online: 'online',
               });
-              presence.updateOnlineUsers([s.user_id], true);
+              presenceRef.current.updateOnlineUsers([s.user_id], true);
             }
           }
-          presence.setPresenties(next);
+          presenceRef.current.setPresenties(next);
           return;
         }
 
         setVal(raw);
       } catch (error) {
-        console.warn('Failed to parse WebSocket message', error);
+        // Сервер прислал не-JSON — логируем содержимое для диагностики
+        console.warn('[WS] parse failed, raw =', raw.slice(0, 300), error);
         setVal(raw);
       }
     };
 
-    ws.current.onclose = () => {
+    socket.onclose = (e) => {
+      connectingRef.current = false;
       setIsReady(false);
-      console.log('WS close');
+      const isCurrent = ws.current === socket;
+      console.log('WS close', {
+        isCurrent,
+        code: e.code,
+        reason: e.reason,
+        wasClean: e.wasClean,
+      });
+
+      // Reconnect только для актуального сокета — «висящие» старые не должны
+      // порождать дополнительные соединения
+      if (!isCurrent) return;
+
       // Автоматическое переподключение с экспоненциальной задержкой
       if (reconnectAttempts.current < 10) {
         const delay = Math.min(1000 * Math.pow(2, reconnectAttempts.current), 30000);
@@ -189,22 +227,39 @@ export const WebSocketMessengerProvider = ({ children }: WebSocketProviderProps)
       }
     };
 
-    ws.current.onerror = (error) => {
-      console.error('WS error:', error);
-      // Соединение закроется автоматически, onclose сработает и инициирует reconnect
+    socket.onerror = () => {
+      // Само событие error не содержит причины — детали придут в onclose
+      console.warn('WS error event (details in onclose)');
     };
-  }, [sessionId, presence]);
+
+    return socket;
+  }, [sessionId]);
 
   useEffect(() => {
-    connectWebSocket();
+    // Локальная ссылка: cleanup закроет именно тот сокет, что создал этот запуск,
+    // даже если StrictMode запустит эффект дважды
+    const created = connectWebSocket();
 
     return () => {
       if (reconnectTimeout.current) {
         clearTimeout(reconnectTimeout.current);
+        reconnectTimeout.current = null;
       }
-      if (ws.current) {
-        ws.current.close();
+      if (created) {
+        created.onopen = null;
+        created.onmessage = null;
+        created.onclose = null;
+        created.onerror = null;
+        try {
+          created.close();
+        } catch {
+          // ignore
+        }
       }
+      if (ws.current === created) {
+        ws.current = null;
+      }
+      connectingRef.current = false;
     };
   }, [connectWebSocket]);
 
@@ -212,7 +267,7 @@ export const WebSocketMessengerProvider = ({ children }: WebSocketProviderProps)
     if (ws.current && ws.current.readyState === WebSocket.OPEN) {
       ws.current.send(JSON.stringify(message));
     } else {
-      console.warn('Невозможно отправить: соединение не готово');
+      console.warn('Невозможно отправить: соединение не готово', message.Operation);
     }
   }, []);
 

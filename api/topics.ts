@@ -1,7 +1,8 @@
 import { baseMessengerUrl } from "@/constants/baseurls";
 import { CreateTopic, DeleteTopic, Topic, UpdateTopic } from "@/dto/topics";
-import { formirateHeader } from "@/utils/seed/formirateHeaders";
 import { apiFetch } from "@/utils/seed/apiClient";
+import { formirateHeader } from "@/utils/seed/formirateHeaders";
+import { refreshTokens } from "./sso";
 
 export async function createTopic(body: CreateTopic) {
     const { headers } = await formirateHeader("application/json")
@@ -11,6 +12,11 @@ export async function createTopic(body: CreateTopic) {
         headers,
         body: JSON.stringify(body)
     })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await createTopic(body);
+    }
 
     return await response.json() as Topic; 
 }
@@ -22,6 +28,11 @@ export async function getAllTopics(channel_id: string) {
         method: "GET",
         headers,
     })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await getAllTopics(channel_id);
+    }
 
     return await response.json() as Topic[];
 }
@@ -35,6 +46,11 @@ export async function updateTopic(body: UpdateTopic) {
         body: JSON.stringify(body)
     })
 
+    if (response.status === 401) {
+        await refreshTokens();
+        return await updateTopic(body);
+    }
+
     return await response.json() as Topic;
 }
 
@@ -46,6 +62,11 @@ export async function deleteTopic(body: DeleteTopic) {
         headers,
         body: JSON.stringify(body)
     })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await deleteTopic(body);
+    }
 
     return await response.json() as string;
 }

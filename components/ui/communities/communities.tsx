@@ -1,3 +1,4 @@
+import { useMessengerWebSocket } from '@/context/WebSocketMessengerContext';
 import { Channel, CreateChannelRequest } from '@/dto/channels';
 import { SearchedChat, StartСommunitiesData } from '@/dto/chats';
 import { CreateGroup, Group } from '@/dto/group';
@@ -15,7 +16,7 @@ dayjs.locale('en');
 const formatMessageTime = (dateString: string) => {
   const date = dayjs(dateString);
   const now = dayjs();
-  
+
   if (date.isSame(now, 'day')) {
     return date.format('HH:mm');
   } else if (date.isSame(now, 'week')) {
@@ -37,35 +38,43 @@ const truncateName = (name: string, maxLength: number = 20) => {
   return name.substring(0, maxLength) + '...';
 };
 
+/** Безопасно берёт первую букву имени (для аватарки-заглушки). */
+const firstLetter = (name?: string | null): string => {
+  if (!name || typeof name !== 'string' || name.length === 0) return '?';
+  return name.charAt(0).toUpperCase();
+};
+
 type FilterType = 'all' | 'personal_chat' | 'group' | 'channel';
 type SortType = 'recent' | 'oldest' | 'alphabetical';
 
 const getCommunityName = (community: StartСommunitiesData): string => {
+  if (!community || !community.communities) return '';
   if (community.type === 'personal_chat') {
     const personalChat = community.communities as PersonalChat;
-    return personalChat.name || '';
+    return personalChat?.name ?? '';
   } else if (community.type === 'group') {
     const group = community.communities as Group;
-    return group.name;
+    return group?.name ?? '';
   } else if (community.type === 'channel') {
     const channel = community.communities as Channel;
-    return channel.name;
+    return channel?.name ?? '';
   }
   return '';
 };
 
 const getCommunityId = (community: StartСommunitiesData): string => {
+  if (!community || !community.communities) return String(Math.random());
   if (community.type === 'personal_chat') {
     const personalChat = community.communities as PersonalChat;
-    return String(personalChat.id || personalChat.user_id);
+    return String(personalChat?.id || personalChat?.user_id || '');
   } else if (community.type === 'group') {
     const group = community.communities as Group;
-    return String(group.id);
+    return String(group?.id ?? '');
   } else if (community.type === 'channel') {
     const channel = community.communities as Channel;
-    return String(channel.id);
+    return String(channel?.id ?? '');
   }
-  return String(community.communities.id || Math.random());
+  return String((community.communities as any)?.id || Math.random());
 };
 
 export function CommunitiesList(props: {
@@ -81,9 +90,13 @@ export function CommunitiesList(props: {
   const [filterType, setFilterType] = useState<FilterType>('all');
   const [sortType, setSortType] = useState<SortType>('recent');
   const [isFilterModalVisible, setIsFilterModalVisible] = useState<boolean>(false);
-  
+
   const buttonAnim = useRef(new Animated.Value(1)).current;
   const searchAnim = useRef(new Animated.Value(1)).current;
+
+  const {isReady, val, sendData, presence} = useMessengerWebSocket()
+
+  console.log(`то что вернул сервер: ${val}`)
 
   const filterByType = (community: StartСommunitiesData) => {
     if (filterType === 'all') return true;
@@ -97,8 +110,8 @@ export function CommunitiesList(props: {
       case 'oldest':
         return dayjs(a.sended_at).unix() - dayjs(b.sended_at).unix();
       case 'alphabetical': {
-        const nameA = getCommunityName(a);
-        const nameB = getCommunityName(b);
+        const nameA = getCommunityName(a) ?? '';
+        const nameB = getCommunityName(b) ?? '';
         return nameA.localeCompare(nameB);
       }
       default:
@@ -114,17 +127,17 @@ export function CommunitiesList(props: {
   const handleScroll = (event: any) => {
     const offsetY = event.nativeEvent.contentOffset.y;
     const isTop = offsetY <= 50;
-    
+
     if (isTop !== isAtTop) {
       setIsAtTop(isTop);
-      
+
       Animated.spring(buttonAnim, {
         toValue: isTop ? 1 : 0,
         useNativeDriver: true,
         tension: 80,
         friction: 8,
       }).start();
-      
+
       Animated.spring(searchAnim, {
         toValue: isTop ? 1 : 0,
         useNativeDriver: true,
@@ -142,13 +155,13 @@ export function CommunitiesList(props: {
 
     if (community.type === 'personal_chat') {
       const personalChat = community.communities as any;
-      avatar = personalChat.avatar?.[0] ?? null;
+      avatar = personalChat?.avatar?.[0] ?? null;
     } else if (community.type === 'group') {
       const group = community.communities as any;
-      avatar = group.avatar_links?.[0] ?? null;
+      avatar = group?.avatar_links?.[0] ?? null;
     } else {
       const channel = community.communities as any;
-      avatar = channel.icon_urls?.[0] ?? null;
+      avatar = channel?.icon_urls?.[0] ?? null;
     }
 
     return {
@@ -201,7 +214,7 @@ export function CommunitiesList(props: {
 
   return (
     <View style={styles.container}>
-      <Animated.View 
+      <Animated.View
         style={[
           styles.searchWrapper,
           {
@@ -225,27 +238,27 @@ export function CommunitiesList(props: {
             activeOpacity={0.7}
             onPress={() => setIsSearchModalVisible(true)}
           >
-            <Feather 
-              name="search" 
-              size={18} 
-              color="#6b7280" 
-              style={styles.searchIcon} 
+            <Feather
+              name="search"
+              size={18}
+              color="#6b7280"
+              style={styles.searchIcon}
             />
             <Text style={styles.searchPlaceholder}>Search communities...</Text>
           </TouchableOpacity>
-          
-          <TouchableOpacity 
+
+          <TouchableOpacity
             style={[
               styles.filterButton,
               getFilterCount() > 0 && styles.filterButtonActive
-            ]} 
+            ]}
             activeOpacity={0.7}
             onPress={() => setIsFilterModalVisible(true)}
           >
-            <Feather 
-              name="filter" 
-              size={20} 
-              color={getFilterCount() > 0 ? '#4ecdc4' : '#ffffff'} 
+            <Feather
+              name="filter"
+              size={20}
+              color={getFilterCount() > 0 ? '#4ecdc4' : '#ffffff'}
             />
             {getFilterCount() > 0 && (
               <View style={styles.filterBadge}>
@@ -256,8 +269,8 @@ export function CommunitiesList(props: {
         </View>
 
         {hasActiveFilters && (
-          <ScrollView 
-            horizontal 
+          <ScrollView
+            horizontal
             showsHorizontalScrollIndicator={false}
             style={styles.filterChipsContainer}
             contentContainerStyle={styles.filterChipsContent}
@@ -265,7 +278,7 @@ export function CommunitiesList(props: {
             {filterType !== 'all' && (
               <View style={styles.filterChip}>
                 <Text style={styles.filterChipText}>Type: {getFilterLabel(filterType)}</Text>
-                <TouchableOpacity 
+                <TouchableOpacity
                   onPress={() => setFilterType('all')}
                   style={styles.filterChipRemove}
                 >
@@ -276,7 +289,7 @@ export function CommunitiesList(props: {
             {sortType !== 'recent' && (
               <View style={styles.filterChip}>
                 <Text style={styles.filterChipText}>Sort: {getSortLabel(sortType)}</Text>
-                <TouchableOpacity 
+                <TouchableOpacity
                   onPress={() => setSortType('recent')}
                   style={styles.filterChipRemove}
                 >
@@ -285,7 +298,7 @@ export function CommunitiesList(props: {
               </View>
             )}
             {hasActiveFilters && (
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={styles.filterChipClear}
                 onPress={() => {
                   setFilterType('all');
@@ -299,7 +312,7 @@ export function CommunitiesList(props: {
         )}
       </Animated.View>
 
-      <ScrollView 
+      <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContent,
@@ -320,7 +333,7 @@ export function CommunitiesList(props: {
           filteredAndSortedCommunities.map((community, index) => {
             const id = getCommunityId(community);
             return (
-              <TouchableOpacity 
+              <TouchableOpacity
                 key={`${community.type}_${id}_${index}`}
                 onPress={() => props.onClick(community)}
                 activeOpacity={0.7}
@@ -332,7 +345,7 @@ export function CommunitiesList(props: {
         )}
       </ScrollView>
 
-      <Animated.View 
+      <Animated.View
         style={[
           styles.floatingButton,
           {
@@ -348,7 +361,7 @@ export function CommunitiesList(props: {
           },
         ]}
       >
-        <TouchableOpacity 
+        <TouchableOpacity
           style={styles.floatingButtonTouch}
           activeOpacity={0.8}
           onPress={() => setIsModalVisible(true)}
@@ -363,7 +376,7 @@ export function CommunitiesList(props: {
         animationType="fade"
         onRequestClose={() => setIsFilterModalVisible(false)}
       >
-        <TouchableOpacity 
+        <TouchableOpacity
           style={styles.modalOverlay}
           activeOpacity={1}
           onPress={() => setIsFilterModalVisible(false)}
@@ -371,7 +384,7 @@ export function CommunitiesList(props: {
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Filters</Text>
-              <TouchableOpacity 
+              <TouchableOpacity
                 onPress={() => setIsFilterModalVisible(false)}
                 style={styles.modalClose}
               >
@@ -431,7 +444,7 @@ export function CommunitiesList(props: {
               </View>
             </View>
 
-            <TouchableOpacity 
+            <TouchableOpacity
               style={styles.resetButton}
               onPress={() => {
                 setFilterType('all');
@@ -465,33 +478,26 @@ export function CommunitiesList(props: {
 function CommunitiesCard(props: {communities: StartСommunitiesData}) {
   const { type, communities, last_message, sended_at, unread_messages } = props.communities;
   const unread = unread_messages || 0;
-  
+
   switch (type) {
     case "personal_chat": {
       const personalChat = communities as PersonalChat;
-      const username = personalChat.name || '';
-      const avatarUrl = personalChat.avatar && personalChat.avatar.length > 0 
+      const username = personalChat?.name || '';
+      const avatarUrl = personalChat?.avatar && personalChat.avatar.length > 0
         ? personalChat.avatar[0]
         : "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS_hkWMCbaE_m72r2zEd7wjFUJWDo7Iuj7-YQ&s";
-      
+
       // Если нет имени, не показываем чат
       if (!username) return null;
-      
+
       return (
         <View style={[styles.cardContainer, unread > 0 && styles.cardContainerUnread]}>
-          {unread > 0 && (
-            <View style={styles.unreadBadgeContainer}>
-              <Text style={styles.unreadBadgeText}>
-                {unread > 99 ? '99+' : unread}
-              </Text>
-            </View>
-          )}
           <View style={styles.cardContent}>
             <View style={styles.avatarContainer}>
               <Image source={{ uri: avatarUrl }} style={styles.avatarCircle} />
               <View style={styles.onlineBadge} />
             </View>
-            
+
             <View style={styles.infoContainer}>
               <View style={styles.headerRow}>
                 <Text style={[styles.username, unread > 0 && styles.usernameUnread]} numberOfLines={1}>
@@ -499,106 +505,120 @@ function CommunitiesCard(props: {communities: StartСommunitiesData}) {
                 </Text>
                 <Text style={styles.time}>{formatMessageTime(sended_at)}</Text>
               </View>
-              
+
               <Text style={[styles.lastMessage, unread > 0 && styles.lastMessageUnread]} numberOfLines={1}>
                 {truncateMessage(last_message)}
               </Text>
             </View>
+
+            {unread > 0 && (
+              <View style={styles.unreadBadge}>
+                <Text style={styles.unreadBadgeText}>
+                  {unread > 99 ? '99+' : unread}
+                </Text>
+              </View>
+            )}
           </View>
         </View>
       );
     }
-    
+
     case "group": {
       const group = communities as Group;
-      
+      const groupName = group?.name ?? '';
+      const groupAvatar = group?.avatar_links?.[0] ?? '';
+
       return (
         <View style={[styles.cardContainer, unread > 0 && styles.cardContainerUnread]}>
-          {unread > 0 && (
-            <View style={styles.unreadBadgeContainer}>
-              <Text style={styles.unreadBadgeText}>
-                {unread > 99 ? '99+' : unread}
-              </Text>
-            </View>
-          )}
           <View style={styles.cardContent}>
             <View style={styles.avatarContainer}>
-              {group.avatar_links && group.avatar_links.length > 0 && group.avatar_links[0].startsWith('http') ? (
-                <Image source={{ uri: group.avatar_links[0] }} style={styles.avatarCircle} />
+              {groupAvatar && groupAvatar.startsWith('http') ? (
+                <Image source={{ uri: groupAvatar }} style={styles.avatarCircle} />
               ) : (
                 <View style={styles.avatarPlaceholderCircle}>
                   <Text style={styles.avatarPlaceholderText}>
-                    {group.name.charAt(0).toUpperCase()}
+                    {firstLetter(groupName)}
                   </Text>
                 </View>
               )}
             </View>
-            
+
             <View style={styles.infoContainer}>
               <View style={styles.headerRow}>
                 <Text style={[styles.username, unread > 0 && styles.usernameUnread]} numberOfLines={1}>
-                  {truncateName(group.name)}
+                  {truncateName(groupName)}
                 </Text>
                 <Text style={styles.time}>{formatMessageTime(sended_at)}</Text>
               </View>
-              
+
               <Text style={[styles.lastMessage, unread > 0 && styles.lastMessageUnread]} numberOfLines={1}>
                 {truncateMessage(last_message)}
               </Text>
             </View>
+
+            {unread > 0 && (
+              <View style={styles.unreadBadge}>
+                <Text style={styles.unreadBadgeText}>
+                  {unread > 99 ? '99+' : unread}
+                </Text>
+              </View>
+            )}
           </View>
         </View>
       );
     }
-    
+
     case "channel": {
       const channel = communities as Channel;
-      
+      const channelName = channel?.name ?? '';
+      const channelIcon = channel?.icon_urls?.[0] ?? '';
+
       return (
         <View style={[styles.cardContainer, unread > 0 && styles.cardContainerUnread]}>
-          {unread > 0 && (
-            <View style={styles.unreadBadgeContainer}>
-              <Text style={styles.unreadBadgeText}>
-                {unread > 99 ? '99+' : unread}
-              </Text>
-            </View>
-          )}
           <View style={styles.cardContent}>
             <View style={styles.avatarContainer}>
-              {channel.icon_urls && channel.icon_urls.length > 0 && channel.icon_urls[0].startsWith('http') ? (
-                <Image source={{ uri: channel.icon_urls[0] }} style={styles.avatarSquare} />
+              {channelIcon && channelIcon.startsWith('http') ? (
+                <Image source={{ uri: channelIcon }} style={styles.avatarSquare} />
               ) : (
                 <View style={styles.avatarPlaceholderSquare}>
                   <Text style={styles.avatarPlaceholderText}>
-                    {channel.name.charAt(0).toUpperCase()}
+                    {firstLetter(channelName)}
                   </Text>
                 </View>
               )}
             </View>
-            
+
             <View style={styles.infoContainer}>
               <View style={styles.headerRow}>
                 <Text style={[styles.username, unread > 0 && styles.usernameUnread]} numberOfLines={1}>
-                  {truncateName(channel.name)}
+                  {truncateName(channelName)}
                 </Text>
                 <Text style={styles.time}>{formatMessageTime(sended_at)}</Text>
               </View>
-              
+
               <Text style={[styles.lastMessage, unread > 0 && styles.lastMessageUnread]} numberOfLines={1}>
                 {truncateMessage(last_message)}
               </Text>
-              
-              {channel.description && (
+
+              {channel?.description && (
                 <Text style={styles.channelDescription} numberOfLines={1}>
                   {truncateMessage(channel.description, 35)}
                 </Text>
               )}
             </View>
+
+            {unread > 0 && (
+              <View style={styles.unreadBadge}>
+                <Text style={styles.unreadBadgeText}>
+                  {unread > 99 ? '99+' : unread}
+                </Text>
+              </View>
+            )}
           </View>
         </View>
       );
     }
-    
+
     default:
       return null;
   }
@@ -609,7 +629,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#0a0c10',
   },
-  
+
   searchWrapper: {
     position: 'absolute',
     top: 0,
@@ -620,7 +640,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     paddingTop: 8,
   },
-  
+
   searchContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -628,7 +648,7 @@ const styles = StyleSheet.create({
     paddingBottom: 6,
     gap: 10,
   },
-  
+
   searchInputWrapper: {
     flex: 1,
     flexDirection: 'row',
@@ -645,18 +665,18 @@ const styles = StyleSheet.create({
     shadowRadius: 0,
     elevation: 0,
   },
-  
+
   searchIcon: {
     marginRight: 10,
   },
-  
+
   searchPlaceholder: {
     flex: 1,
     fontSize: 15,
     fontFamily: 'MyCustomFont',
     color: '#6b7280',
   },
-  
+
   filterButton: {
     width: 44,
     height: 44,
@@ -666,11 +686,11 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
     position: 'relative',
   },
-  
+
   filterButtonActive: {
     backgroundColor: 'rgba(78, 205, 196, 0.1)',
   },
-  
+
   filterBadge: {
     position: 'absolute',
     top: 2,
@@ -683,24 +703,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 3,
   },
-  
+
   filterBadgeText: {
     color: '#0a0c10',
     fontSize: 8,
     fontWeight: '700',
   },
-  
+
   filterChipsContainer: {
     maxHeight: 30,
     marginBottom: 4,
   },
-  
+
   filterChipsContent: {
     paddingHorizontal: 16,
     gap: 6,
     paddingBottom: 4,
   },
-  
+
   filterChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -712,37 +732,37 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(78, 205, 196, 0.3)',
     height: 26,
   },
-  
+
   filterChipText: {
     color: '#4ecdc4',
     fontSize: 11,
     fontFamily: 'MyCustomFont',
     marginRight: 3,
   },
-  
+
   filterChipRemove: {
     padding: 2,
     marginLeft: 2,
   },
-  
+
   filterChipClear: {
     paddingHorizontal: 10,
     paddingVertical: 3,
     height: 26,
     justifyContent: 'center',
   },
-  
+
   filterChipClearText: {
     color: '#6b7280',
     fontSize: 11,
     fontFamily: 'MyCustomFont',
   },
-  
+
   scrollContent: {
     paddingHorizontal: 16,
     paddingBottom: 20,
   },
-  
+
   cardContainer: {
     position: 'relative',
     marginBottom: 10,
@@ -764,30 +784,6 @@ const styles = StyleSheet.create({
     borderColor: '#4ecdc4',
   },
 
-  unreadBadgeContainer: {
-    position: 'absolute',
-    top: 10,
-    right: 12,
-    zIndex: 2,
-  },
-
-  unreadBadge: {
-    minWidth: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#4ecdc4',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 6,
-  },
-
-  unreadBadgeText: {
-    color: '#0a0c10',
-    fontFamily: 'MyCustomFont',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-
   usernameUnread: {
     fontWeight: '700',
     color: '#ffffff',
@@ -803,20 +799,20 @@ const styles = StyleSheet.create({
     padding: 14,
     minHeight: 72,
   },
-  
+
   avatarContainer: {
     position: 'relative',
     marginRight: 12,
     flexShrink: 0,
   },
-  
+
   avatarCircle: {
     width: 48,
     height: 48,
     borderRadius: 24,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
   },
-  
+
   avatarPlaceholderCircle: {
     width: 48,
     height: 48,
@@ -825,14 +821,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  
+
   avatarSquare: {
     width: 48,
     height: 48,
     borderRadius: 10,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
   },
-  
+
   avatarPlaceholderSquare: {
     width: 48,
     height: 48,
@@ -841,13 +837,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  
+
   avatarPlaceholderText: {
     fontSize: 20,
     fontWeight: '600',
     color: '#0a0c10',
   },
-  
+
   onlineBadge: {
     position: 'absolute',
     bottom: 1,
@@ -859,19 +855,19 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: '#14181f',
   },
-  
+
   infoContainer: {
     flex: 1,
     minWidth: 0,
   },
-  
+
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 3,
   },
-  
+
   username: {
     fontSize: 15,
     fontFamily: 'MyCustomFont',
@@ -880,48 +876,76 @@ const styles = StyleSheet.create({
     flex: 1,
     marginRight: 8,
   },
-  
+
   time: {
     fontSize: 11,
     fontFamily: 'MyCustomFont',
     color: '#6b7280',
     flexShrink: 0,
   },
-  
+
   lastMessage: {
     fontSize: 13,
     fontFamily: 'MyCustomFont',
     color: '#8b8f9c',
     lineHeight: 17,
   },
-  
+
   channelDescription: {
     fontSize: 11,
     fontFamily: 'MyCustomFont',
     color: '#5a5f6e',
     marginTop: 2,
   },
-  
+
+  // Заметный счётчик непрочитанных по центру правого края
+  unreadBadge: {
+    alignSelf: 'center',
+    marginLeft: 10,
+    zIndex: 3,
+    minWidth: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#4ecdc4',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    shadowColor: '#4ecdc4',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.55,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+
+  unreadBadgeText: {
+    color: '#0a0c10',
+    fontFamily: 'MyCustomFont',
+    fontSize: 12,
+    fontWeight: '700',
+    lineHeight: 14,
+    textAlign: 'center',
+  },
+
   emptyContainer: {
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 60,
     gap: 10,
   },
-  
+
   emptyText: {
     fontSize: 16,
     fontFamily: 'MyCustomFont',
     color: '#6b7280',
   },
-  
+
   emptySubText: {
     fontSize: 13,
     fontFamily: 'MyCustomFont',
     color: '#4a4f5e',
     textAlign: 'center',
   },
-  
+
   floatingButton: {
     position: 'absolute',
     bottom: 40,
@@ -939,7 +963,7 @@ const styles = StyleSheet.create({
     shadowRadius: 5,
     elevation: 6,
   },
-  
+
   floatingButtonTouch: {
     width: 52,
     height: 52,
@@ -947,7 +971,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  
+
   floatingButtonText: {
     fontSize: 30,
     color: '#0a0c10',
@@ -962,7 +986,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 20,
   },
-  
+
   modalContent: {
     backgroundColor: '#14181f',
     borderRadius: 18,
@@ -972,29 +996,29 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.05)',
   },
-  
+
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 18,
   },
-  
+
   modalTitle: {
     fontSize: 20,
     fontFamily: 'MyCustomFont',
     color: '#ffffff',
     fontWeight: '600',
   },
-  
+
   modalClose: {
     padding: 4,
   },
-  
+
   modalSection: {
     marginBottom: 18,
   },
-  
+
   modalSectionTitle: {
     fontSize: 12,
     fontFamily: 'MyCustomFont',
@@ -1003,11 +1027,11 @@ const styles = StyleSheet.create({
     letterSpacing: 0.3,
     textTransform: 'uppercase',
   },
-  
+
   filterOptions: {
     gap: 6,
   },
-  
+
   filterOption: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1019,22 +1043,22 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.05)',
   },
-  
+
   filterOptionActive: {
     borderColor: '#4ecdc4',
     backgroundColor: 'rgba(78, 205, 196, 0.1)',
   },
-  
+
   filterOptionText: {
     fontSize: 14,
     fontFamily: 'MyCustomFont',
     color: '#8b8f9c',
   },
-  
+
   filterOptionTextActive: {
     color: '#ffffff',
   },
-  
+
   resetButton: {
     marginTop: 6,
     paddingVertical: 10,
@@ -1042,7 +1066,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: 'rgba(255, 255, 255, 0.03)',
   },
-  
+
   resetButtonText: {
     fontSize: 13,
     fontFamily: 'MyCustomFont',
