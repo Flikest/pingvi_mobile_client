@@ -45,6 +45,7 @@ export const BurgerMenuChat = ({
             case "group":
                 return [
                     { icon: "search-outline", label: "Search", action: onSearch || (() => {}) },
+                    { icon: "settings-outline", label: "Settings", action: onSettings || (() => {}) },
                     { icon: "trash-outline", label: "Clear Chat", action: onClearChat || (() => {}) },
                 ];
             case "personal_chat":

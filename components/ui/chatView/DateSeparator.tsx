@@ -2,8 +2,22 @@ import dayjs from "dayjs";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 
-export const DateSeparator = ({ date }: { date: string }) => {
-    const formattedDate = dayjs(Number(date)).format('D MMMM YYYY');
+export const DateSeparator = ({ date }: { date: string | number }) => {
+    if (!date) return null;
+
+    // Проверяем, состоит ли значение только из цифр (Unix timestamp)
+    const isNumeric = !isNaN(Number(date)) && String(date).trim() !== '';
+    
+    // Если это число, берем его, иначе передаем строку напрямую в dayjs
+    const parsedDate = isNumeric ? dayjs(Number(date)) : dayjs(date);
+
+    // Защита от битых дат, чтобы не выводить "Invalid Date" в интерфейс
+    if (!parsedDate.isValid()) {
+        console.warn('Некорректный формат даты в DateSeparator:', date);
+        return null;
+    }
+
+    const formattedDate = parsedDate.format('D MMMM YYYY');
     const today = dayjs().format('D MMMM YYYY');
     const yesterday = dayjs().subtract(1, 'day').format('D MMMM YYYY');
 
@@ -22,6 +36,7 @@ export const DateSeparator = ({ date }: { date: string }) => {
         </View>
     );
 };
+
 
 const styles = StyleSheet.create({
     dateSeparatorContainer: {

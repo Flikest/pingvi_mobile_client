@@ -10,6 +10,10 @@ export type StartСommunitiesData = {
 	is_bot: boolean
 	is_muted: boolean
 	unread_messages: number
+
+	last_message_topic_id?: string;
+	last_message_is_system?: boolean;
+	last_message_username?: string;
 }
 
 /**

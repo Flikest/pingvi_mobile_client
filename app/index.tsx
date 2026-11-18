@@ -1,16 +1,17 @@
 import { createChannel } from "@/api/channels";
-import { GetStartMyChats } from "@/api/chats";
+import { GetStartMyChats, getCachedStartСommunitiesSnapshot, setCachedStartСommunitiesSnapshot } from "@/api/chats";
 import { createGroup } from "@/api/groups";
 import { ActionModal, modalType } from "@/components/ui/modals/ActionModal";
 import { WebSocketMessengerProvider } from "@/context/WebSocketMessengerContext";
 import { Channel, CreateChannelRequest } from "@/dto/channels";
 import { CreateGroup, Group } from "@/dto/group";
+import { useMessengerSubscription } from "@/hooks/useMessengerSubscription";
 import '@/polyfills';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { useFonts } from "expo-font";
 import { linkTo } from "expo-router/build/global-state/routing";
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Platform, Text, View } from "react-native";
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-get-random-values';
@@ -39,16 +40,49 @@ export const TapBarTypeConfig: Record<TapBarType, {chapter: () => React.ReactNod
     [TapBarType.COUNTRY_INFO]: { chapter: InflationMap },
 };
 
+/**
+ * Глобальный подписчик на WS. Живёт внутри WebSocketMessengerProvider
+ * и обновляет стор независимо от того, какой экран смонтирован.
+ */
+const GlobalMessengerSubscriber = () => {
+  const applyIncomingMessage = useStartMyChatsStore((s) => s.applyIncomingMessage);
+
+  useMessengerSubscription((_raw, parsed) => {
+  if (!parsed) return;
+
+  // create_group / create_channel — событие создания, текста в нём нет
+  if (parsed.operation !== "send" && parsed.operation !== "update") return;
+
+  const msg = parsed.message;
+  if (!msg?.chat_id || !msg.message) return;
+
+  applyIncomingMessage(msg.chat_id, {
+    last_message: msg.message,
+    sended_at: msg.created_at,
+    incrementUnread: !msg.is_my && !msg.is_system,
+  });
+});
+
+
+  return null;
+};
+
 const App = () => {
   const [fontsLoaded, fontError] = useFonts({
     "MyCustomFont": require("@/assets/fonts/Eitai.otf") 
   });
 
-  const { chats, loading, setChats, setLoading, setError, updateChat } = useStartMyChatsStore();
+  const { chats, loading, setChats, setLoading, setError, updateChat, setActiveChatId } = useStartMyChatsStore();
   const [currentChatId, setCurrentChatId] = useState<string>("main");
   const [currentChatData, setCurrentChatData] = useState<StartСommunitiesData | null>(null);
-
   const [showActionModal, setShowActionModal] = useState(false);
+
+  const chatsMap = useMemo<Record<string, StartСommunitiesData>>(() => {
+    return chats.reduce((acc, chat) => {
+      acc[getChatId(chat)] = chat;
+      return acc;
+    }, {} as Record<string, StartСommunitiesData>);
+  }, [chats]);
 
   useEffect(() => {
     if (Platform.OS === 'android') {
@@ -57,40 +91,62 @@ const App = () => {
   }, [])
 
   useEffect(() => {
-    fetchChats();
-  }, []);
-
-  useEffect(() => {
     if (fontsLoaded || fontError) {
       SplashScreen.hideAsync().catch(() => {});
     }
   }, [fontsLoaded, fontError]);
 
-  const fetchChats = async () => {
-    try {
-      setLoading(true);
-      const communities = await GetStartMyChats();
-      if (communities === null) {
-        setChats([])
-      } else {
-        setChats(communities);
-      }
-      console.log("чаты полученны вот результаты: ", communities)
+  useEffect(() => {
+    let isMounted = true;
 
-    } catch (error) {
-      console.error(error);
-    
-      const redirectTo = (error as { redirectTo?: string })?.redirectTo;
-      if (redirectTo) {
-        linkTo('/login');
-        return;
+    const init = async () => {
+      try {
+        const local = await getCachedStartСommunitiesSnapshot();
+
+        if (local && isMounted) {
+          setChats(local);
+          console.log("✅ Кэш загружен, отображаем данные без запроса");
+        }
+
+        setLoading(true);
+        try {
+          const communities = await GetStartMyChats();
+          if (communities === null) {
+            setChats([]);
+          } else {
+            setChats(communities);
+            if (isMounted) {
+              setCachedStartСommunitiesSnapshot(communities);
+            }
+          }
+        } catch (error) {
+          console.error(error);
+
+          const redirectTo = (error as { redirectTo?: string })?.redirectTo;
+          if (redirectTo) {
+            linkTo('/login');
+            return;
+          }
+
+          setError(String(error));
+        } finally {
+          if (isMounted) {
+            setLoading(false);
+          }
+        }
+      } finally {
+        if (isMounted) {
+          console.log("🚀 init done");
+        }
       }
-    
-      setError(String(error));
-    } finally {
-      setLoading(false);
     }
-  };
+
+    init();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const createChannelCommunity = (body: CreateChannelRequest): Promise<Channel> => {
     return createChannel(body)
@@ -99,13 +155,17 @@ const App = () => {
   const createGroupCommunity = (body: CreateGroup): Promise<Group> => {
     return createGroup(body)
   }
+
   const handleCommunityClick = (community: StartСommunitiesData) => {
-    updateChat(getChatId(community), { unread_messages: 0 });
+    const id = getChatId(community);
+    updateChat(id, { unread_messages: 0 });
+    setActiveChatId(id);
     setCurrentChatData(community);
     setCurrentChatId(community.communities.id);
   };
 
   const handleBack = () => {
+    setActiveChatId(null);
     setCurrentChatId("main");
     setCurrentChatData(null);
   };
@@ -121,10 +181,11 @@ const App = () => {
       </SafeAreaView>
     );
   }
-  
+
   return (
     <SafeAreaProvider>
       <WebSocketMessengerProvider>
+        <GlobalMessengerSubscriber />
         <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#0a0c10' }}>
           <View style={{ flex: 1, backgroundColor: '#0a0c10' }}>
 
@@ -139,7 +200,7 @@ const App = () => {
                 />
               ) : (
                 <CommunitiesList 
-                  communities={chats} 
+                  communities={chatsMap} 
                   onClick={handleCommunityClick} 
                   createChannel={createChannelCommunity}
                   createGroup={createGroupCommunity}

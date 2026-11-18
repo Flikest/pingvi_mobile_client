@@ -1,9 +1,12 @@
-import { useMessengerWebSocket } from '@/context/WebSocketMessengerContext';
 import { Channel, CreateChannelRequest } from '@/dto/channels';
 import { SearchedChat, StartСommunitiesData } from '@/dto/chats';
 import { CreateGroup, Group } from '@/dto/group';
+import { Block } from '@/dto/messenger';
 import { PersonalChat } from '@/dto/personalChat';
+import { useUserPresence } from '@/store/useUserPresence';
 import Feather from '@expo/vector-icons/Feather';
+
+import { Message } from '@/dto/messages';
 import dayjs from "dayjs";
 import 'dayjs/locale/ru';
 import { useMemo, useRef, useState } from "react";
@@ -26,10 +29,41 @@ const formatMessageTime = (dateString: string) => {
   }
 };
 
-const truncateMessage = (message: string, maxLength: number = 45) => {
-  if (!message) return "No messages yet";
-  if (message.length <= maxLength) return message;
-  return message.substring(0, maxLength) + '...';
+const truncateMessage = (rawMessage: string, maxLength: number = 45): string => {
+  if (!rawMessage) {
+    return "No messages yet";
+  }
+
+  let blocks: Block[] | null = null;
+  try {
+    const parsed = JSON.parse(rawMessage);
+    if (Array.isArray(parsed)) {
+      blocks = parsed as Block[];
+    }
+  } catch {
+
+  }
+
+  if (!blocks) {
+    if (rawMessage.length <= maxLength) return rawMessage;
+    return `${rawMessage.substring(0, maxLength)}...`;
+  }
+
+  const firstBlock = blocks[0];
+  if (!firstBlock) {
+    return "No messages yet";
+  }
+
+  if (firstBlock.type !== "text") {
+    return firstBlock.type;
+  }
+
+  const text = firstBlock.message ?? "";
+  if (text.length <= maxLength) {
+    return text;
+  }
+
+  return `${text.substring(0, maxLength)}...`;
 };
 
 const truncateName = (name: string, maxLength: number = 20) => {
@@ -38,7 +72,6 @@ const truncateName = (name: string, maxLength: number = 20) => {
   return name.substring(0, maxLength) + '...';
 };
 
-/** Безопасно берёт первую букву имени (для аватарки-заглушки). */
 const firstLetter = (name?: string | null): string => {
   if (!name || typeof name !== 'string' || name.length === 0) return '?';
   return name.charAt(0).toUpperCase();
@@ -77,12 +110,209 @@ const getCommunityId = (community: StartСommunitiesData): string => {
   return String((community.communities as any)?.id || Math.random());
 };
 
+const OnlineBadge = ({ userId }: { userId: string }) => {
+  const isOnline = useUserPresence((s) => (userId ? s.onlineUsers.has(userId) : false));
+  if (!isOnline) return null;
+  return <View style={styles.onlineBadge} />;
+};
+
+const UnreadBadge = ({ unread }: { unread: number }) => {
+  if (unread <= 0) return null;
+  return (
+    <View style={styles.unreadBadge}>
+      <Text style={styles.unreadBadgeText}>{unread > 99 ? '99+' : unread}</Text>
+    </View>
+  );
+};
+
+const PersonalChatCard = ({ community }: { community: StartСommunitiesData }) => {
+  const { last_message, sended_at, unread_messages } = community;
+  const unread = unread_messages || 0;
+  const personalChat = community.communities as PersonalChat;
+  const username = personalChat?.name || '';
+  const avatarUrl =
+    personalChat?.avatar && personalChat.avatar.length > 0
+      ? personalChat.avatar[0]
+      : 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS_hkWMCbaE_m72r2zEd7wjFUJWDo7Iuj7-YQ&s';
+
+  if (!username) return null;
+
+  return (
+    <View style={[styles.cardContainer, unread > 0 && styles.cardContainerUnread]}>
+      <View style={styles.cardContent}>
+        <View style={styles.avatarContainer}>
+          <Image source={{ uri: avatarUrl }} style={styles.avatarCircle} />
+          <OnlineBadge userId={personalChat?.user_id ?? ''} />
+        </View>
+
+        <View style={styles.infoContainer}>
+          <View style={styles.headerRow}>
+            <Text style={[styles.username, unread > 0 && styles.usernameUnread]} numberOfLines={1}>
+              {truncateName(username)}
+            </Text>
+            <Text style={styles.time}>{formatMessageTime(sended_at)}</Text>
+          </View>
+
+          <Text style={[styles.lastMessage, unread > 0 && styles.lastMessageUnread]} numberOfLines={1}>
+            {truncateMessage(last_message)}
+          </Text>
+        </View>
+
+        <UnreadBadge unread={unread} />
+      </View>
+    </View>
+  );
+};
+
+const GroupCard = ({ community }: { community: StartСommunitiesData }) => {
+  const { last_message, sended_at, unread_messages } = community;
+  const unread = unread_messages || 0;
+  const group = community.communities as Group;
+  const groupName = group?.name ?? '';
+  const groupAvatar = group?.avatar_links?.[0] ?? '';
+
+  return (
+    <View style={[styles.cardContainer, unread > 0 && styles.cardContainerUnread]}>
+      <View style={styles.cardContent}>
+        <View style={styles.avatarContainer}>
+          {groupAvatar && groupAvatar.startsWith('http') ? (
+            <Image source={{ uri: groupAvatar }} style={styles.avatarCircle} />
+          ) : (
+            <View style={styles.avatarPlaceholderCircle}>
+              <Text style={styles.avatarPlaceholderText}>{firstLetter(groupName)}</Text>
+            </View>
+          )}
+        </View>
+
+        <View style={styles.infoContainer}>
+          <View style={styles.headerRow}>
+            <Text style={[styles.username, unread > 0 && styles.usernameUnread]} numberOfLines={1}>
+              {truncateName(groupName)}
+            </Text>
+            <Text style={styles.time}>{formatMessageTime(sended_at)}</Text>
+          </View>
+
+          <Text style={[styles.lastMessage, unread > 0 && styles.lastMessageUnread]} numberOfLines={1}>
+            {truncateMessage(last_message)}
+          </Text>
+        </View>
+
+        <UnreadBadge unread={unread} />
+      </View>
+    </View>
+  );
+};
+
+type ChannelCardData = StartСommunitiesData & {
+  last_message_topic_id?: string;
+  last_message_username?: string;
+  last_message_is_system?: boolean;
+};
+
+type ChannelWithTopics = Channel & {
+  topics?: {
+    id: string;
+    name: string;
+  }[];
+};
+
+const ChannelCard = ({ community }: { community: StartСommunitiesData }) => {
+  const presence = useUserPresence().getPresence
+  const chat = community as ChannelCardData;
+  const channel = community.communities as ChannelWithTopics;
+  const message = JSON.parse(community.last_message) as Message
+  const userName = chat.last_message_username = presence(message.sender_id)?.user_name
+
+  const unread = community.unread_messages || 0;
+  const channelName = channel?.name ?? '';
+  const channelIcon = channel?.icon_urls?.[0] ?? '';
+
+  const topicName =
+    channel?.topics?.find(
+      (topic) =>
+        String(topic.id) === String(chat.last_message_topic_id)
+    )?.name ?? '';
+
+  const author = chat.last_message_is_system
+    ? 'system'
+    : message.is_my ? "me" : userName;
+
+  const messageText = chat.last_message
+    ? `${author}: ${truncateMessage(chat.last_message)}`
+    : 'No messages';
+
+  return (
+    <View style={[styles.cardContainer, unread > 0 && styles.cardContainerUnread]}>
+      <View style={styles.cardContent}>
+        <View style={styles.avatarContainer}>
+          {channelIcon && channelIcon.startsWith('http') ? (
+            <Image source={{ uri: channelIcon }} style={styles.avatarSquare} />
+          ) : (
+            <View style={styles.avatarPlaceholderSquare}>
+              <Text style={styles.avatarPlaceholderText}>
+                {firstLetter(channelName)}
+              </Text>
+            </View>
+          )}
+        </View>
+
+        <View style={styles.infoContainer}>
+          <View style={styles.headerRow}>
+            <Text
+              style={[styles.username, unread > 0 && styles.usernameUnread]}
+              numberOfLines={1}
+            >
+              {truncateName(channelName)}
+            </Text>
+
+            <Text style={styles.time}>
+              {community.sended_at
+                ? formatMessageTime(community.sended_at)
+                : ''}
+            </Text>
+          </View>
+
+          {topicName ? (
+            <Text
+              style={styles.lastMessage}
+              numberOfLines={1}
+            >
+              {topicName}
+            </Text>
+          ) : null}
+
+          <Text
+            style={[styles.lastMessage, unread > 0 && styles.lastMessageUnread]}
+            numberOfLines={1}
+          >
+            {messageText}
+          </Text>
+        </View>
+
+        <UnreadBadge unread={unread} />
+      </View>
+    </View>
+  );
+};
+
+const CommunitiesCard = ({ community }: { community: StartСommunitiesData }) => {
+  switch (community.type) {
+    case 'personal_chat':
+      return <PersonalChatCard community={community} />;
+    case 'group':
+      return <GroupCard community={community} />;
+    case 'channel':
+      return <ChannelCard community={community} />;
+    default:
+      return null;
+  }
+};
+
 export function CommunitiesList(props: {
-  communities: StartСommunitiesData[];
+  communities: Record<string, StartСommunitiesData>;
   onClick: (community: StartСommunitiesData) => void;
   createChannel: (body: CreateChannelRequest) => Promise<Channel>;
   createGroup: (body: CreateGroup) => Promise<Group>;
-
 }) {
   const [isModalVisible, setIsModalVisible] = useState<boolean>(false);
   const [isAtTop, setIsAtTop] = useState(true);
@@ -94,9 +324,10 @@ export function CommunitiesList(props: {
   const buttonAnim = useRef(new Animated.Value(1)).current;
   const searchAnim = useRef(new Animated.Value(1)).current;
 
-  const {isReady, val, sendData, presence} = useMessengerWebSocket()
-
-  console.log(`то что вернул сервер: ${val}`)
+  const communitiesArray = useMemo(
+    () => Object.values(props.communities ?? {}),
+    [props.communities]
+  );
 
   const filterByType = (community: StartСommunitiesData) => {
     if (filterType === 'all') return true;
@@ -120,9 +351,9 @@ export function CommunitiesList(props: {
   };
 
   const filteredAndSortedCommunities = useMemo(() => {
-    const list = Array.isArray(props.communities) ? props.communities : [];
+    const list = Object.values(props.communities ?? {});
     return list.filter(filterByType).sort(sortCommunities);
-  }, [props.communities]);
+  }, [props.communities, filterType, sortType]);
 
   const handleScroll = (event: any) => {
     const offsetY = event.nativeEvent.contentOffset.y;
@@ -147,8 +378,6 @@ export function CommunitiesList(props: {
     }
   };
 
-
-  /** Конвертирует чат из списка в формат результатов поиска (для истории). */
   const communityToSearchedChat = (community: StartСommunitiesData): SearchedChat => {
     const id = getCommunityId(community);
     let avatar: string | null = null;
@@ -174,11 +403,10 @@ export function CommunitiesList(props: {
     };
   };
 
-  const recentChats = props.communities.map(communityToSearchedChat);
+  const recentChats = communitiesArray.map(communityToSearchedChat);
 
-  /** Выбор чата из модалки поиска: открываем полный чат из списка. */
   const handleSelectSearchChat = (chat: SearchedChat) => {
-    const community = props.communities.find(item => getCommunityId(item) === chat.id);
+    const community = communitiesArray.find(item => getCommunityId(item) === chat.id);
     if (community) {
       props.onClick(community);
     }
@@ -232,26 +460,17 @@ export function CommunitiesList(props: {
         ]}
       >
         <View style={styles.searchContainer}>
-          {/* Поиск чатов: по нажатию открывает модалку с поиском */}
           <TouchableOpacity
             style={styles.searchInputWrapper}
             activeOpacity={0.7}
             onPress={() => setIsSearchModalVisible(true)}
           >
-            <Feather
-              name="search"
-              size={18}
-              color="#6b7280"
-              style={styles.searchIcon}
-            />
+            <Feather name="search" size={18} color="#6b7280" style={styles.searchIcon} />
             <Text style={styles.searchPlaceholder}>Search communities...</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={[
-              styles.filterButton,
-              getFilterCount() > 0 && styles.filterButtonActive
-            ]}
+            style={[styles.filterButton, getFilterCount() > 0 && styles.filterButtonActive]}
             activeOpacity={0.7}
             onPress={() => setIsFilterModalVisible(true)}
           >
@@ -314,10 +533,7 @@ export function CommunitiesList(props: {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingTop: searchWrapperHeight + 8 }
-        ]}
+        contentContainerStyle={[styles.scrollContent, { paddingTop: searchWrapperHeight + 8 }]}
         onScroll={handleScroll}
         scrollEventThrottle={16}
       >
@@ -326,7 +542,9 @@ export function CommunitiesList(props: {
             <Feather name="inbox" size={40} color="#4a4f5e" />
             <Text style={styles.emptyText}>No communities found</Text>
             <Text style={styles.emptySubText}>
-              {hasActiveFilters ? 'Try adjusting your filters' : 'Tap + to create a new chat or channel'}
+              {hasActiveFilters
+                ? 'Try adjusting your filters'
+                : 'Tap + to create a new chat or channel'}
             </Text>
           </View>
         ) : (
@@ -338,7 +556,7 @@ export function CommunitiesList(props: {
                 onPress={() => props.onClick(community)}
                 activeOpacity={0.7}
               >
-                <CommunitiesCard communities={community} />
+                <CommunitiesCard community={community} />
               </TouchableOpacity>
             );
           })
@@ -398,21 +616,18 @@ export function CommunitiesList(props: {
                 {(['all', 'personal_chat', 'group', 'channel'] as FilterType[]).map((type) => (
                   <TouchableOpacity
                     key={type}
-                    style={[
-                      styles.filterOption,
-                      filterType === type && styles.filterOptionActive
-                    ]}
+                    style={[styles.filterOption, filterType === type && styles.filterOptionActive]}
                     onPress={() => setFilterType(type)}
                   >
-                    <Text style={[
-                      styles.filterOptionText,
-                      filterType === type && styles.filterOptionTextActive
-                    ]}>
+                    <Text
+                      style={[
+                        styles.filterOptionText,
+                        filterType === type && styles.filterOptionTextActive,
+                      ]}
+                    >
                       {getFilterLabel(type)}
                     </Text>
-                    {filterType === type && (
-                      <Feather name="check" size={16} color="#4ecdc4" />
-                    )}
+                    {filterType === type && <Feather name="check" size={16} color="#4ecdc4" />}
                   </TouchableOpacity>
                 ))}
               </View>
@@ -424,21 +639,18 @@ export function CommunitiesList(props: {
                 {(['recent', 'oldest', 'alphabetical'] as SortType[]).map((sort) => (
                   <TouchableOpacity
                     key={sort}
-                    style={[
-                      styles.filterOption,
-                      sortType === sort && styles.filterOptionActive
-                    ]}
+                    style={[styles.filterOption, sortType === sort && styles.filterOptionActive]}
                     onPress={() => setSortType(sort)}
                   >
-                    <Text style={[
-                      styles.filterOptionText,
-                      sortType === sort && styles.filterOptionTextActive
-                    ]}>
+                    <Text
+                      style={[
+                        styles.filterOptionText,
+                        sortType === sort && styles.filterOptionTextActive,
+                      ]}
+                    >
                       {getSortLabel(sort)}
                     </Text>
-                    {sortType === sort && (
-                      <Feather name="check" size={16} color="#4ecdc4" />
-                    )}
+                    {sortType === sort && <Feather name="check" size={16} color="#4ecdc4" />}
                   </TouchableOpacity>
                 ))}
               </View>
@@ -462,7 +674,6 @@ export function CommunitiesList(props: {
         onClose={() => setIsModalVisible(false)}
         createChannel={props.createChannel}
         createGroup={props.createGroup}
-
       />
 
       <SearchChatsModal
@@ -473,155 +684,6 @@ export function CommunitiesList(props: {
       />
     </View>
   );
-}
-
-function CommunitiesCard(props: {communities: StartСommunitiesData}) {
-  const { type, communities, last_message, sended_at, unread_messages } = props.communities;
-  const unread = unread_messages || 0;
-
-  switch (type) {
-    case "personal_chat": {
-      const personalChat = communities as PersonalChat;
-      const username = personalChat?.name || '';
-      const avatarUrl = personalChat?.avatar && personalChat.avatar.length > 0
-        ? personalChat.avatar[0]
-        : "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS_hkWMCbaE_m72r2zEd7wjFUJWDo7Iuj7-YQ&s";
-
-      // Если нет имени, не показываем чат
-      if (!username) return null;
-
-      return (
-        <View style={[styles.cardContainer, unread > 0 && styles.cardContainerUnread]}>
-          <View style={styles.cardContent}>
-            <View style={styles.avatarContainer}>
-              <Image source={{ uri: avatarUrl }} style={styles.avatarCircle} />
-              <View style={styles.onlineBadge} />
-            </View>
-
-            <View style={styles.infoContainer}>
-              <View style={styles.headerRow}>
-                <Text style={[styles.username, unread > 0 && styles.usernameUnread]} numberOfLines={1}>
-                  {truncateName(username)}
-                </Text>
-                <Text style={styles.time}>{formatMessageTime(sended_at)}</Text>
-              </View>
-
-              <Text style={[styles.lastMessage, unread > 0 && styles.lastMessageUnread]} numberOfLines={1}>
-                {truncateMessage(last_message)}
-              </Text>
-            </View>
-
-            {unread > 0 && (
-              <View style={styles.unreadBadge}>
-                <Text style={styles.unreadBadgeText}>
-                  {unread > 99 ? '99+' : unread}
-                </Text>
-              </View>
-            )}
-          </View>
-        </View>
-      );
-    }
-
-    case "group": {
-      const group = communities as Group;
-      const groupName = group?.name ?? '';
-      const groupAvatar = group?.avatar_links?.[0] ?? '';
-
-      return (
-        <View style={[styles.cardContainer, unread > 0 && styles.cardContainerUnread]}>
-          <View style={styles.cardContent}>
-            <View style={styles.avatarContainer}>
-              {groupAvatar && groupAvatar.startsWith('http') ? (
-                <Image source={{ uri: groupAvatar }} style={styles.avatarCircle} />
-              ) : (
-                <View style={styles.avatarPlaceholderCircle}>
-                  <Text style={styles.avatarPlaceholderText}>
-                    {firstLetter(groupName)}
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            <View style={styles.infoContainer}>
-              <View style={styles.headerRow}>
-                <Text style={[styles.username, unread > 0 && styles.usernameUnread]} numberOfLines={1}>
-                  {truncateName(groupName)}
-                </Text>
-                <Text style={styles.time}>{formatMessageTime(sended_at)}</Text>
-              </View>
-
-              <Text style={[styles.lastMessage, unread > 0 && styles.lastMessageUnread]} numberOfLines={1}>
-                {truncateMessage(last_message)}
-              </Text>
-            </View>
-
-            {unread > 0 && (
-              <View style={styles.unreadBadge}>
-                <Text style={styles.unreadBadgeText}>
-                  {unread > 99 ? '99+' : unread}
-                </Text>
-              </View>
-            )}
-          </View>
-        </View>
-      );
-    }
-
-    case "channel": {
-      const channel = communities as Channel;
-      const channelName = channel?.name ?? '';
-      const channelIcon = channel?.icon_urls?.[0] ?? '';
-
-      return (
-        <View style={[styles.cardContainer, unread > 0 && styles.cardContainerUnread]}>
-          <View style={styles.cardContent}>
-            <View style={styles.avatarContainer}>
-              {channelIcon && channelIcon.startsWith('http') ? (
-                <Image source={{ uri: channelIcon }} style={styles.avatarSquare} />
-              ) : (
-                <View style={styles.avatarPlaceholderSquare}>
-                  <Text style={styles.avatarPlaceholderText}>
-                    {firstLetter(channelName)}
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            <View style={styles.infoContainer}>
-              <View style={styles.headerRow}>
-                <Text style={[styles.username, unread > 0 && styles.usernameUnread]} numberOfLines={1}>
-                  {truncateName(channelName)}
-                </Text>
-                <Text style={styles.time}>{formatMessageTime(sended_at)}</Text>
-              </View>
-
-              <Text style={[styles.lastMessage, unread > 0 && styles.lastMessageUnread]} numberOfLines={1}>
-                {truncateMessage(last_message)}
-              </Text>
-
-              {channel?.description && (
-                <Text style={styles.channelDescription} numberOfLines={1}>
-                  {truncateMessage(channel.description, 35)}
-                </Text>
-              )}
-            </View>
-
-            {unread > 0 && (
-              <View style={styles.unreadBadge}>
-                <Text style={styles.unreadBadgeText}>
-                  {unread > 99 ? '99+' : unread}
-                </Text>
-              </View>
-            )}
-          </View>
-        </View>
-      );
-    }
-
-    default:
-      return null;
-  }
 }
 
 const styles = StyleSheet.create({
@@ -745,6 +807,50 @@ const styles = StyleSheet.create({
     marginLeft: 2,
   },
 
+  channelStructure: {
+    marginTop: 8,
+    gap: 8,
+  },
+  
+  directoryBlock: {
+    paddingLeft: 8,
+    borderLeftWidth: 2,
+    borderLeftColor: 'rgba(78, 205, 196, 0.35)',
+  },
+  
+  directoryName: {
+    color: '#4ecdc4',
+    fontSize: 12,
+    fontFamily: 'MyCustomFont',
+    fontWeight: '600',
+    marginBottom: 4,
+  },
+  
+  topicRow: {
+    paddingLeft: 8,
+    marginTop: 3,
+  },
+  
+  topicName: {
+    color: '#d1d5db',
+    fontSize: 12,
+    fontFamily: 'MyCustomFont',
+  },
+  
+  topicMessage: {
+    color: '#8b8f9c',
+    fontSize: 11,
+    fontFamily: 'MyCustomFont',
+    marginTop: 2,
+  },
+
+  channelMeta: {
+    color: '#6b7280',
+    fontSize: 11,
+    fontFamily: 'MyCustomFont',
+    marginTop: 4,
+  },
+
   filterChipClear: {
     paddingHorizontal: 10,
     paddingVertical: 3,
@@ -771,10 +877,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.05)',
     shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
+    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.15,
     shadowRadius: 3,
     elevation: 2,
@@ -898,7 +1001,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
 
-  // Заметный счётчик непрочитанных по центру правого края
   unreadBadge: {
     alignSelf: 'center',
     marginLeft: 10,
@@ -955,10 +1057,7 @@ const styles = StyleSheet.create({
     borderRadius: 26,
     backgroundColor: '#4ecdc4',
     shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 4,
-    },
+    shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 5,
     elevation: 6,

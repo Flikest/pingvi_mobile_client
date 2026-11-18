@@ -3,110 +3,159 @@ import { StartСommunitiesData } from "@/dto/chats";
 import { getToken } from "@/tokens/tokenStorage";
 import { apiFetch } from "@/utils/seed/apiClient";
 import { formirateHeader } from "@/utils/seed/formirateHeaders";
+import { getChatId } from "@/store/useStartMyChatsStore";
 import { refreshTokens } from "./sso";
 
-export async function GetStartMyChats() {
-    try {
-        const { headers } = await formirateHeader("application/json");
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
-        const url = baseMessengerUrl + `chats/me`;
-        console.log("[GetStartMyChats] → Request:", {
-            url,
-            method: "GET",
-            headers,
-        });
+const CACHE_KEY = "pingvi_start_communities_snapshot";
 
-        const response = await apiFetch(url, {
-            method: "GET",
-            headers,
-        });
-
-        console.log("[GetStartMyChats] ← Response:", {
-            url,
-            status: response.status,
-            statusText: response.statusText,
-            ok: response.ok,
-            headers: Object.fromEntries(response.headers.entries()),
-        });
-
-        if (!response.ok) {
-            let errorBody: unknown = null;
-            try {
-                errorBody = await response.json();
-            } catch {
-                try {
-                    errorBody = await response.text();
-                } catch {
-                    errorBody = "<failed to read response body>";
-                }
-            }
-
-            console.error("[GetStartMyChats] ✖ Non-OK response:", {
-                url,
-                status: response.status,
-                statusText: response.statusText,
-                body: errorBody,
-            });
-
-            if (response.status === 403) {
-                const authError = new Error(
-                    `GET v1/chats/me failed with status ${response.status} ${response.statusText}`
-                ) as Error & { status?: number; redirectTo?: string };
-
-                authError.status = response.status;
-                authError.redirectTo = "/login";
-
-                throw authError;
-            }
-
-            if (response.status === 401 && getToken("refresh_token") !== undefined) {
-                await refreshTokens();
-                return await GetStartMyChats();
-            }
-
-            // 400 (и 401) — повод отправить пользователя на логин
-            if (response.status === 400) {
-                const authError = new Error(
-                    `GET v1/chats/me failed with status ${response.status} ${response.statusText}`
-                ) as Error & { status?: number; redirectTo?: string };
-
-                authError.status = response.status;
-                authError.redirectTo = "/login";
-
-                throw authError;
-            }
-
-            const err = new Error(
-                `GET v1/chats/me failed with status ${response.status} ${response.statusText}`
-            ) as Error & { status?: number };
-
-            err.status = response.status;
-            throw err;
-        }
-
-        const data = (await response.json()) as StartСommunitiesData[];
-
-        console.log("[GetStartMyChats] ✔ Parsed data:", {
-            count: Array.isArray(data) ? data.length : "not an array",
-            data,
-        });
-
-        return data;
-    } catch (error) {
-        if (error instanceof Error) {
-            console.error("[GetStartMyChats] ✖ Error:", {
-                name: error.name,
-                message: error.message,
-                stack: error.stack,
-                status: (error as any).status,
-                redirectTo: (error as any).redirectTo,
-                cause: (error as any).cause,
-            });
-        } else {
-            console.error("[GetStartMyChats] ✖ Unknown error:", error);
-        }
-        throw error;
-    }
+async function safeJson<T>(text: string): Promise<T> {
+  return JSON.parse(text) as T;
 }
 
+export async function getCachedStartСommunitiesSnapshot(): Promise<StartСommunitiesData[] | null> {
+  try {
+    const raw = await AsyncStorage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    return safeJson<StartСommunitiesData[]>(raw);
+  } catch {
+    return null;
+  }
+}
 
+export async function setCachedStartСommunitiesSnapshot(data: StartСommunitiesData[]): Promise<void> {
+  try {
+    await AsyncStorage.setItem(CACHE_KEY, JSON.stringify(data));
+  } catch {
+    // кеш не критичен — если не записался, приложение продолжит работу
+  }
+}
+
+export async function removeCachedStartСommunities(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(CACHE_KEY);
+  } catch {
+    // не критично
+  }
+}
+
+export function isLocalSnapshotFresh(
+  local: StartСommunitiesData[] | null,
+  server: StartСommunitiesData[]
+): boolean {
+  if (!local) return false;
+  if (local.length !== server.length) return false;
+  const localMap = new Map<string, StartСommunitiesData>();
+  for (const chat of local) {
+    const id = getChatId(chat);
+    if (id) localMap.set(id, chat);
+  }
+  const serverMap = new Map<string, StartСommunitiesData>();
+  for (const chat of server) {
+    const id = getChatId(chat);
+    if (id) serverMap.set(id, chat);
+  }
+  if (localMap.size !== serverMap.size) return false;
+  for (const [id, chat] of localMap) {
+    const serverChat = serverMap.get(id);
+    if (!serverChat) return false;
+    if (chat.type !== serverChat.type) return false;
+    if (chat.communities !== serverChat.communities) return false;
+    if (chat.last_message !== serverChat.last_message) return false;
+    if (chat.sended_at !== serverChat.sended_at) return false;
+    if (chat.is_bot !== serverChat.is_bot) return false;
+    if (chat.is_muted !== serverChat.is_muted) return false;
+    if (chat.unread_messages !== serverChat.unread_messages) return false;
+  }
+  return true;
+}
+
+export async function GetStartMyChats() {
+  try {
+    const local = await getCachedStartСommunitiesSnapshot();
+    const { headers } = await formirateHeader("application/json");
+
+    const response = await apiFetch(`${baseMessengerUrl}chats/me`, {
+      method: "GET",
+      headers,
+    });
+
+    if (!response.ok) {
+      let errorBody: unknown = null;
+      try {
+        errorBody = await response.json();
+      } catch {
+        try {
+          errorBody = await response.text();
+        } catch {
+          errorBody = "<failed to read response body>";
+        }
+      }
+
+      console.error("[GetStartMyChats] ✖ Non-OK response:", {
+        url: `${baseMessengerUrl}chats/me`,
+        status: response.status,
+        statusText: response.statusText,
+        body: errorBody,
+      });
+
+      if (response.status === 403) {
+        const authError = new Error(
+          `GET v1/chats/me failed with status ${response.status} ${response.statusText}`
+        ) as Error & { status?: number; redirectTo?: string };
+
+        authError.status = response.status;
+        authError.redirectTo = "/login";
+        throw authError;
+      }
+
+      if (response.status === 401 && getToken("refresh_token") !== undefined) {
+        await refreshTokens();
+        return await GetStartMyChats();
+      }
+
+      if (response.status === 400) {
+        const authError = new Error(
+          `GET v1/chats/me failed with status ${response.status} ${response.statusText}`
+        ) as Error & { status?: number; redirectTo?: string };
+
+        authError.status = response.status;
+        authError.redirectTo = "/login";
+        throw authError;
+      }
+
+      const err = new Error(
+        `GET v1/chats/me failed with status ${response.status} ${response.statusText}`
+      ) as Error & { status?: number };
+
+      err.status = response.status;
+      throw err;
+    }
+
+    const data = (await response.json()) as StartСommunitiesData[];
+
+    if (local && isLocalSnapshotFresh(local, data)) {
+      console.log("[GetStartMyChats] ✔ Local cache is fresh, using cached data.");
+      return data;
+    }
+
+    console.log("[GetStartMyChats] ↻ Cache is stale, refreshing.");
+    setCachedStartСommunitiesSnapshot(data);
+    return data;
+  } catch (error) {
+    if (error instanceof Error) {
+      console.error("[GetStartMyChats] ✖ Error:", {
+        name: error.name,
+        message: error.message,
+        stack: error.stack,
+        status: (error as any).status,
+        redirectTo: (error as any).redirectTo,
+        cause: (error as any).cause,
+      });
+    } else {
+      console.error("[GetStartMyChats] ✖ Unknown error:", error);
+    }
+    throw error;
+  }
+}

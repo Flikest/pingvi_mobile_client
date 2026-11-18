@@ -10,6 +10,9 @@ import { Message } from '@/dto/messages';
 import { PersonalChat } from '@/dto/personalChat';
 import { Role } from "@/dto/roles";
 import { Topic } from '@/dto/topics';
+import { useMessengerSubscription } from '@/hooks/useMessengerSubscription';
+import { usePendingAck } from '@/hooks/usePendingAck';
+import { useUserPresence } from '@/store/useUserPresence';
 import { Ionicons } from '@expo/vector-icons';
 import Clipboard from '@react-native-clipboard/clipboard';
 import dayjs from "dayjs";
@@ -38,13 +41,14 @@ import { Swipeable } from 'react-native-gesture-handler';
 import { useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useChannelMembers } from "../../../store/useChannelMembers";
-import { useReactionsInChat } from "../../../store/useReactions";
+import { LocalReaction, useReactionsInChat } from "../../../store/useReactions";
 import { SharedChartEntry, useSharedChartStore } from "../../../store/useSharedChartStore";
 import { useUsersInChat } from "../../../store/useUsersInChat";
 import { parseMessageBlocks } from "../../../utils/parseMessageBlocks";
-import { ChannelSettings } from "../modals/ChannelSettings";
+import { ChannelSettings } from '../modals/ChannelSettings';
 import { MessageInfoPopup } from "../modals/MessageInfo";
 import { ChatInfoFormation } from "./ChatInfoFormation";
+import { GroupSettings } from "../modals/groupSettings";
 import { DateSeparator } from "./DateSeparator";
 import { HeaderFormation } from "./HeaderFormation";
 import { Block, InputFormation } from "./InputFormation";
@@ -56,8 +60,10 @@ const DRAWER_WIDTH_RATIO = 0.8;
 const HEADER_HEIGHT = 80;
 const SYSTEM_SENDER_ID = "00000000-0000-0000-0000-000000000000";
 
+type LocalMessage = Message & { _pending?: boolean; _tempId?: string };
+
 type ListItem =
-    | { type: 'message'; key: string; msg: Message }
+    | { type: 'message'; key: string; msg: LocalMessage }
     | { type: 'date'; key: string; date: string };
 
 type PopupAnchor = { x: number; y: number; width: number; height: number };
@@ -68,10 +74,11 @@ export function ChatView(props: {
     onBack: () => void;
 }) {
     const insets = useSafeAreaInsets();
-    const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = useWindowDimensions();
+    const { width: SCREEN_WIDTH } = useWindowDimensions();
     const DRAWER_WIDTH = SCREEN_WIDTH * DRAWER_WIDTH_RATIO;
 
-    const { isReady, val, sendData, presence } = useMessengerWebSocket();
+    const { isReady, sendData } = useMessengerWebSocket();
+    const { track, ack } = usePendingAck(10000);
 
     const [topics, setTopics] = useState<Topic[]>([]);
     const [isPopupVisible, setIsPopupVisible] = useState<boolean>(false);
@@ -80,7 +87,7 @@ export function ChatView(props: {
     const drawerAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
     const overlayAnim = useRef(new Animated.Value(0)).current;
 
-    const [messages, setMessages] = useState<Message[]>([]);
+    const [messages, setMessages] = useState<LocalMessage[]>([]);
     const [replyMessage, setReplyMessage] = useState<Message | null>(null);
     const [replyRoleColor, setReplyRoleColor] = useState<string | null>(null);
 
@@ -101,13 +108,12 @@ export function ChatView(props: {
 
     const [chatInfoVisable, setChatInfoVisable] = useState<boolean>(false);
     const [channelSettingsVisible, setChannelSettingsVisible] = useState<boolean>(false);
+    const [groupSettingsVisible, setGroupSettingsVisible] = useState<boolean>(false);
     const [onlineCountFromChat] = useState<number>(1);
 
     const swipeableRefs = useRef<Map<string, Swipeable>>(new Map());
-    // Refs to message Views for measureInWindow
     const messageViewRefs = useRef<Map<string, View>>(new Map());
 
-    // --- stores ---
     const initUsers = useUsersInChat((state) => state.initMembers);
     const usersInChat = useUsersInChat((state) => state.membersInChat);
 
@@ -120,7 +126,6 @@ export function ChatView(props: {
     const initReactions = useReactionsInChat((state) => state.initReactions);
     const reactions = useReactionsInChat((state) => state.reactions);
 
-    // --- refs ---
     const flatListRef = useRef<FlatList<ListItem>>(null);
     const pendingScrollToTopRef = useRef(false);
     const scrollRafRef = useRef<number | null>(null);
@@ -128,13 +133,13 @@ export function ChatView(props: {
     const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const loadReqIdRef = useRef(0);
 
-    const messagesRef = useRef<Message[]>(messages);
+    const messagesRef = useRef<LocalMessage[]>(messages);
     useEffect(() => { messagesRef.current = messages; }, [messages]);
 
     const reactionsRef = useRef(reactions);
     useEffect(() => { reactionsRef.current = reactions; }, [reactions]);
 
-    // --- shared charts ---
+    const activeChatId = selectedTopicId || props.community.id;
     const communityId = props.community.id;
     const sharedCharts = useSharedChartStore((state) => state.sharedCharts);
 
@@ -163,7 +168,7 @@ export function ChatView(props: {
         [sharedCharts, communityId, buildSharedChartMessage],
     );
 
-    const allMessages = useMemo(() => {
+    const allMessages = useMemo<LocalMessage[]>(() => {
         if (sharedChartMessages.length === 0) return messages;
         const existingIds = new Set(messages.map((m) => m.id));
         const extra = sharedChartMessages.filter((m) => !existingIds.has(m.id));
@@ -208,7 +213,6 @@ export function ChatView(props: {
         setSelectedMessage(null);
     }, [opacity]);
 
-    // --- back handler ---
     useEffect(() => {
         const backAction = (): boolean => {
             if (isDrawerVisible) { closeDrawer(); return true; }
@@ -227,7 +231,6 @@ export function ChatView(props: {
         };
     }, []);
 
-    // --- helpers ---
     const getRoleColor = (user_id: string): string => {
         const member = membersInChat.get(user_id);
         if (!member) return "#FFFFFF";
@@ -255,7 +258,6 @@ export function ChatView(props: {
         return rolesInChat.get(member.role_id)?.Color ?? null;
     };
 
-    // --- data loaders ---
     const loadParticipants = useCallback(async () => {
         try {
             if (props.type === "channel") {
@@ -303,14 +305,14 @@ export function ChatView(props: {
     const loadReaction = useCallback(() => {
         const chatId = selectedTopicId || props.community.id;
         initReactions([
-            { id: "01", ChatID: chatId, UserID: "", MessageID: "000124412444124412", Reaction: "🦄", SendedAt: Date.now().toString() },
-            { id: "02", ChatID: chatId, UserID: "" + "1", MessageID: "000124412444124412", Reaction: "🤠", SendedAt: Date.now().toString() },
-            { id: "03", ChatID: chatId, UserID: "", MessageID: "000124412444124412", Reaction: "💩", SendedAt: Date.now().toString() },
-            { id: "04", ChatID: chatId, UserID: "" + "1", MessageID: "000124412444124412", Reaction: "👻", SendedAt: Date.now().toString() },
-            { id: "05", ChatID: chatId, UserID: "", MessageID: "000124412444124412", Reaction: "🔥", SendedAt: Date.now().toString() },
-            { id: "06", ChatID: chatId, UserID: "" + "1", MessageID: "000124412444124412", Reaction: "🤑", SendedAt: Date.now().toString() },
-            { id: "07", ChatID: chatId, UserID: "", MessageID: "000124412444124412", Reaction: "👅", SendedAt: Date.now().toString() },
-            { id: "08", ChatID: chatId, UserID: "" + "1", MessageID: "000124412444124412", Reaction: "🦄", SendedAt: Date.now().toString() },
+            { id: "01", chat_id: chatId, user_id: "", message_id: "000124412444124412", reaction: "🦄", sended_at: Date.now().toString() },
+            { id: "02", chat_id: chatId, user_id: "" + "1", message_id: "000124412444124412", reaction: "🤠", sended_at: Date.now().toString() },
+            { id: "03", chat_id: chatId, user_id: "", message_id: "000124412444124412", reaction: "💩", sended_at: Date.now().toString() },
+            { id: "04", chat_id: chatId, user_id: "" + "1", message_id: "000124412444124412", reaction: "👻", sended_at: Date.now().toString() },
+            { id: "05", chat_id: chatId, user_id: "", message_id: "000124412444124412", reaction: "🔥", sended_at: Date.now().toString() },
+            { id: "06", chat_id: chatId, user_id: "" + "1", message_id: "000124412444124412", reaction: "🤑", sended_at: Date.now().toString() },
+            { id: "07", chat_id: chatId, user_id: "", message_id: "000124412444124412", reaction: "👅", sended_at: Date.now().toString() },
+            { id: "08", chat_id: chatId, user_id: "" + "1", message_id: "000124412444124412", reaction: "🦄", sended_at: Date.now().toString() },
         ]);
     }, [selectedTopicId, props.community.id, initReactions]);
 
@@ -319,7 +321,6 @@ export function ChatView(props: {
         try {
             const chatId = selectedTopicId || props.community.id;
             const result = await getMessages(chatId);
-            console.info(result)
             if (reqId !== loadReqIdRef.current) return;
             setMessages(result);
         } catch (error) {
@@ -331,21 +332,23 @@ export function ChatView(props: {
     const topicsRef = useRef(topics);
     topicsRef.current = topics;
 
-    // --- loading effect: topics only once per channel (not on every setTopics) ---
     useEffect(() => {
         if (props.type === "channel") {
             void loadChannelTopics();
         }
     }, [props.type, props.community.id, loadChannelTopics]);
 
-    // --- auto-select first topic after topics are loaded (runs once) ---
     useEffect(() => {
         if (props.type === "channel" && !selectedTopicId && topics.length > 0) {
-            setSelectedTopicId(topics[0].id);
+            const generalTopic = topics.find(
+                topic => topic.topic_type === "text" && topic.name === "general"
+            );
+            if (generalTopic) {
+                setSelectedTopicId(generalTopic.id);
+            }
         }
     }, [props.type, topics, selectedTopicId]);
 
-    // --- loading effect: messages / participants / reactions ---
     useEffect(() => {
         setIsAtBottom(true);
         if (props.type === "channel") {
@@ -353,8 +356,6 @@ export function ChatView(props: {
                 ? topicsRef.current.find((t) => t.id === selectedTopicId) ?? null
                 : null;
             setCurrentTopic(topic);
-            // Load anyway — if there are no topics, we still want
-            // participants/roles so the "No topics" state can render.
             void loadMessages();
             void loadParticipants();
             loadChannelMembersAndRoles();
@@ -364,6 +365,149 @@ export function ChatView(props: {
             void loadParticipants();
         }
     }, [props.type, props.community.id, selectedTopicId, loadMessages, loadParticipants, loadChannelMembersAndRoles, loadReaction]);
+
+    useEffect(() => {
+        if (!isReady) return;
+        sendData({
+            operation: 'switch_community',
+            message: {
+                id: '',
+                chat_id: activeChatId,
+                sender_id: '',
+                message: '',
+                is_my: true,
+                is_system: false,
+                reply_to_id: '',
+                created_at: '',
+                updated_at: '',
+            },
+            reaction: {
+                id: '',
+                chat_id: '',
+                user_id: '',
+                message_id: '',
+                reaction: '',
+                sended_at: ''
+            },
+            status: '',
+            statuses: []
+        });
+    }, [isReady, sendData, activeChatId]);
+
+    useMessengerSubscription((_raw, parsed) => {
+        if (!parsed) return;
+        const chatId = selectedTopicId || props.community.id;
+
+        switch (parsed.operation) {
+            case 'send': {
+                const incoming = parsed.message;
+                if (!incoming || incoming.chat_id !== chatId) return;
+
+                setMessages((prev) => {
+                    const tempIdx = prev.findIndex(
+                        (m) => m._pending && m.created_at === incoming.created_at && m.message === incoming.message,
+                    );
+                    if (tempIdx !== -1) {
+                        const t = prev[tempIdx];
+                        if (t._tempId) ack(t._tempId);
+                        const next = [...prev];
+                        next[tempIdx] = { ...incoming, _pending: false };
+                        return next;
+                    }
+                    if (prev.some((m) => m.id === incoming.id)) return prev;
+                    return [incoming, ...prev];
+                });
+                pendingScrollToTopRef.current = true;
+
+                if (incoming.is_my !== true && incoming.sender_id !== SYSTEM_SENDER_ID) {
+                    sendData({
+                        operation: 'read',
+                        message: {
+                            id: incoming.id,
+                            chat_id: chatId,
+                            sender_id: '',
+                            message: '',
+                            is_my: true,
+                            is_system: false,
+                            reply_to_id: '',
+                            created_at: '',
+                            updated_at: '',
+                        },
+                        reaction: {
+                            id: '',
+                            chat_id: '',
+                            user_id: '',
+                            message_id: '',
+                            reaction: '',
+                            sended_at: ''
+                        },
+                        status: '',
+                        statuses: []
+                    });
+                }
+                break;
+            }
+            case 'update': {
+                const incoming = parsed.message;
+                if (!incoming || incoming.chat_id !== chatId) return;
+                setMessages((prev) =>
+                    prev.map((m) => (m.id === incoming.id ? { ...m, ...incoming } : m))
+                );
+                break;
+            }
+            case 'delete': {
+                const incoming = parsed.message;
+                if (!incoming || incoming.chat_id !== chatId) return;
+                setMessages((prev) => prev.filter((m) => m.id !== incoming.id));
+                break;
+            }
+            case 'send_reaction': {
+                if (!parsed.reaction) return;
+                const r = parsed.reaction;
+                const store = useReactionsInChat.getState();
+                const pending = Array.from(store.reactions.values())
+                    .flat()
+                    .find((x) => x._pending && x.message_id === r.message_id && x.reaction === r.reaction);
+                if (pending?._tempId) {
+                    ack(pending._tempId);
+                    store.confirmReaction(pending._tempId, r);
+                } else {
+                    store.setReactionOnMessage(r);
+                }
+                break;
+            }
+            case 'delete_reaction': {
+                if (!parsed.reaction) return;
+                useReactionsInChat.getState().removeReactionOnMessage(parsed.reaction);
+                break;
+            }
+            case 'user_status_update': {
+                const senderId = parsed.message?.sender_id;
+                const updateChatId = parsed.message?.chat_id;
+                if (!senderId || updateChatId !== chatId) return;
+                const presence = useUserPresence.getState();
+                const next = new Map(presence.presences);
+                const cur = next.get(senderId) ?? {
+                    user_id: senderId,
+                    active_chat: '',
+                    typing_chat: '',
+                    is_online: '',
+                    last_seen: '',
+                };
+                if (parsed.status === 'typing_start') {
+                    next.set(senderId, { ...cur, typing_chat: updateChatId });
+                } else if (parsed.status === 'active_chat_changed') {
+                    next.set(senderId, { ...cur, active_chat: updateChatId });
+                } else {
+                    return;
+                }
+                presence.setPresenties(next);
+                break;
+            }
+            default:
+                break;
+        }
+    });
 
     const selectTopic = useCallback((topicId: string) => {
         setSelectedTopicId(topicId);
@@ -397,14 +541,12 @@ export function ChatView(props: {
         ]).start();
     }, [drawerAnim, overlayAnim]);
 
-    // --- reply ---
     const handleReplyToMessage = useCallback((message: Message) => {
         swipeableRefs.current.forEach((ref) => { if (ref) ref.close(); });
         setReplyMessage(message);
         setReplyRoleColor(props.type === "channel" ? getRoleColor(message.sender_id) : null);
     }, [props.type, membersInChat, rolesInChat]);
 
-    // --- edit ---
     const startEditing = useCallback((message: Message) => {
         const blocks = parseMessageBlocks<Block>(message.message);
         if (blocks.length === 0) {
@@ -425,57 +567,49 @@ export function ChatView(props: {
         const serialized = JSON.stringify(blocks);
 
         setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === messageId
-              ? { ...msg, message: serialized, updated_at: now }
-              : msg
-          )
+            prev.map((msg) =>
+                msg.id === messageId
+                    ? { ...msg, message: serialized, updated_at: now }
+                    : msg
+            )
         );
 
         try {
-          sendData({
-            Operation: "update",
-            Message: {
-              id: messageId,
-              chat_id: props.community.id,
-              sender_id: '',
-              message: serialized,
-              is_my: true,
-              is_system: false,
-              reply_to_id: replyMessage?.id || "",
-              created_at: now,
-              updated_at: now,
-            },
-            Reaction: {
-              id: '',
-              ChatID: '',
-              UserID: '',
-              MessageID: '',
-              Reaction: '',
-              SendedAt: '',
-            },
-            Status: "",
-            Statuses: {
-              user_id: '',
-              active_chat: '',
-              typing_chat: '',
-              is_online: '',
-              last_seen: '',
-            },
-          });
-          cancelEdit();
+            sendData({
+                operation: 'update',
+                message: {
+                    id: messageId,
+                    chat_id: activeChatId,
+                    sender_id: '',
+                    message: serialized,
+                    is_my: true,
+                    is_system: false,
+                    reply_to_id: replyMessage?.id || '',
+                    created_at: now,
+                    updated_at: now,
+                },
+                reaction: {
+                    id: '',
+                    chat_id: '',
+                    user_id: '',
+                    message_id: '',
+                    reaction: '',
+                    sended_at: ''
+                },
+                status: '',
+                statuses: []
+            });
+            cancelEdit();
         } catch (e) {
-          console.error('[WS] failed to send edit', e);
+            console.error('[WS] failed to send edit', e);
         }
-    }, [cancelEdit, sendData, props.community.id, replyMessage?.id]);
-
+    }, [cancelEdit, sendData, activeChatId, replyMessage?.id]);
 
     const handleEditMessageFromPopup = useCallback(() => {
         if (!selectedMessage) return;
         startEditing(selectedMessage);
     }, [selectedMessage, startEditing]);
 
-    // --- copy ---
     const handleCopyMessage = useCallback(() => {
         if (!selectedMessage) return;
         const blocks = parseMessageBlocks<any>(selectedMessage.message);
@@ -507,22 +641,33 @@ export function ChatView(props: {
         closePopup();
     }, [selectedMessage, closePopup]);
 
-    // --- list items ---
-    const buildListItems = useCallback((msgs: Message[]): ListItem[] => {
-        const groups: { [key: string]: Message[] } = {};
+    const buildListItems = useCallback((msgs: LocalMessage[]): ListItem[] => {
+        const groups: { [key: string]: LocalMessage[] } = {};
+
         msgs.forEach((message) => {
-            const date = dayjs(Number(message.created_at)).format('YYYY-MM-DD');
+            const raw = message.created_at;
+            const isNumeric = !isNaN(Number(raw)) && String(raw).trim() !== '';
+            const parsed = isNumeric ? dayjs(Number(raw)) : dayjs(raw);
+            const date = parsed.isValid() ? parsed.format('YYYY-MM-DD') : 'Unknown';
+
             if (!groups[date]) groups[date] = [];
             groups[date].push(message);
         });
 
         const items: ListItem[] = [];
         Object.entries(groups)
-            .sort((a, b) => a[0].localeCompare(b[0]))
+            .sort((a, b) => b[0].localeCompare(a[0]))
             .forEach(([date, dateMessages]) => {
-                dateMessages.forEach((msg) => items.push({ type: 'message', key: msg.id, msg }));
+                const sortedMessages = [...dateMessages].sort(
+                    (a, b) => Number(b.created_at) - Number(a.created_at)
+                );
+
+                sortedMessages.forEach((msg) =>
+                    items.push({ type: 'message', key: msg.id, msg })
+                );
                 items.push({ type: 'date', key: `date-${date}`, date });
             });
+
         return items;
     }, []);
 
@@ -530,7 +675,6 @@ export function ChatView(props: {
 
     useEffect(() => { listItemsRef.current = listItems; }, [listItems]);
 
-    // --- scroll to top after sending ---
     useEffect(() => {
         if (!pendingScrollToTopRef.current) return;
         pendingScrollToTopRef.current = false;
@@ -556,77 +700,67 @@ export function ChatView(props: {
         };
     }, [listItems]);
 
-    // --- send ---
     const onSendMessage = useCallback((blocks: Block[]) => {
         const now = String(dayjs().valueOf());
         const serialized = JSON.stringify(blocks);
-        const chatId = selectedTopicId || props.community.id;
+        const tempId = `temp_msg_${Date.now()}`;
 
-        const newMessage: Message = {
-          id: String(Date.now()),
-          chat_id: chatId,
-          sender_id: "",
-          message: serialized,
-          is_my: true,
-          is_system: false,
-          reply_to_id: replyMessage?.id || "",
-          created_at: now,
-          updated_at: "",
+        const optimistic: LocalMessage = {
+            id: tempId,
+            _tempId: tempId,
+            _pending: true,
+            chat_id: activeChatId,
+            sender_id: "",
+            message: serialized,
+            is_my: true,
+            is_system: false,
+            reply_to_id: replyMessage?.id || "",
+            created_at: now,
+            updated_at: "",
         };
 
-        // optimistically add to UI
-        setMessages((prev) => [newMessage, ...prev]);
+        setMessages((prev) => [optimistic, ...prev]);
         pendingScrollToTopRef.current = true;
 
+        track(tempId, () => {
+            setMessages((prev) => prev.filter((m) => m.id !== tempId));
+        });
+
         try {
-          sendData({
-            Operation: "send",
-            Message: {
-              id: '',
-              chat_id: chatId,
-              sender_id: '',
-              message: serialized,
-              is_my: true,
-              is_system: false,
-              reply_to_id: replyMessage?.id || "",
-              created_at: now,
-              updated_at: '',
-            },
-            Reaction: {
-              id: '',
-              ChatID: '',
-              UserID: '',
-              MessageID: '',
-              Reaction: '',
-              SendedAt: '',
-            },
-            Status: "",
-            Statuses: {
-              user_id: '',
-              active_chat: '',
-              typing_chat: '',
-              is_online: '',
-              last_seen: '',
-            },
-          });
+            sendData({
+                operation: 'send',
+                message: {
+                    id: '',
+                    chat_id: activeChatId,
+                    sender_id: '',
+                    message: serialized,
+                    is_my: true,
+                    is_system: false,
+                    reply_to_id: replyMessage?.id || '',
+                    created_at: now,
+                    updated_at: '',
+                },
+                reaction: {
+                    id: '',
+                    chat_id: '',
+                    user_id: '',
+                    message_id: '',
+                    reaction: '',
+                    sended_at: ''
+                },
+                status: '',
+                statuses: []
+            });
         } catch (e) {
-          console.error('[WS] failed to send message', e);
-          // rollback: remove optimistic message
-          setMessages((prev) => prev.filter((m) => m.id !== newMessage.id));
-          return;
+            console.error('[WS] failed to send message', e);
+            ack(tempId);
+            setMessages((prev) => prev.filter((m) => m.id !== tempId));
+            return;
         }
 
         cancelReply();
-    }, [
-        selectedTopicId,
-        props.community.id,
-        replyMessage,
-        cancelReply,
-        sendData,
-    ]);
+    }, [activeChatId, replyMessage, cancelReply, sendData, track, ack]);
 
-
-    // --- scroll handlers ---
     const onScrollToIndexFailed = useCallback((info: { index: number }) => {
         const retry = (delay: number): void => {
             setTimeout(() => {
@@ -639,11 +773,6 @@ export function ChatView(props: {
         retry(700);
     }, []);
 
-    /**
-     * Opens the popup anchored to a specific message:
-     * measures the message View coordinates via measureInWindow
-     * and passes them to MessageInfoPopup as anchor.
-     */
     const openMessagePopup = useCallback((message: Message) => {
         const node = messageViewRefs.current.get(message.id);
         if (!node) return;
@@ -681,174 +810,162 @@ export function ChatView(props: {
 
     const handleReactionSelect = useCallback((emoji: string) => {
         if (!selectedMessage) {
-          closePopup();
-          return;
-        };
+            closePopup();
+            return;
+        }
 
         const messageId = selectedMessage.id;
+        const tempId = `temp_reaction_${Date.now()}`;
+
+        const optimistic: LocalReaction = {
+            id: tempId,
+            _tempId: tempId,
+            _pending: true,
+            chat_id: activeChatId,
+            user_id: '',
+            message_id: messageId,
+            reaction: emoji,
+            sended_at: String(dayjs().valueOf()),
+        };
+
+        useReactionsInChat.getState().setReactionOnMessage(optimistic);
+        track(tempId, () => {
+            useReactionsInChat.getState().rollbackReaction(tempId);
+        });
 
         try {
-          sendData({
-            Operation: "reaction",
-            Message: {
-              id: messageId,
-              chat_id: props.community.id,
-              sender_id: '',
-              message: '',
-              is_my: true,
-              is_system: false,
-              reply_to_id: '',
-              created_at: '',
-              updated_at: '',
-            },
-            Reaction: {
-              id: '',
-              ChatID: props.community.id,
-              UserID: '',
-              MessageID: messageId,
-              Reaction: emoji,
-              SendedAt: '',
-            },
-            Status: "",
-            Statuses: {
-              user_id: '',
-              active_chat: '',
-              typing_chat: '',
-              is_online: '',
-              last_seen: '',
-            },
-          });
+            sendData({
+                operation: 'send_reaction',
+                message: {
+                    id: messageId,
+                    chat_id: activeChatId,
+                    sender_id: '',
+                    message: '',
+                    is_my: true,
+                    is_system: false,
+                    reply_to_id: '',
+                    created_at: '',
+                    updated_at: '',
+                },
+                reaction: {
+                    id: tempId,
+                    chat_id: activeChatId,
+                    user_id: '',
+                    message_id: messageId,
+                    reaction: emoji,
+                    sended_at: '',
+                },
+                status: '',
+                statuses: []
+            });
         } catch (e) {
-          console.error('[WS] failed to send reaction', e);
+            console.error('[WS] failed to send reaction', e);
+            ack(tempId);
+            useReactionsInChat.getState().rollbackReaction(tempId);
         }
 
         closePopup();
-    }, [selectedMessage, closePopup, sendData, props.community.id]);
-
-
+    }, [selectedMessage, closePopup, sendData, activeChatId, track, ack]);
 
     const handleDeleteMessage = useCallback(() => {
         if (!selectedMessage) return;
 
         const deleted = selectedMessage;
-
-        // optimistically remove from UI
         setMessages((prev) => prev.filter((msg) => msg.id !== deleted.id));
         closePopup();
 
         try {
-          sendData({
-            Operation: "delete",
-            Message: {
-              id: deleted.id,
-              chat_id: props.community.id,
-              sender_id: '',
-              message: '',
-              is_my: true,
-              is_system: false,
-              reply_to_id: '',
-              created_at: deleted.created_at,
-              updated_at: '',
-            },
-            Reaction: {
-              id: '',
-              ChatID: '',
-              UserID: '',
-              MessageID: '',
-              Reaction: '',
-              SendedAt: '',
-            },
-            Status: "",
-            Statuses: {
-              user_id: '',
-              active_chat: '',
-              typing_chat: '',
-              is_online: '',
-              last_seen: '',
-            },
-          });
+            sendData({
+                operation: 'delete',
+                message: {
+                    id: deleted.id,
+                    chat_id: activeChatId,
+                    sender_id: '',
+                    message: '',
+                    is_my: true,
+                    is_system: false,
+                    reply_to_id: '',
+                    created_at: deleted.created_at,
+                    updated_at: '',
+                },
+                reaction: {
+                    id: '',
+                    chat_id: '',
+                    user_id: '',
+                    message_id: '',
+                    reaction: '',
+                    sended_at: ''
+                },
+                status: '',
+                statuses: []
+            });
         } catch (e) {
-          console.error('[WS] failed to delete message', e);
-          // rollback: restore the message
-          setMessages((prev) => [deleted, ...prev]);
+            console.error('[WS] failed to delete message', e);
+            setMessages((prev) => [deleted, ...prev]);
         }
-    }, [selectedMessage, closePopup, sendData, props.community.id]);
+    }, [selectedMessage, closePopup, sendData, activeChatId]);
 
-    const sendTypingStart = useCallback((chatId: string) => {
-      try {
-        sendData({
-          Operation: "typing_start",
-          Message: {
-            id: '',
-            chat_id: chatId,
-            sender_id: "",
-            message: '',
-            is_my: true,
-            is_system: false,
-            reply_to_id: '',
-            created_at: String(dayjs().valueOf()),
-            updated_at: '',
-          },
-          Reaction: {
-            id: '',
-            ChatID: '',
-            UserID: '',
-            MessageID: '',
-            Reaction: '',
-            SendedAt: '',
-          },
-          Status: "",
-          Statuses: {
-            user_id: '',
-            active_chat: '',
-            typing_chat: '',
-            is_online: '',
-            last_seen: '',
-          },
-        });
-      } catch (e) {
-        console.error('[WS] failed to send typing_start', e);
-      }
-    }, [sendData]);
+    const sendTypingStart = useCallback(() => {
+        try {
+            sendData({
+                operation: 'typing_start',
+                message: {
+                    id: '',
+                    chat_id: activeChatId,
+                    sender_id: '',
+                    message: '',
+                    is_my: true,
+                    is_system: false,
+                    reply_to_id: '',
+                    created_at: String(dayjs().valueOf()),
+                    updated_at: '',
+                },
+                reaction: {
+                    id: '',
+                    chat_id: '',
+                    user_id: '',
+                    message_id: '',
+                    reaction: '',
+                    sended_at: ''
+                },
+                status: '',
+                statuses: []
+            });
+        } catch (e) {
+            console.error('[WS] failed to send typing_start', e);
+        }
+    }, [sendData, activeChatId]);
 
-    const sendTypingStop = useCallback((chatId: string) => {
-      try {
-        sendData({
-          Operation: "typing_stop",
-          Message: {
-            id: '',
-            chat_id: chatId,
-            sender_id: "",
-            message: '',
-            is_my: true,
-            is_system: false,
-            reply_to_id: '',
-            created_at: String(dayjs().valueOf()),
-            updated_at: '',
-          },
-          Reaction: {
-            id: '',
-            ChatID: '',
-            UserID: '',
-            MessageID: '',
-            Reaction: '',
-            SendedAt: '',
-          },
-          Status: "",
-          Statuses: {
-            user_id: '',
-            active_chat: '',
-            typing_chat: '',
-            is_online: '',
-            last_seen: '',
-          },
-        });
-      } catch (e) {
-        console.error('[WS] failed to send typing_stop', e);
-      }
-    }, [sendData]);
-
-
+    const sendTypingStop = useCallback(() => {
+        try {
+            sendData({
+                operation: 'typing_stop',
+                message: {
+                    id: '',
+                    chat_id: activeChatId,
+                    sender_id: '',
+                    message: '',
+                    is_my: true,
+                    is_system: false,
+                    reply_to_id: '',
+                    created_at: String(dayjs().valueOf()),
+                    updated_at: '',
+                },
+                reaction: {
+                    id: '',
+                    chat_id: '',
+                    user_id: '',
+                    message_id: '',
+                    reaction: '',
+                    sended_at: ''
+                },
+                status: '',
+                statuses: []
+            });
+        } catch (e) {
+            console.error('[WS] failed to send typing_stop', e);
+        }
+    }, [sendData, activeChatId]);
 
     const checkIfAtBottom = useCallback((event: any) => {
         const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
@@ -857,8 +974,7 @@ export function ChatView(props: {
         setIsAtBottom((prev) => (prev === isBottom ? prev : isBottom));
     }, []);
 
-    // --- render message ---
-    const renderMessage = useCallback((msg: Message) => {
+    const renderMessage = useCallback((msg: LocalMessage) => {
         const isSystem = msg.is_system === true || msg.sender_id === SYSTEM_SENDER_ID;
 
         const user = usersInChat.get(msg.sender_id);
@@ -898,6 +1014,7 @@ export function ChatView(props: {
                     <MessageItem
                         key={msg.id}
                         item={msg}
+                        pending={msg._pending === true}
                         reactions={messageReactions}
                         avatar={avatarUri}
                         userName={
@@ -984,7 +1101,13 @@ export function ChatView(props: {
                         onBack={props.onBack}
                         onOpenTopics={props.type === "channel" ? openDrawer : undefined}
                         onSearch={() => console.log('Search')}
-                        onSettings={() => setChannelSettingsVisible(true)}
+                        onSettings={() => {
+                            if (props.type === "group") {
+                                setGroupSettingsVisible(true);
+                            } else {
+                                setChannelSettingsVisible(true);
+                            }
+                        }}
                         onClearChat={() => console.log('Clear Chat')}
                         onDeleteChannel={() => console.log('Delete Channel')}
                     />
@@ -1024,7 +1147,6 @@ export function ChatView(props: {
                                 initialNumToRender={20}
                                 maxToRenderPerBatch={10}
                                 windowSize={10}
-                                removeClippedSubviews={Platform.OS === 'android'}
                                 inverted
                             />
                         </View>
@@ -1054,8 +1176,8 @@ export function ChatView(props: {
                                     permissionsToChat={"111111"}
                                     headerHeight={HEADER_HEIGHT}
                                     draftKey={`${props.type}:${props.community.id}`}
-                                    startTyping={() => sendTypingStart(props.community.id)}
-                                    stopTyping={() => sendTypingStop(props.community.id)}
+                                    startTyping={sendTypingStart}
+                                    stopTyping={sendTypingStop}
                                 />
                             </KeyboardAvoidingView>
                         </View>
@@ -1088,6 +1210,15 @@ export function ChatView(props: {
                     onlineCount={onlineCountFromChat}
                     isInteractUsers={true}
                 />
+
+                    {props.type === "group" && (
+                        <GroupSettings
+                            visible={groupSettingsVisible}
+                            onClose={() => setGroupSettingsVisible(false)}
+                            group={props.community as Group}
+                            permission="111111"
+                        />
+                    )}
 
                 {props.type === "channel" && (
                     <>

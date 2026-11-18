@@ -11,6 +11,7 @@ import {
     ScrollView,
     StyleSheet,
     Text,
+    TextInput,
     TouchableOpacity,
     View
 } from "react-native";
@@ -74,6 +75,11 @@ export function ChannelSettings(props: {
     const [roleMenuId, setRoleMenuId] = useState<string | null>(null);
     const [memberMenuId, setMemberMenuId] = useState<string | null>(null);
 
+    // ---- Состояние редактирования канала ----
+    const [draftName, setDraftName] = useState(channelName);
+    const [draftDescription, setDraftDescription] = useState(channelDescription);
+    const [draftAvatar, setDraftAvatar] = useState<string | null>(avatars[0] ?? null);
+
     // ---- Разрешения ----
     const canManageMembers = useMemo(
         () => hasPermission(permissions, PERM.MANAGE_MEMBERS),
@@ -98,18 +104,15 @@ export function ChannelSettings(props: {
 
     // ---------- Топики ----------
     const handleCreateTopic = () => {
-        // TODO: открыть форму создания топика
         Alert.alert('Create topic', 'Здесь будет форма создания топика.');
     };
 
     const handleUpdateTopic = (topic: Topic) => {
-        // TODO: открыть форму редактирования топика
         Alert.alert('Update topic', `Обновление топика "${topic.name}".`);
         setTopicMenuId(null);
     };
 
     const handleDeleteTopic = (topic: Topic) => {
-        // TODO: подтверждение + запрос на удаление
         Alert.alert(
             'Delete topic',
             `Удалить топик "${topic.name}"?`,
@@ -119,7 +122,6 @@ export function ChannelSettings(props: {
                     text: 'Delete',
                     style: 'destructive',
                     onPress: () => {
-                        // TODO: вызов API
                         setTopicMenuId(null);
                     },
                 },
@@ -128,25 +130,21 @@ export function ChannelSettings(props: {
     };
 
     const handleMoveTopic = (topic: Topic) => {
-        // TODO: показать список директорий для перемещения
         Alert.alert('Move topic', `Перемещение топика "${topic.name}" в другую директорию.`);
         setTopicMenuId(null);
     };
 
     // ---------- Директории ----------
     const handleCreateDirectory = () => {
-        // TODO: форма создания директории
         Alert.alert('Create directory', 'Здесь будет форма создания директории.');
     };
 
     const handleUpdateDirectory = (dir: Directory) => {
-        // TODO: форма редактирования директории
         Alert.alert('Update directory', `Обновление директории "${dir.name}".`);
         setDirectoryMenuId(null);
     };
 
     const handleDeleteDirectory = (dir: Directory) => {
-        // TODO: подтверждение + запрос на удаление
         Alert.alert(
             'Delete directory',
             `Удалить директорию "${dir.name}"?`,
@@ -156,7 +154,6 @@ export function ChannelSettings(props: {
                     text: 'Delete',
                     style: 'destructive',
                     onPress: () => {
-                        // TODO: вызов API
                         setDirectoryMenuId(null);
                     },
                 },
@@ -166,18 +163,15 @@ export function ChannelSettings(props: {
 
     // ---------- Роли ----------
     const handleCreateRole = () => {
-        // TODO: форма создания роли
         Alert.alert('Create role', 'Здесь будет форма создания роли.');
     };
 
     const handleUpdateRole = (role: Role) => {
-        // TODO: форма редактирования роли
         Alert.alert('Update role', `Обновление роли "${role.name}".`);
         setRoleMenuId(null);
     };
 
     const handleDeleteRole = (role: Role) => {
-        // TODO: подтверждение + запрос на удаление
         Alert.alert(
             'Delete role',
             `Удалить роль "${role.name}"?`,
@@ -187,7 +181,6 @@ export function ChannelSettings(props: {
                     text: 'Delete',
                     style: 'destructive',
                     onPress: () => {
-                        // TODO: вызов API
                         setRoleMenuId(null);
                     },
                 },
@@ -197,12 +190,10 @@ export function ChannelSettings(props: {
 
     // ---------- Участники ----------
     const handleAddMember = () => {
-        // TODO: модалка выбора пользователя / ввода ID
         Alert.alert('Add member', 'Здесь будет форма добавления участника.');
     };
 
     const handleKickMember = (member: ChannelMember) => {
-        // TODO: подтверждение + запрос на кик
         Alert.alert(
             'Kick member',
             `Выгнать "${member.nickname}" из канала?`,
@@ -212,7 +203,6 @@ export function ChannelSettings(props: {
                     text: 'Kick',
                     style: 'destructive',
                     onPress: () => {
-                        // TODO: вызов API
                         setMemberMenuId(null);
                     },
                 },
@@ -221,13 +211,29 @@ export function ChannelSettings(props: {
     };
 
     // ---------- Канал ----------
+    const resetDrafts = () => {
+        setDraftName(channelName);
+        setDraftDescription(channelDescription);
+        setDraftAvatar(avatars[0] ?? null);
+    };
+
     const handleUpdateChannel = () => {
-        // TODO: форма редактирования канала (имя, описание, аватар)
-        Alert.alert('Update channel', 'Здесь будет форма обновления канала.');
+        Alert.alert(
+            'Save changes',
+            `Name: ${draftName}\nDescription: ${draftDescription}\nAvatar: ${draftAvatar ?? 'не выбран'}`,
+            [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                    text: 'Save',
+                    onPress: () => {
+                        // TODO: вызов API для сохранения
+                    },
+                },
+            ],
+        );
     };
 
     const handleDeleteChannel = () => {
-        // TODO: подтверждение + запрос на удаление канала
         Alert.alert(
             'Delete channel',
             'Удалить канал безвозвратно?',
@@ -667,44 +673,138 @@ export function ChannelSettings(props: {
                 </Text>
             )}
 
-            <View style={styles.generalCard}>
-                <View style={styles.generalRow}>
-                    <Text style={styles.generalLabel}>Name</Text>
-                    <Text style={styles.generalValue} numberOfLines={1}>
-                        {channelName}
-                    </Text>
+            {/* Аватар */}
+            <View style={styles.editSection}>
+                <Text style={styles.editLabel}>Channel avatar</Text>
+                <View style={styles.avatarPickerRow}>
+                    <View style={styles.avatarPreviewWrapper}>
+                        {draftAvatar ? (
+                            <Image source={{ uri: draftAvatar }} style={styles.avatarPreview} />
+                        ) : (
+                            <View style={styles.avatarPreviewPlaceholder}>
+                                <Feather name="image" size={24} color="#4a4f5e" />
+                            </View>
+                        )}
+                    </View>
+                    <View style={styles.avatarActions}>
+                        <TouchableOpacity
+                            style={styles.avatarActionButton}
+                            disabled={!canManageChannel}
+                            onPress={() => {
+                                // TODO: открыть выбор изображения
+                                Alert.alert('Pick image', 'Здесь будет выбор изображения из галереи.');
+                            }}
+                            activeOpacity={0.7}
+                        >
+                            <Feather name="upload" size={14} color="#4ecdc4" />
+                            <Text style={styles.avatarActionText}>Upload</Text>
+                        </TouchableOpacity>
+                        {draftAvatar && (
+                            <TouchableOpacity
+                                style={styles.avatarActionButton}
+                                disabled={!canManageChannel}
+                                onPress={() => setDraftAvatar(null)}
+                                activeOpacity={0.7}
+                            >
+                                <Feather name="x" size={14} color="#ff6b6b" />
+                                <Text style={[styles.avatarActionText, { color: '#ff6b6b' }]}>
+                                    Remove
+                                </Text>
+                            </TouchableOpacity>
+                        )}
+                    </View>
                 </View>
-                <View style={styles.generalRow}>
-                    <Text style={styles.generalLabel}>Description</Text>
-                    <Text style={styles.generalValue} numberOfLines={2}>
-                        {channelDescription || '—'}
-                    </Text>
-                </View>
-                <View style={styles.generalRow}>
-                    <Text style={styles.generalLabel}>Avatars</Text>
-                    <Text style={styles.generalValue}>{avatars.length}</Text>
-                </View>
+
+                {avatars.length > 0 && (
+                    <>
+                        <Text style={styles.editHint}>Or choose from existing:</Text>
+                        <ScrollView
+                            horizontal
+                            showsHorizontalScrollIndicator={false}
+                            contentContainerStyle={styles.avatarList}
+                        >
+                            {avatars.map((uri) => (
+                                <TouchableOpacity
+                                    key={uri}
+                                    onPress={() => setDraftAvatar(uri)}
+                                    style={[
+                                        styles.avatarOption,
+                                        draftAvatar === uri && styles.avatarOptionActive,
+                                    ]}
+                                    activeOpacity={0.7}
+                                >
+                                    <Image source={{ uri }} style={styles.avatarOptionImage} />
+                                </TouchableOpacity>
+                            ))}
+                        </ScrollView>
+                    </>
+                )}
             </View>
 
+            {/* Название */}
+            <View style={styles.editSection}>
+                <Text style={styles.editLabel}>Channel name</Text>
+                <TextInput
+                    style={styles.textInput}
+                    value={draftName}
+                    onChangeText={setDraftName}
+                    placeholder="Enter channel name"
+                    placeholderTextColor="#4a4f5e"
+                    maxLength={64}
+                    editable={canManageChannel}
+                />
+                <Text style={styles.inputHint}>{draftName.length}/64</Text>
+            </View>
+
+            {/* Описание */}
+            <View style={styles.editSection}>
+                <Text style={styles.editLabel}>Description</Text>
+                <TextInput
+                    style={[styles.textInput, styles.textArea]}
+                    value={draftDescription}
+                    onChangeText={setDraftDescription}
+                    placeholder="Describe your channel..."
+                    placeholderTextColor="#4a4f5e"
+                    multiline
+                    numberOfLines={4}
+                    maxLength={256}
+                    editable={canManageChannel}
+                />
+                <Text style={styles.inputHint}>{draftDescription.length}/256</Text>
+            </View>
+
+            {/* Действия */}
             {canManageChannel && (
-                <View style={styles.generalActions}>
+                <View style={styles.editActions}>
                     <TouchableOpacity
-                        style={styles.secondaryButton}
+                        style={styles.cancelEditButton}
+                        onPress={resetDrafts}
+                        activeOpacity={0.7}
+                    >
+                        <Text style={styles.cancelEditText}>Reset</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                        style={styles.saveEditButton}
                         onPress={handleUpdateChannel}
                         activeOpacity={0.7}
                     >
-                        <Feather name="edit-2" size={16} color="#4ecdc4" />
-                        <Text style={styles.secondaryButtonText}>Update channel</Text>
+                        <Feather name="check" size={16} color="#0a0c10" />
+                        <Text style={styles.saveEditText}>Save changes</Text>
                     </TouchableOpacity>
+                </View>
+            )}
+
+            {/* Опасная зона */}
+            {canManageChannel && (
+                <View style={styles.dangerZone}>
+                    <Text style={styles.dangerZoneTitle}>Danger zone</Text>
                     <TouchableOpacity
-                        style={[styles.secondaryButton, styles.dangerButton]}
+                        style={styles.dangerZoneButton}
                         onPress={handleDeleteChannel}
                         activeOpacity={0.7}
                     >
                         <Feather name="trash-2" size={16} color="#ff6b6b" />
-                        <Text style={[styles.secondaryButtonText, styles.dangerButtonText]}>
-                            Delete channel
-                        </Text>
+                        <Text style={styles.dangerZoneButtonText}>Delete channel</Text>
                     </TouchableOpacity>
                 </View>
             )}
@@ -1071,67 +1171,202 @@ const styles = StyleSheet.create({
     },
 
     // ---------- General ----------
-    generalCard: {
-        backgroundColor: '#14181f',
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.05)',
-        padding: 14,
-        gap: 12,
-        marginBottom: 16,
+    editSection: {
+        marginBottom: 18,
     },
 
-    generalRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'flex-start',
-        gap: 12,
-    },
-
-    generalLabel: {
+    editLabel: {
         fontSize: 13,
         fontFamily: 'MyCustomFont',
         color: '#8b8f9c',
-        minWidth: 90,
+        marginBottom: 8,
+        fontWeight: '600',
     },
 
-    generalValue: {
-        flex: 1,
-        fontSize: 13,
+    editHint: {
+        fontSize: 12,
         fontFamily: 'MyCustomFont',
-        color: '#ffffff',
-        textAlign: 'right',
+        color: '#6b7280',
+        marginTop: 12,
+        marginBottom: 8,
     },
 
-    generalActions: {
+    avatarPickerRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+    },
+
+    avatarPreviewWrapper: {
+        width: 72,
+        height: 72,
+        borderRadius: 18,
+        overflow: 'hidden',
+        backgroundColor: '#14181f',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.08)',
+    },
+
+    avatarPreview: {
+        width: 72,
+        height: 72,
+        borderRadius: 18,
+    },
+
+    avatarPreviewPlaceholder: {
+        width: 72,
+        height: 72,
+        borderRadius: 18,
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+
+    avatarActions: {
+        gap: 8,
+    },
+
+    avatarActionButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: 10,
+        backgroundColor: 'rgba(255, 255, 255, 0.04)',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.08)',
+    },
+
+    avatarActionText: {
+        fontSize: 12,
+        fontFamily: 'MyCustomFont',
+        color: '#4ecdc4',
+        fontWeight: '600',
+    },
+
+    avatarList: {
         gap: 10,
     },
 
-    secondaryButton: {
+    avatarOption: {
+        width: 48,
+        height: 48,
+        borderRadius: 12,
+        overflow: 'hidden',
+        borderWidth: 2,
+        borderColor: 'transparent',
+    },
+
+    avatarOptionActive: {
+        borderColor: '#4ecdc4',
+    },
+
+    avatarOptionImage: {
+        width: 48,
+        height: 48,
+        borderRadius: 10,
+    },
+
+    textInput: {
+        backgroundColor: '#14181f',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.08)',
+        borderRadius: 12,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+        fontSize: 14,
+        fontFamily: 'MyCustomFont',
+        color: '#ffffff',
+    },
+
+    textArea: {
+        minHeight: 96,
+        textAlignVertical: 'top',
+    },
+
+    inputHint: {
+        fontSize: 11,
+        fontFamily: 'MyCustomFont',
+        color: '#6b7280',
+        textAlign: 'right',
+        marginTop: 4,
+    },
+
+    editActions: {
+        flexDirection: 'row',
+        gap: 10,
+        marginTop: 8,
+        marginBottom: 24,
+    },
+
+    cancelEditButton: {
+        flex: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingVertical: 12,
+        borderRadius: 12,
+        backgroundColor: 'rgba(255, 255, 255, 0.04)',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 255, 255, 0.08)',
+    },
+
+    cancelEditText: {
+        fontSize: 13,
+        fontFamily: 'MyCustomFont',
+        color: '#8b8f9c',
+        fontWeight: '600',
+    },
+
+    saveEditButton: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        paddingVertical: 12,
+        borderRadius: 12,
+        backgroundColor: '#4ecdc4',
+    },
+
+    saveEditText: {
+        fontSize: 13,
+        fontFamily: 'MyCustomFont',
+        color: '#0a0c10',
+        fontWeight: '700',
+    },
+
+    dangerZone: {
+        borderTopWidth: 1,
+        borderTopColor: 'rgba(255, 255, 255, 0.05)',
+        paddingTop: 16,
+        gap: 10,
+    },
+
+    dangerZoneTitle: {
+        fontSize: 12,
+        fontFamily: 'MyCustomFont',
+        color: '#ff6b6b',
+        fontWeight: '700',
+        letterSpacing: 0.5,
+        textTransform: 'uppercase',
+    },
+
+    dangerZoneButton: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
         gap: 8,
         paddingVertical: 12,
         borderRadius: 12,
-        backgroundColor: 'rgba(78, 205, 196, 0.08)',
-        borderWidth: 1,
-        borderColor: 'rgba(78, 205, 196, 0.25)',
-    },
-
-    secondaryButtonText: {
-        fontSize: 13,
-        fontFamily: 'MyCustomFont',
-        color: '#4ecdc4',
-        fontWeight: '600',
-    },
-
-    dangerButton: {
         backgroundColor: 'rgba(255, 107, 107, 0.08)',
+        borderWidth: 1,
         borderColor: 'rgba(255, 107, 107, 0.25)',
     },
 
-    dangerButtonText: {
+    dangerZoneButtonText: {
+        fontSize: 13,
+        fontFamily: 'MyCustomFont',
         color: '#ff6b6b',
+        fontWeight: '600',
     },
 });

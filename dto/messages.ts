@@ -13,15 +13,16 @@ export type Message = {
 }
 
 export type ServerMessage = {
-	Operation: string
-	Message: Message
-	Reaction: Reaction 
-	Status: string
-	Statuses: Statuses
+	operation: string
+	message: Message
+	reaction: Reaction 
+	status: string
+	statuses: Statuses[]
 }
 
 export type Statuses = {
 	user_id: string
+	user_name: string
     active_chat: string
     typing_chat: string
     is_online: string

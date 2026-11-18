@@ -1,7 +1,13 @@
+import { Directory } from "./directory"
+import { Topic } from "./topics"
+
+
 export type Channel = {
     id: string 
     name: string 
     description: string
+    directorys: Directory[]
+    topics: Topic[]
     ownerID: string
     icon_urls: string[]
     isPublic: boolean

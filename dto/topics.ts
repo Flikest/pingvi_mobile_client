@@ -7,7 +7,9 @@ export type Topic = {
 	position: number
 	is_private: boolean
 	created_at: string 
-	updated_at: string 
+	updated_at: string
+	last_message?: string;
+  	sended_at?: string;
 }
 
 export type CreateTopic = {

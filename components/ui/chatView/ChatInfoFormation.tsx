@@ -1,3 +1,4 @@
+// ChatInfoFormation.tsx
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from '@react-native-community/blur';
 import React, { useEffect, useRef, useState } from 'react';
@@ -8,13 +9,14 @@ import {
     Image,
     Linking,
     Modal,
+    PanResponder,
     SafeAreaView,
     Share,
     StatusBar,
     StyleSheet,
     Text,
     TouchableOpacity,
-    View
+    View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -29,39 +31,50 @@ import { useChannelMembers } from '../../../store/useChannelMembers';
 import { useUsersInChat } from '../../../store/useUsersInChat';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
-const HEADER_HEIGHT = SCREEN_WIDTH * 0.9;
-const COLLAPSED_HEADER_HEIGHT = 80;
+
+const AVATAR_SIZE = 112;
+const AVATAR_RING = 128;
+const HEADER_COLLAPSE_START = 40;
+const HEADER_COLLAPSE_END = 180;
+
+// Overscroll (pull-down в самом верху)
+const OVERSCROLL_RANGE = 220;             // сколько тянем до максимума
+const EXPANDED_CARD_WIDTH = SCREEN_WIDTH - 32;  // карточка на всю ширину минус отступы
+const EXPANDED_CARD_MIN_HEIGHT = 120;
+const EXPANDED_CARD_MAX_HEIGHT = 340;     // ~ высота негативного пространства
+const EXPANDED_CARD_RADIUS = 24;
 
 type TabType = 'members' | 'media' | 'files' | 'links';
 
 interface ChatInfoFormationProps {
-    visible: boolean;
-    type: 'personal_chat' | 'group' | 'channel';
-    community: PersonalChat | Channel | Group;
-    onClose: () => void;
-    onEdit?: () => void;
-    onLeave?: () => void;
-    onMute?: () => void;
-    onClearHistory?: () => void;
-    isInteractUsers: boolean;
-    onlineCount?: number;
-    onGoToChat?: () => void;
-    onUserPress?: (userId: string) => void;
-    otherUser?: PersonalChat | ChannelMember | GroupMember;
+  visible: boolean;
+  type: 'personal_chat' | 'group' | 'channel';
+  community: PersonalChat | Channel | Group;
+  onClose: () => void;
+  onEdit?: () => void;
+  onLeave?: () => void;
+  onMute?: () => void;
+  onClearHistory?: () => void;
+  isInteractUsers: boolean;
+  onlineCount?: number;
+  onGoToChat?: () => void;
+  onUserPress?: (userId: string) => void;
+  otherUser?: PersonalChat | ChannelMember | GroupMember;
 }
 
 interface DisplayUser {
-    id: string;
-    name: string;
-    avatar: string | null;
-    last_time_entered?: string;
-    is_muted?: boolean;
-    role_id?: string;
-    is_admin?: boolean;
-    nickname?: string;
+  id: string;
+  name: string;
+  avatar: string | null;
+  last_time_entered?: string;
+  is_muted?: boolean;
+  role_id?: string;
+  is_admin?: boolean;
+  nickname?: string;
 }
 
-export function ChatInfoFormation({
+export function ChatInfoFormation(props: ChatInfoFormationProps) {
+  const {
     visible,
     type,
     community,
@@ -75,1033 +88,1457 @@ export function ChatInfoFormation({
     onGoToChat,
     onUserPress,
     otherUser,
-}: ChatInfoFormationProps) {
-    const insets = useSafeAreaInsets();
-    const scrollY = useRef(new Animated.Value(0)).current;
-    const [selectedMedia, setSelectedMedia] = useState<string | null>(null);
-    const [modalVisible, setModalVisible] = useState(false);
-    const [activeTab, setActiveTab] = useState<TabType>(type === 'personal_chat' ? 'media' : "members");
-    const [displayUsers, setDisplayUsers] = useState<DisplayUser[]>([]);
-    
-    const getMemberRole = useChannelMembers((state) => state.getMemberRole);
-    const members = useChannelMembers((state) => state.members);
-    const userPresences = useUserPresence((state) => state.presences)
-    const usersInChat = useUsersInChat((state) => state.membersInChat);
-    const [user, setUser] = useState<User>()
+  } = props;
 
-    const fetchUser = async () => {
-        const user = await getUserById(otherUser?.user_id as string)
-        setUser(user)
+  const insets = useSafeAreaInsets();
+  const scrollY = useRef(new Animated.Value(0)).current;
+
+  const [selectedMedia, setSelectedMedia] = useState<string | null>(null);
+  const [modalVisible, setModalVisible] = useState(false);
+  const [activeTab, setActiveTab] = useState<TabType>(
+    type === 'personal_chat' ? 'media' : 'members'
+  );
+  const [displayUsers, setDisplayUsers] = useState<DisplayUser[]>([]);
+  const [avatarViewerVisible, setAvatarViewerVisible] = useState(false);
+  const [avatarViewerIndex, setAvatarViewerIndex] = useState(0);
+  const [user, setUser] = useState<User>();
+
+  const contentOpacity = useRef(new Animated.Value(0)).current;
+  const contentShift = useRef(new Animated.Value(20)).current;
+  useEffect(() => {
+    if (!visible) return;
+    contentOpacity.setValue(0);
+    contentShift.setValue(20);
+    Animated.parallel([
+      Animated.timing(contentOpacity, {
+        toValue: 1,
+        duration: 350,
+        useNativeDriver: true,
+      }),
+      Animated.spring(contentShift, {
+        toValue: 0,
+        speed: 18,
+        bounciness: 6,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [visible, activeTab]);
+
+  const tabIndicatorX = useRef(new Animated.Value(0)).current;
+
+  const getMemberRole = useChannelMembers((s) => s.getMemberRole);
+  const members = useChannelMembers((s) => s.members);
+  const userPresences = useUserPresence((s) => s.presences);
+  const usersInChat = useUsersInChat((s) => s.membersInChat);
+
+  const fetchUser = async () => {
+    const u = await getUserById(otherUser?.user_id as string);
+    console.log(u)
+    setUser(u);
+  };
+
+  useEffect(() => {
+    if (type === 'personal_chat' && otherUser?.user_id) fetchUser();
+  }, [type, otherUser?.user_id]);
+
+  const mediaItems = [
+    'https://i.pinimg.com/1200x/80/41/61/8041616e313acea5c7f75d59245d9643.jpg',
+    'https://i.pinimg.com/736x/fe/36/18/fe361875a7911fdf32e7cee297ee573f.jpg',
+    'https://i.pinimg.com/736x/9e/17/0c/9e170cf03d95a726bedb4dd7dfbb8366.jpg',
+    'https://i.pinimg.com/736x/18/79/86/187986ae105aa91dd97e8a7a59450bd7.jpg',
+    'https://i.pinimg.com/736x/fe/36/18/fe361875a7911fdf32e7cee297ee573f.jpg',
+    'https://i.pinimg.com/736x/9e/17/0c/9e170cf03d95a726bedb4dd7dfbb8366.jpg',
+  ];
+
+  const filesItems = [
+    { id: '1', name: 'Document.pdf', size: '2.4 MB', icon: 'document-text' },
+    { id: '2', name: 'Image_001.jpg', size: '856 KB', icon: 'image' },
+    { id: '3', name: 'Presentation.pptx', size: '5.1 MB', icon: 'document' },
+    { id: '4', name: 'Data.csv', size: '1.2 MB', icon: 'document' },
+    { id: '5', name: 'Video.mp4', size: '156 MB', icon: 'videocam' },
+  ];
+
+  const linksItems = [
+    { id: '1', url: 'https://example.com', title: 'Example Website', description: 'This is an example link' },
+    { id: '2', url: 'https://google.com', title: 'Google', description: 'Search engine' },
+    { id: '3', url: 'https://github.com', title: 'GitHub', description: 'Collaboration platform' },
+  ];
+
+  const getUserInfo = (userId: string): { name: string; avatar: string | null } => {
+    const u = usersInChat.get(userId);
+    if (u) {
+      return {
+        name: type === 'channel' ? (u as ChannelMember).nickname : (u as GroupMember).name,
+        avatar: u.avatar?.[0] || null,
+      };
+    }
+    return { name: `User ${userId.slice(0, 8)}`, avatar: null };
+  };
+
+  useEffect(() => {
+    updateDisplayUsers();
+  }, [type, otherUser, members, usersInChat, visible]);
+
+  const updateDisplayUsers = () => {
+    if (type === 'personal_chat') {
+      if (otherUser) {
+        const u = otherUser as PersonalChat;
+        const presences = userPresences.get(u.id)?.is_online
+          ? 'online'
+          : userPresences.get(u.id)?.last_seen;
+        setDisplayUsers([
+          {
+            id: u.id,
+            name: u.name || 'User',
+            avatar: u.avatar?.[0] || null,
+            last_time_entered: presences,
+          },
+        ]);
+      } else {
+        setDisplayUsers([]);
+      }
+      return;
     }
 
-    // Моковые данные для медиа, файлов и ссылок
-    const mediaItems = [
-        'https://i.pinimg.com/1200x/80/41/61/8041616e313acea5c7f75d59245d9643.jpg',
-        'https://i.pinimg.com/736x/fe/36/18/fe361875a7911fdf32e7cee297ee573f.jpg',
-        'https://i.pinimg.com/736x/9e/17/0c/9e170cf03d95a726bedb4dd7dfbb8366.jpg',
-        'https://i.pinimg.com/736x/18/79/86/187986ae105aa91dd97e8a7a59450bd7.jpg',
-        'https://i.pinimg.com/736x/fe/36/18/fe361875a7911fdf32e7cee297ee573f.jpg',
-        'https://i.pinimg.com/736x/9e/17/0c/9e170cf03d95a726bedb4dd7dfbb8366.jpg',
-    ];
-
-    const filesItems = [
-        { id: '1', name: 'Document.pdf', size: '2.4 MB', icon: 'document-text' },
-        { id: '2', name: 'Image_001.jpg', size: '856 KB', icon: 'image' },
-        { id: '3', name: 'Presentation.pptx', size: '5.1 MB', icon: 'document' },
-        { id: '4', name: 'Data.csv', size: '1.2 MB', icon: 'document' },
-        { id: '5', name: 'Video.mp4', size: '156 MB', icon: 'videocam' },
-    ];
-
-    const linksItems = [
-        { id: '1', url: 'https://example.com', title: 'Example Website', description: 'This is an example link' },
-        { id: '2', url: 'https://google.com', title: 'Google', description: 'Search engine' },
-        { id: '3', url: 'https://github.com', title: 'GitHub', description: 'Collaboration platform' },
-    ];
-
-    // Получение информации о пользователе из стора
-    const getUserInfo = (userId: string): { name: string; avatar: string | null } => {
-        const user = usersInChat.get(userId);
-        if (user) {
-            return {
-                name: type === "channel" ? (user as ChannelMember).nickname : (user as GroupMember).name,
-                avatar: user.avatar?.[0] || null
-            };
-        }
-        
-        return {
-            name: `User ${userId.slice(0, 8)}`,
-            avatar: null
+    if (type === 'channel' || type === 'group') {
+      const arr: DisplayUser[] = [];
+      members.forEach((member) => {
+        const userInfo = getUserInfo(member.user_id);
+        const presences = userPresences.get(member.user_id)?.is_online
+          ? 'online'
+          : userPresences.get(member.user_id)?.last_seen;
+        const baseUser: DisplayUser = {
+          id: member.user_id,
+          name: userInfo.name,
+          avatar: userInfo.avatar,
+          is_muted: member.is_muted,
+          last_time_entered: presences,
         };
-    };
-
-    // Обновляем список пользователей при изменении данных
-    useEffect(() => {
-        updateDisplayUsers();
-    }, [type, otherUser, members, usersInChat, visible]);
-
-    const updateDisplayUsers = () => {
-        if (type === 'personal_chat') {
-            if (otherUser) {
-                const user = (otherUser as PersonalChat)
-                const presences = userPresences.get(user.id)?.is_online ? "online" : userPresences.get(user.id)?.last_seen
-                setDisplayUsers([{
-                    id: user.id,
-                    name: user.name || 'User',
-                    avatar: user.avatar?.[0] || null,
-                    last_time_entered: presences
-                }]);
-            } else {
-                setDisplayUsers([]);
-            }
-            return;
-        }
-        
-        if (type === 'channel' || type === 'group') {
-            const users: DisplayUser[] = [];
-            members.forEach((member) => {
-                const userInfo = getUserInfo(member.user_id);
-                const presences = userPresences.get(member.user_id)?.is_online ? "online" : userPresences.get(member.user_id)?.last_seen
-                const baseUser: DisplayUser = {
-                    id: member.user_id,
-                    name: userInfo.name,
-                    avatar: userInfo.avatar,
-                    is_muted: member.is_muted,
-                    last_time_entered: presences
-                };
-
-                if ('role_id' in member) {
-                    const channelMember = member as ChannelMember;
-                    users.push({
-                        ...baseUser,
-                        name: channelMember.nickname || userInfo.name,
-                        role_id: channelMember.role_id
-                    });
-                } else {
-                    const groupMember = member;
-                    users.push({
-                        ...baseUser,
-                        is_admin: groupMember.is_admin
-                    });
-                }
-            });
-            setDisplayUsers(users);
-        }
-    };
-
-    const getHeaderInfo = () => {
-        if (type === 'personal_chat') {
-            const user = (otherUser as PersonalChat);
-            return {
-                name: user?.name || 'User',
-                avatar: user?.avatar?.[0] || null,
-                subtitle: user?.createdAt? `Last seen ${formatMessageTime(user.createdAt)}` : 'Online',
-                isOnline: true,
-                userId: user?.id || ''
-            };
-        }
-        if (type === 'group') {
-            const group = community as Group;
-            return {
-                name: group.name || 'Group',
-                avatar: group.avatar_links?.[0] || null,
-                subtitle: `${displayUsers.length} members • ${onlineCount} online`,
-                isOnline: onlineCount > 0,
-                userId: ''
-            };
-        }
-        const channel = community as Channel;
-        return {
-            name: channel.name || 'Channel',
-            avatar: channel.icon_urls[0] || null,
-            subtitle: `${displayUsers.length} members • ${onlineCount} online`,
-            isOnline: onlineCount > 0,
-            userId: ''
-        };
-    };
-
-    const headerInfo = getHeaderInfo();
-
-    const headerOpacity = scrollY.interpolate({
-        inputRange: [HEADER_HEIGHT - COLLAPSED_HEADER_HEIGHT - 60, HEADER_HEIGHT - COLLAPSED_HEADER_HEIGHT - 20],
-        outputRange: [0, 1],
-        extrapolate: 'clamp',
-    });
-
-    const headerScale = scrollY.interpolate({
-        inputRange: [0, HEADER_HEIGHT - COLLAPSED_HEADER_HEIGHT],
-        outputRange: [1, 0.85],
-        extrapolate: 'clamp',
-    });
-
-    const overlayOpacity = scrollY.interpolate({
-        inputRange: [0, HEADER_HEIGHT - COLLAPSED_HEADER_HEIGHT - 50, HEADER_HEIGHT - COLLAPSED_HEADER_HEIGHT],
-        outputRange: [0, 0, 0.3],
-        extrapolate: 'clamp',
-    });
-
-    const renderFloatingHeader = () => (
-        <Animated.View style={[styles.floatingHeader, { 
-            paddingTop: insets.top + 8,
-            opacity: headerOpacity 
-        }]}>
-            <TouchableOpacity onPress={onClose} style={styles.iconButton}>
-                <Ionicons name="arrow-back" size={24} color="#fff" />
-            </TouchableOpacity>
-            <Text style={styles.floatingTitle} numberOfLines={1}>{headerInfo.name}</Text>
-            <View style={styles.iconButton} />
-        </Animated.View>
-    );
-
-    const renderHeader = () => {
-        // Показываем кнопку Chat на аватарке только для личных чатов
-        const showChatButton = type === 'personal_chat' && onGoToChat;
-
-        return (
-            <Animated.View style={[styles.header, { transform: [{ scale: headerScale }] }]}>
-                <View style={styles.headerImageContainer}>
-                    {headerInfo.avatar ? (
-                        <Image source={{ uri: headerInfo.avatar }} style={styles.headerImage} />
-                    ) : (
-                        <View style={[styles.headerImage, styles.avatarPlaceholder]}>
-                            <Text style={styles.avatarText}>{headerInfo.name.charAt(0).toUpperCase()}</Text>
-                        </View>
-                    )}
-                    
-                    {/* Кнопка Chat поверх аватарки для личных чатов */}
-                    {showChatButton && (
-                        <View style={styles.headerButtonsContainer}>
-                            <TouchableOpacity 
-                                style={styles.headerButton} 
-                                onPress={onGoToChat}
-                                activeOpacity={0.8}
-                            >
-                                <View style={styles.headerButtonInner}>
-                                    <Ionicons name="chatbubble-outline" size={22} color="#fff" />
-                                </View>
-                            </TouchableOpacity>
-                        </View>
-                    )}
-                </View>
-                
-                <Animated.View style={[styles.overlay, { opacity: overlayOpacity }]} />
-                
-                <View style={styles.headerContent}>
-                    <Text style={styles.name}>{headerInfo.name}</Text>
-                    <View style={styles.subtitleContainer}>
-                        <View style={[styles.dot, headerInfo.isOnline && styles.onlineDot]} />
-                        <Text style={styles.subtitle}>{headerInfo.subtitle}</Text>
-                    </View>
-                </View>
-            </Animated.View>
-        );
-    };
-
-    const renderActions = () => {
-        // Для личных чатов показываем только Clear
-        if (type === 'personal_chat') {
-            return (
-                <View style={styles.actionsContainer}>
-                    <ActionButton icon="trash-outline" label="Clear" onPress={onClearHistory} danger />
-                </View>
-            );
-        }
-
-        // Для групп и каналов показываем все кнопки
-        return (
-            <View style={styles.actionsContainer}>
-                <ActionButton icon="notifications-off-outline" label="Mute" onPress={onMute} />
-                {onEdit && (
-                    <ActionButton icon="create-outline" label="Edit" onPress={onEdit} />
-                )}
-                <ActionButton icon="trash-outline" label="Clear" onPress={onClearHistory} danger />
-                <ActionButton icon="exit-outline" label="Leave" onPress={onLeave} danger />
-            </View>
-        );
-    };
-
-    const renderTabs = () => {
-        const tabs: TabType[] = type === 'personal_chat' 
-            ? ['media', 'files', 'links'] 
-            : ['members', 'media', 'files', 'links'];
-
-        return (
-            <View style={styles.tabsContainer}>
-                {tabs.map((tab) => (
-                    <TouchableOpacity
-                        key={tab}
-                        style={[styles.tab, activeTab === tab && styles.activeTab]}
-                        onPress={() => setActiveTab(tab)}
-                    >
-                        <Text style={[styles.tabText, activeTab === tab && styles.activeTabText]}>
-                            {tab.charAt(0).toUpperCase() + tab.slice(1)}
-                            {tab === 'members' && ` (${displayUsers.length})`}
-                        </Text>
-                    </TouchableOpacity>
-                ))}
-            </View>
-        );
-    };
-
-    const getUserRoleDisplay = (userId: string) => {
-        if (type === 'personal_chat') return null;
-        
-        const role = getMemberRole(userId);
-        if (!role) return null;
-        
-        return {
-            name: role.Name || 'Member',
-            color: role.Color || '#888'
-        };
-    };
-
-    const handleUserPress = (user: DisplayUser) => {
-        if (onUserPress) {
-            onUserPress(user.id);
+        if ('role_id' in member) {
+          const cm = member as ChannelMember;
+          arr.push({ ...baseUser, name: cm.nickname || userInfo.name, role_id: cm.role_id });
         } else {
-            Alert.alert('User Profile', `Navigating to ${user.name || 'User'}'s profile`);
+          arr.push({ ...baseUser, is_admin: (member as GroupMember).is_admin });
         }
+      });
+      setDisplayUsers(arr);
+    }
+  };
+
+  const getHeaderInfo = () => {
+    if (type === 'personal_chat') {
+      const u = otherUser as PersonalChat;
+      return {
+        name: u?.name || 'User',
+        avatar: u?.avatar?.[0] || null,
+        subtitle: u?.createdAt ? `Last seen ${formatMessageTime(u.createdAt)}` : 'Online',
+        isOnline: true,
+      };
+    }
+    if (type === 'group') {
+      const group = community as Group;
+      return {
+        name: group.name || 'Group',
+        avatar: group.avatar_links?.[0] || null,
+        subtitle: `${displayUsers.length} members • ${onlineCount} online`,
+        isOnline: onlineCount > 0,
+      };
+    }
+    const channel = community as Channel;
+    return {
+      name: channel.name || 'Channel',
+      avatar: channel.icon_urls[0] || null,
+      subtitle: `${displayUsers.length} members • ${onlineCount} online`,
+      isOnline: onlineCount > 0,
     };
+  };
 
-    const renderMemberItem = (user: DisplayUser) => {
-        const roleInfo = getUserRoleDisplay(user.id);
-        const isOnline = user.last_time_entered ? 
-            Date.now() - new Date(user.last_time_entered).getTime() < 5 * 60 * 1000 : false;
+  const headerInfo = getHeaderInfo();
 
-        return (
-            <TouchableOpacity 
-                key={user.id} 
-                style={styles.memberItem}
-                onPress={() => handleUserPress(user)}
-                activeOpacity={0.7}
-            >
-                {user.avatar ? (
-                    <Image source={{ uri: user.avatar }} style={styles.memberAvatar} />
-                ) : (
-                    <View style={[styles.memberAvatar, styles.memberAvatarPlaceholder]}>
-                        <Text style={styles.memberAvatarText}>{user.name?.charAt(0)?.toUpperCase() || '?'}</Text>
-                    </View>
+  // ---------- АНИМАЦИИ ШАПКИ (скролл вниз) ----------
+
+  const avatarScale = scrollY.interpolate({
+    inputRange: [HEADER_COLLAPSE_START, HEADER_COLLAPSE_END],
+    outputRange: [1, 0.62],
+    extrapolate: 'clamp',
+  });
+
+  const avatarBorderRadius = scrollY.interpolate({
+    inputRange: [HEADER_COLLAPSE_START, HEADER_COLLAPSE_END],
+    outputRange: [AVATAR_RING / 2, 20],
+    extrapolate: 'clamp',
+  });
+
+  const avatarInnerBorderRadius = scrollY.interpolate({
+    inputRange: [HEADER_COLLAPSE_START, HEADER_COLLAPSE_END],
+    outputRange: [AVATAR_SIZE / 2, 16],
+    extrapolate: 'clamp',
+  });
+
+  const topBarBg = scrollY.interpolate({
+    inputRange: [0, 40],
+    outputRange: ['rgba(20,24,31,0)', 'rgba(20,24,31,1)'],
+    extrapolate: 'clamp',
+  });
+
+  const topBarBorder = scrollY.interpolate({
+    inputRange: [0, 40],
+    outputRange: ['rgba(255,255,255,0)', 'rgba(255,255,255,0.06)'],
+    extrapolate: 'clamp',
+  });
+
+  const heroTextOpacity = scrollY.interpolate({
+    inputRange: [0, 60, 120],
+    outputRange: [1, 0.6, 0],
+    extrapolate: 'clamp',
+  });
+
+  const heroTextShift = scrollY.interpolate({
+    inputRange: [0, 120],
+    outputRange: [0, -20],
+    extrapolate: 'clamp',
+  });
+
+  // ---------- OVERSCROLL (pull-down в самом верху) ----------
+  const pullProgress = scrollY.interpolate({
+    inputRange: [-OVERSCROLL_RANGE, 0],
+    outputRange: [1, 0],
+    extrapolate: 'clamp',
+  });
+
+  const expandedCardHeight = scrollY.interpolate({
+    inputRange: [-OVERSCROLL_RANGE, 0],
+    outputRange: [EXPANDED_CARD_MAX_HEIGHT, EXPANDED_CARD_MIN_HEIGHT],
+    extrapolate: 'clamp',
+  });
+
+  const expandedCardWidth = scrollY.interpolate({
+    inputRange: [-OVERSCROLL_RANGE, 0],
+    outputRange: [EXPANDED_CARD_WIDTH, AVATAR_SIZE],
+    extrapolate: 'clamp',
+  });
+
+  const expandedCardRadius = scrollY.interpolate({
+    inputRange: [-OVERSCROLL_RANGE, 0],
+    outputRange: [EXPANDED_CARD_RADIUS, AVATAR_SIZE / 2],
+    extrapolate: 'clamp',
+  });
+
+  const heroFadeOut = scrollY.interpolate({
+    inputRange: [-OVERSCROLL_RANGE, -40, 0],
+    outputRange: [0, 0.4, 1],
+    extrapolate: 'clamp',
+  });
+
+  const pullBackdropOpacity = scrollY.interpolate({
+    inputRange: [-OVERSCROLL_RANGE, 0],
+    outputRange: [0.9, 0],
+    extrapolate: 'clamp',
+  });
+
+  const expandedCardTranslateY = scrollY.interpolate({
+    inputRange: [-OVERSCROLL_RANGE, 0],
+    outputRange: [0, 0],
+    extrapolate: 'clamp',
+  });
+
+  // ---------- RENDER ----------
+
+  const renderTopBar = () => (
+    <Animated.View
+      style={[
+        styles.topBar,
+        {
+          paddingTop: insets.top + 8,
+          backgroundColor: topBarBg,
+          borderBottomColor: topBarBorder,
+        },
+      ]}
+    >
+      <TouchableOpacity onPress={onClose} style={styles.iconBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+        <Ionicons name="arrow-back" size={22} color="#ffffff" />
+      </TouchableOpacity>
+      <View style={styles.topBarCenter}>
+        <Text style={styles.topBarTitle} numberOfLines={1}>
+          {headerInfo.name}
+        </Text>
+        <Text style={styles.topBarSubtitle} numberOfLines={1}>
+          {headerInfo.subtitle}
+        </Text>
+      </View>
+      <View style={styles.iconBtn} />
+    </Animated.View>
+  );
+
+  const renderExpandedCard = () => {
+    if (!headerInfo.avatar) return null;
+    return (
+      <View pointerEvents="none" style={styles.expandedCardWrap}>
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: '#0a0c10', opacity: pullBackdropOpacity },
+          ]}
+        />
+        <Animated.View
+          style={[
+            styles.expandedCard,
+            {
+              width: expandedCardWidth,
+              height: expandedCardHeight,
+              borderRadius: expandedCardRadius,
+              transform: [{ translateY: expandedCardTranslateY }],
+            },
+          ]}
+        >
+          <Image
+            source={{ uri: headerInfo.avatar }}
+            style={styles.expandedCardImage}
+            resizeMode="cover"
+          />
+        </Animated.View>
+      </View>
+    );
+  };
+
+  const renderHero = () => {
+    const showChat = type === 'personal_chat' && onGoToChat;
+    return (
+      <View style={styles.hero}>
+        <Animated.View
+          style={{ opacity: heroFadeOut, alignItems: 'center' }}
+          pointerEvents={pullProgress ? 'none' : 'auto'}
+        >
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => {
+              setAvatarViewerIndex(0);
+              setAvatarViewerVisible(true);
+            }}
+          >
+            <Animated.View style={{ transform: [{ scale: avatarScale }] }}>
+              <View style={styles.avatarWrap}>
+                <Animated.View
+                  style={[
+                    styles.avatarRing,
+                    {
+                      borderRadius: avatarBorderRadius,
+                      borderColor: headerInfo.isOnline
+                        ? 'rgba(78,205,196,0.3)'
+                        : 'rgba(194,165,33,0.3)',
+                    },
+                  ]}
+                >
+                  <Animated.View
+                    style={[
+                      styles.avatarInner,
+                      { borderRadius: avatarInnerBorderRadius },
+                    ]}
+                  >
+                    {headerInfo.avatar ? (
+                      <Image source={{ uri: headerInfo.avatar }} style={styles.avatarImage} />
+                    ) : (
+                      <Text style={styles.avatarInitial}>
+                        {headerInfo.name.charAt(0).toUpperCase()}
+                      </Text>
+                    )}
+                  </Animated.View>
+                </Animated.View>
+
+                {headerInfo.isOnline && (
+                  <Animated.View
+                    style={[
+                      styles.onlineDot,
+                      {
+                        opacity: scrollY.interpolate({
+                          inputRange: [0, 80],
+                          outputRange: [1, 0],
+                          extrapolate: 'clamp',
+                        }),
+                      },
+                    ]}
+                  />
                 )}
-                <View style={styles.memberInfo}>
-                    <View style={styles.memberNameRow}>
-                        <Text style={styles.memberName}>{user.name || 'Unknown User'}</Text>
-                        {user.is_muted && (
-                            <Ionicons name="volume-mute-outline" size={14} color="#888" />
-                        )}
-                        {user.is_admin && (
-                            <View style={styles.adminBadge}>
-                                <Text style={styles.adminBadgeText}>Admin</Text>
-                            </View>
-                        )}
-                        {isOnline && (
-                            <View style={styles.onlineIndicator} />
-                        )}
-                    </View>
-                    <Text style={styles.memberStatus}>
-                        {isOnline ? 'Online now' : 
-                            user.last_time_entered ? `Last seen ${formatMessageTime(user.last_time_entered)}` : 'Offline'}
-                    </Text>
-                </View>
-                {roleInfo && type !== 'personal_chat' && (
-                    <View style={[styles.roleBadge, { borderColor: roleInfo.color + '40' }]}>
-                        <View style={[styles.roleDot, { backgroundColor: roleInfo.color }]} />
-                        <Text style={[styles.roleText, { color: roleInfo.color }]}>
-                            {roleInfo.name}
-                        </Text>
-                    </View>
-                )}
-                <Ionicons name="chevron-forward" size={20} color="#555" />
-            </TouchableOpacity>
-        );
-    };
 
-    const renderMembers = () => {
-        if (displayUsers.length === 0) {
-            return (
-                <View style={styles.emptyState}>
-                    <Ionicons name="people-outline" size={48} color="#444" />
-                    <Text style={styles.emptyStateText}>No members found</Text>
-                </View>
-            );
-        }
-
-        return (
-            <View style={styles.section}>
-                {displayUsers.map((user) => renderMemberItem(user))}
-            </View>
-        );
-    };
-
-    const renderMedia = () => (
-        <View style={styles.section}>
-            <View style={styles.mediaGrid}>
-                {mediaItems.map((uri, index) => (
+                {showChat && (
+                  <Animated.View
+                    style={{
+                      opacity: scrollY.interpolate({
+                        inputRange: [0, 80],
+                        outputRange: [1, 0],
+                        extrapolate: 'clamp',
+                      }),
+                    }}
+                  >
                     <TouchableOpacity
-                        key={index}
-                        style={styles.mediaItem}
-                        onPress={() => { setSelectedMedia(uri); setModalVisible(true); }}
+                      style={styles.heroAction}
+                      onPress={onGoToChat}
+                      activeOpacity={0.8}
                     >
-                        <Image source={{ uri }} style={styles.mediaThumbnail} />
+                      <Ionicons name="chatbubble-outline" size={18} color="#ffffff" />
                     </TouchableOpacity>
-                ))}
-            </View>
-        </View>
-    );
-
-    const renderFiles = () => (
-        <View style={styles.section}>
-            {filesItems.map((file) => (
-                <View key={file.id} style={styles.fileItem}>
-                    <View style={styles.fileIconContainer}>
-                        <Ionicons name={getFileIcon(file.icon)} size={24} color="#fff" />
-                    </View>
-                    <View style={styles.fileInfo}>
-                        <Text style={styles.fileName} numberOfLines={1}>{file.name}</Text>
-                        <Text style={styles.fileSize}>{file.size}</Text>
-                    </View>
-                    <TouchableOpacity onPress={() => handleShare(file.name)}>
-                        <Ionicons name="share-outline" size={20} color="#888" />
-                    </TouchableOpacity>
-                </View>
-            ))}
-        </View>
-    );
-
-    const renderLinks = () => (
-        <View style={styles.section}>
-            {linksItems.map((link) => (
-                <TouchableOpacity key={link.id} style={styles.linkItem} onPress={() => handleOpenLink(link.url)}>
-                    <View style={styles.linkIconContainer}>
-                        <Ionicons name="link" size={20} color="#fff" />
-                    </View>
-                    <View style={styles.linkInfo}>
-                        <Text style={styles.linkTitle} numberOfLines={1}>{link.title}</Text>
-                        <Text style={styles.linkDescription} numberOfLines={1}>{link.description}</Text>
-                    </View>
-                    <TouchableOpacity onPress={() => handleShare(link.url)}>
-                        <Ionicons name="share-outline" size={20} color="#888" />
-                    </TouchableOpacity>
-                </TouchableOpacity>
-            ))}
-        </View>
-    );
-
-    const getFileIcon = (icon: string) => {
-        const iconMap: { [key: string]: any } = {
-            'document-text': 'document-text-outline',
-            'image': 'image-outline',
-            'document': 'document-outline',
-            'videocam': 'videocam-outline',
-        };
-        return iconMap[icon] || 'document-outline';
-    };
-
-    const handleShare = async (content: string) => {
-        try {
-            await Share.share({
-                message: content,
-                title: 'Share',
-            });
-        } catch (error) {
-            console.error('Error sharing:', error);
-        }
-    };
-
-    const handleOpenLink = async (url: string) => {
-        try {
-            const canOpen = await Linking.canOpenURL(url);
-            if (canOpen) {
-                await Linking.openURL(url);
-            } else {
-                Alert.alert('Error', 'Cannot open this link');
-            }
-        } catch (error) {
-            console.error('Error opening link:', error);
-        }
-    };
-
-    const renderFullUserInfo = () => {
-        if (!user || type !== 'personal_chat') return null;
-
-        return (
-            <View style={styles.userInfoCard}>
-                {user.email && (
-                    <View style={styles.userInfoRow}>
-                        <View style={styles.userInfoIconContainer}>
-                            <Ionicons name="mail-outline" size={18} color="#2a7fff" />
-                        </View>
-                        <Text style={styles.userInfoLabel}>Email</Text>
-                        <Text style={styles.userInfoValue}>{user.email}</Text>
-                    </View>
+                  </Animated.View>
                 )}
+              </View>
+            </Animated.View>
+          </TouchableOpacity>
 
-                {user.is_private && (
-                    <View style={styles.privateBadgeContainer}>
-                        <View style={styles.privateBadge}>
-                            <Ionicons name="lock-closed-outline" size={16} color="#fff" />
-                            <Text style={styles.privateBadgeText}>Private Profile</Text>
-                        </View>
-                        <Text style={styles.privateBadgeDescription}>
-                            This user has a private profile. Only mutual contacts can see full information.
-                        </Text>
-                    </View>
-                )}
+          <Animated.View
+            style={{
+              opacity: heroTextOpacity,
+              transform: [{ translateY: heroTextShift }],
+              alignItems: 'center',
+            }}
+          >
+            <Text style={styles.heroName}>{headerInfo.name}</Text>
+            <View style={styles.heroSubRow}>
+              <View style={[styles.dot, headerInfo.isOnline && styles.dotOn]} />
+              <Text style={styles.heroSub}>{headerInfo.subtitle}</Text>
             </View>
-        );
-    };
+          </Animated.View>
+        </Animated.View>
+      </View>
+    );
+  };
 
-    const renderContent = () => {
-        if (type === 'personal_chat') {
-            return (
-                <View style={styles.personalContent}>
-                    {renderFullUserInfo()}
-                    {renderTabs()}
-                    {activeTab === 'media' && renderMedia()}
-                    {activeTab === 'files' && renderFiles()}
-                    {activeTab === 'links' && renderLinks()}
-                </View>
-            );
-        }
+  const renderStats = () => {
+    if (type === 'personal_chat') return null;
+    return (
+      <View style={styles.statRow}>
+        <View style={styles.statItem}>
+          <Text style={styles.statValue}>{displayUsers.length}</Text>
+          <Text style={styles.statLabel}>Members</Text>
+        </View>
+        <View style={styles.statDivider} />
+        <View style={styles.statItem}>
+          <Text style={styles.statValue}>{onlineCount}</Text>
+          <Text style={styles.statLabel}>Online</Text>
+        </View>
+      </View>
+    );
+  };
 
-        switch (activeTab) {
-            case 'members':
-                return renderMembers();
-            case 'media':
-                return renderMedia();
-            case 'files':
-                return renderFiles();
-            case 'links':
-                return renderLinks();
-            default:
-                return null;
-        }
-    };
+  const renderActions = () => {
+    const actions =
+      type === 'personal_chat'
+        ? [{ icon: 'trash-outline', label: 'Clear', onPress: onClearHistory, variant: 'danger' as const }]
+        : [
+            { icon: 'notifications-off-outline', label: 'Mute', onPress: onMute },
+            { icon: 'create-outline', label: 'Edit', onPress: onEdit },
+            { icon: 'trash-outline', label: 'Clear', onPress: onClearHistory, variant: 'danger' as const },
+            { icon: 'exit-outline', label: 'Leave', onPress: onLeave, variant: 'danger' as const },
+          ];
+    return (
+      <View style={styles.actionsRow}>
+        {actions
+          .filter((a) => a.onPress)
+          .map((a, i) => (
+            <ActionButton
+              key={i}
+              icon={a.icon}
+              label={a.label}
+              onPress={a.onPress}
+              variant={a.variant}
+            />
+          ))}
+      </View>
+    );
+  };
 
-    if (!visible) return null;
+  const renderTabs = () => {
+    const tabs: TabType[] =
+      type === 'personal_chat'
+        ? ['media', 'files', 'links']
+        : ['members', 'media', 'files', 'links'];
+    const items = tabs.map((t) => ({
+      key: t,
+      label:
+        t === 'members'
+          ? `Members (${displayUsers.length})`
+          : t.charAt(0).toUpperCase() + t.slice(1),
+    }));
+    const index = Math.max(0, tabs.indexOf(activeTab));
+    const tabWidth = (SCREEN_WIDTH - 32) / tabs.length;
+
+    Animated.spring(tabIndicatorX, {
+      toValue: index * tabWidth,
+      useNativeDriver: true,
+      speed: 20,
+      bounciness: 6,
+    }).start();
 
     return (
-        <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose} statusBarTranslucent>
-            <SafeAreaView style={styles.container}>
-                <StatusBar barStyle="light-content" />
-                {renderFloatingHeader()}
-                
-                <Animated.ScrollView
-                    style={styles.scrollView}
-                    scrollEventThrottle={16}
-                    onScroll={Animated.event(
-                        [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-                        { useNativeDriver: true }
-                    )}
-                    showsVerticalScrollIndicator={false}
-                >
-                    {renderHeader()}
-                    
-                    <View style={styles.content}>
-                        {renderActions()}
-                        {type !== 'personal_chat' && renderTabs()}
-                        {renderContent()}
-                    </View>
-                </Animated.ScrollView>
-
-                <Modal visible={modalVisible} transparent onRequestClose={() => setModalVisible(false)}>
-                    <BlurView style={StyleSheet.absoluteFill} blurType="dark" blurAmount={20} />
-                    <TouchableOpacity style={styles.modalClose} onPress={() => setModalVisible(false)}>
-                        <Ionicons name="close" size={30} color="#fff" />
-                    </TouchableOpacity>
-                    {selectedMedia && (
-                        <Image source={{ uri: selectedMedia }} style={styles.modalImage} resizeMode="contain" />
-                    )}
-                </Modal>
-            </SafeAreaView>
-        </Modal>
+      <View style={styles.tabsWrap}>
+        <View style={styles.tabsRow}>
+          {items.map((it) => (
+            <TouchableOpacity
+              key={it.key}
+              onPress={() => setActiveTab(it.key as TabType)}
+              style={styles.tab}
+            >
+              <Text
+                style={[styles.tabText, activeTab === it.key && styles.tabTextActive]}
+                numberOfLines={1}
+              >
+                {it.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        <View style={styles.tabsTrack}>
+          <Animated.View
+            style={[
+              styles.tabsIndicator,
+              { width: tabWidth, transform: [{ translateX: tabIndicatorX }] },
+            ]}
+          />
+        </View>
+      </View>
     );
+  };
+
+  const getUserRoleDisplay = (userId: string) => {
+    if (type === 'personal_chat') return null;
+    const role = getMemberRole(userId);
+    if (!role) return null;
+    return { name: role.Name || 'Member', color: role.Color || '#888' };
+  };
+
+  const handleUserPress = (u: DisplayUser) => {
+    if (onUserPress) onUserPress(u.id);
+    else Alert.alert('User Profile', `Navigating to ${u.name || 'User'}'s profile`);
+  };
+
+  const renderMemberItem = (u: DisplayUser) => {
+    const roleInfo = getUserRoleDisplay(u.id);
+    const isOnline = u.last_time_entered
+      ? Date.now() - new Date(u.last_time_entered).getTime() < 5 * 60 * 1000
+      : false;
+
+    return (
+      <TouchableOpacity
+        key={u.id}
+        style={styles.memberItem}
+        onPress={() => handleUserPress(u)}
+        activeOpacity={0.7}
+      >
+        {u.avatar ? (
+          <Image source={{ uri: u.avatar }} style={styles.memberAvatar} />
+        ) : (
+          <View style={[styles.memberAvatar, styles.memberAvatarPlaceholder]}>
+            <Text style={styles.memberAvatarText}>
+              {u.name?.charAt(0)?.toUpperCase() || '?'}
+            </Text>
+          </View>
+        )}
+        <View style={styles.memberInfo}>
+          <View style={styles.memberNameRow}>
+            <Text style={styles.memberName}>{u.name || 'Unknown User'}</Text>
+            {u.is_muted && <Ionicons name="volume-mute-outline" size={14} color="#888" />}
+            {u.is_admin && (
+              <View style={styles.adminBadge}>
+                <Text style={styles.adminBadgeText}>Admin</Text>
+              </View>
+            )}
+            {isOnline && <View style={styles.onlineIndicator} />}
+          </View>
+          <Text style={styles.memberStatus}>
+            {isOnline
+              ? 'Online now'
+              : u.last_time_entered
+              ? `Last seen ${formatMessageTime(u.last_time_entered)}`
+              : 'Offline'}
+          </Text>
+        </View>
+        {roleInfo && (
+          <View style={[styles.roleBadge, { borderColor: roleInfo.color + '40' }]}>
+            <View style={[styles.roleDot, { backgroundColor: roleInfo.color }]} />
+            <Text style={[styles.roleText, { color: roleInfo.color }]}>{roleInfo.name}</Text>
+          </View>
+        )}
+        <Ionicons name="chevron-forward" size={20} color="#555" />
+      </TouchableOpacity>
+    );
+  };
+
+  const renderMembers = () => {
+    if (displayUsers.length === 0) {
+      return (
+        <View style={styles.emptyState}>
+          <Ionicons name="people-outline" size={48} color="#444" />
+          <Text style={styles.emptyStateText}>No members found</Text>
+        </View>
+      );
+    }
+    return (
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <Ionicons name="people-outline" size={18} color="#c2a521" />
+          <Text style={styles.cardTitle}>Members</Text>
+        </View>
+        {displayUsers.map((u) => renderMemberItem(u))}
+      </View>
+    );
+  };
+
+  // ИСПРАВЛЕНО: сетка теперь занимает всю ширину карточки, 3 колонки
+  const renderMedia = () => (
+    <View style={styles.card}>
+      <View style={styles.cardHeader}>
+        <Ionicons name="images-outline" size={18} color="#c2a521" />
+        <Text style={styles.cardTitle}>Media</Text>
+      </View>
+      <View style={styles.mediaGrid}>
+        {mediaItems.map((uri, index) => (
+          <TouchableOpacity
+            key={index}
+            style={styles.mediaItem}
+            onPress={() => {
+              setSelectedMedia(uri);
+              setModalVisible(true);
+            }}
+          >
+            <Image source={{ uri }} style={styles.mediaThumbnail} />
+          </TouchableOpacity>
+        ))}
+      </View>
+    </View>
+  );
+
+  const renderFiles = () => (
+    <View style={styles.card}>
+      <View style={styles.cardHeader}>
+        <Ionicons name="folder-outline" size={18} color="#c2a521" />
+        <Text style={styles.cardTitle}>Files</Text>
+      </View>
+      {filesItems.map((file) => (
+        <View key={file.id} style={styles.fileItem}>
+          <View style={styles.fileIconContainer}>
+            <Ionicons name={getFileIcon(file.icon)} size={22} color="#ffffff" />
+          </View>
+          <View style={styles.fileInfo}>
+            <Text style={styles.fileName} numberOfLines={1}>
+              {file.name}
+            </Text>
+            <Text style={styles.fileSize}>{file.size}</Text>
+          </View>
+          <TouchableOpacity onPress={() => handleShare(file.name)}>
+            <Ionicons name="share-outline" size={20} color="#888" />
+          </TouchableOpacity>
+        </View>
+      ))}
+    </View>
+  );
+
+  const renderLinks = () => (
+    <View style={styles.card}>
+      <View style={styles.cardHeader}>
+        <Ionicons name="link-outline" size={18} color="#c2a521" />
+        <Text style={styles.cardTitle}>Links</Text>
+      </View>
+      {linksItems.map((link) => (
+        <TouchableOpacity
+          key={link.id}
+          style={styles.linkItem}
+          onPress={() => handleOpenLink(link.url)}
+        >
+          <View style={styles.linkIconContainer}>
+            <Ionicons name="link" size={18} color="#ffffff" />
+          </View>
+          <View style={styles.linkInfo}>
+            <Text style={styles.linkTitle} numberOfLines={1}>
+              {link.title}
+            </Text>
+            <Text style={styles.linkDescription} numberOfLines={1}>
+              {link.description}
+            </Text>
+          </View>
+          <TouchableOpacity onPress={() => handleShare(link.url)}>
+            <Ionicons name="share-outline" size={20} color="#888" />
+          </TouchableOpacity>
+        </TouchableOpacity>
+      ))}
+    </View>
+  );
+
+  const getFileIcon = (icon: string) => {
+    const map: { [k: string]: any } = {
+      'document-text': 'document-text-outline',
+      image: 'image-outline',
+      document: 'document-outline',
+      videocam: 'videocam-outline',
+    };
+    return map[icon] || 'document-outline';
+  };
+
+  const handleShare = async (content: string) => {
+    try {
+      await Share.share({ message: content, title: 'Share' });
+    } catch (e) {
+      console.error('Error sharing:', e);
+    }
+  };
+
+  const handleOpenLink = async (url: string) => {
+    try {
+      const canOpen = await Linking.canOpenURL(url);
+      if (canOpen) await Linking.openURL(url);
+      else Alert.alert('Error', 'Cannot open this link');
+    } catch (e) {
+      console.error('Error opening link:', e);
+    }
+  };
+
+  const renderPersonalInfoCard = () => {
+    if (type !== 'personal_chat' || !user) return null;
+    return (
+      <View style={styles.card}>
+        <View style={styles.cardHeader}>
+          <Ionicons name="person-outline" size={18} color="#c2a521" />
+          <Text style={styles.cardTitle}>Profile</Text>
+        </View>
+        {user.email && (
+          <View style={styles.infoRow}>
+            <View style={styles.infoIcon}>
+              <Ionicons name="mail-outline" size={18} color="#c2a521" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.infoLabel}>Email</Text>
+              <Text style={styles.infoValue} numberOfLines={1}>
+                {user.email}
+              </Text>
+            </View>
+          </View>
+        )}
+        {user.is_private && (
+          <View style={styles.privateBox}>
+            <Ionicons name="lock-closed-outline" size={16} color="#e5484d" />
+            <Text style={styles.privateText}>Private profile — limited info visible</Text>
+          </View>
+        )}
+      </View>
+    );
+  };
+
+  const renderContent = () => {
+    if (type === 'personal_chat') {
+      return (
+        <>
+          {renderPersonalInfoCard()}
+          {activeTab === 'media' && renderMedia()}
+          {activeTab === 'files' && renderFiles()}
+          {activeTab === 'links' && renderLinks()}
+        </>
+      );
+    }
+    switch (activeTab) {
+      case 'members':
+        return renderMembers();
+      case 'media':
+        return renderMedia();
+      case 'files':
+        return renderFiles();
+      case 'links':
+        return renderLinks();
+      default:
+        return null;
+    }
+  };
+
+  if (!visible) return null;
+
+  return (
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      onRequestClose={onClose}
+      statusBarTranslucent
+    >
+      <SafeAreaView style={styles.container}>
+        <StatusBar barStyle="light-content" />
+
+        {renderExpandedCard()}
+
+        {renderTopBar()}
+
+        <Animated.ScrollView
+          style={styles.scrollView}
+          scrollEventThrottle={16}
+          onScroll={Animated.event(
+            [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+            { useNativeDriver: false }
+          )}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+          bounces
+          overScrollMode="always"
+        >
+          {renderHero()}
+          <Animated.View
+            style={{
+              opacity: contentOpacity,
+              transform: [{ translateY: contentShift }],
+            }}
+          >
+            {renderStats()}
+            {renderActions()}
+            {renderTabs()}
+            {renderContent()}
+          </Animated.View>
+        </Animated.ScrollView>
+
+        <Modal
+          visible={modalVisible}
+          transparent
+          onRequestClose={() => setModalVisible(false)}
+        >
+          <BlurView style={StyleSheet.absoluteFill} blurType="dark" blurAmount={20} />
+          <TouchableOpacity
+            style={styles.modalClose}
+            onPress={() => setModalVisible(false)}
+          >
+            <Ionicons name="close" size={26} color="#ffffff" />
+          </TouchableOpacity>
+          {selectedMedia && (
+            <Image
+              source={{ uri: selectedMedia }}
+              style={styles.modalImage}
+              resizeMode="contain"
+            />
+          )}
+        </Modal>
+
+        <AvatarViewer
+          visible={avatarViewerVisible}
+          avatars={displayUsers
+            .map((u) => ({ uri: u.avatar, name: u.name }))
+            .filter((a) => a.uri)}
+          initialIndex={avatarViewerIndex}
+          onClose={() => setAvatarViewerVisible(false)}
+        />
+      </SafeAreaView>
+    </Modal>
+  );
 }
 
-const ActionButton = ({ icon, label, onPress, danger, primary }: any) => (
-    <TouchableOpacity style={styles.actionButton} onPress={onPress}>
-        <View style={[
-            styles.actionIcon, 
-            danger && styles.dangerIcon,
-            primary && styles.primaryIcon
-        ]}>
-            <Ionicons 
-                name={icon} 
-                size={20} 
-                color={danger ? '#FF6B6B' : primary ? '#2a7fff' : '#fff'} 
+// ================= AvatarViewer =================
+
+function AvatarViewer({
+  visible,
+  avatars,
+  initialIndex,
+  onClose,
+}: {
+  visible: boolean;
+  avatars: { uri: string | null; name: string }[];
+  initialIndex: number;
+  onClose: () => void;
+}) {
+  const [index, setIndex] = useState(initialIndex);
+  const translateX = useRef(new Animated.Value(0)).current;
+  const opacity = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (visible) {
+      setIndex(initialIndex);
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 220,
+        useNativeDriver: true,
+      }).start();
+    }
+  }, [visible, initialIndex]);
+
+  const close = () => {
+    Animated.timing(opacity, {
+      toValue: 0,
+      duration: 180,
+      useNativeDriver: true,
+    }).start(() => onClose());
+  };
+
+  const goTo = (dir: 1 | -1) => {
+    const next = index + dir;
+    if (next < 0 || next >= avatars.length) return;
+    Animated.timing(translateX, {
+      toValue: -dir * SCREEN_WIDTH,
+      duration: 200,
+      useNativeDriver: true,
+    }).start(() => {
+      setIndex(next);
+      translateX.setValue(dir * SCREEN_WIDTH);
+      Animated.spring(translateX, {
+        toValue: 0,
+        useNativeDriver: true,
+        speed: 20,
+        bounciness: 4,
+      }).start();
+    });
+  };
+
+  const pan = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, g) =>
+        Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy),
+      onPanResponderMove: (_, g) => translateX.setValue(g.dx),
+      onPanResponderRelease: (_, g) => {
+        if (Math.abs(g.dx) > SCREEN_WIDTH * 0.25) {
+          goTo(g.dx < 0 ? 1 : -1);
+        } else {
+          Animated.spring(translateX, {
+            toValue: 0,
+            useNativeDriver: true,
+            speed: 20,
+          }).start();
+        }
+      },
+    })
+  ).current;
+
+  if (!visible) return null;
+
+  const cur = avatars[index];
+  if (!cur) return null;
+
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, { opacity }]}>
+      <BlurView style={StyleSheet.absoluteFill} blurType="dark" blurAmount={30} />
+      <TouchableOpacity style={StyleSheet.absoluteFill} onPress={close} activeOpacity={1}>
+        <View style={styles.avatarViewerCenter}>
+          <Animated.View
+            {...pan.panHandlers}
+            style={{ transform: [{ translateX }], alignItems: 'center' }}
+          >
+            <Image
+              source={{ uri: cur.uri! }}
+              style={styles.avatarViewerImage}
+              resizeMode="contain"
             />
+            <Text style={styles.avatarViewerName}>{cur.name}</Text>
+          </Animated.View>
         </View>
-        <Text style={[
-            styles.actionLabel, 
-            danger && styles.dangerText,
-            primary && styles.primaryText
-        ]}>{label}</Text>
+
+        {avatars.length > 1 && (
+          <>
+            <TouchableOpacity
+              style={[styles.avatarViewerNav, { left: 12 }]}
+              onPress={() => goTo(-1)}
+              disabled={index === 0}
+            >
+              <Ionicons name="chevron-back" size={28} color="#fff" />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.avatarViewerNav, { right: 12 }]}
+              onPress={() => goTo(1)}
+              disabled={index === avatars.length - 1}
+            >
+              <Ionicons name="chevron-forward" size={28} color="#fff" />
+            </TouchableOpacity>
+            <View style={styles.avatarViewerDots}>
+              {avatars.map((_, i) => (
+                <View
+                  key={i}
+                  style={[
+                    styles.avatarViewerDot,
+                    i === index && styles.avatarViewerDotActive,
+                  ]}
+                />
+              ))}
+            </View>
+          </>
+        )}
+      </TouchableOpacity>
+      <TouchableOpacity style={styles.avatarViewerClose} onPress={close}>
+        <Ionicons name="close" size={26} color="#fff" />
+      </TouchableOpacity>
+    </Animated.View>
+  );
+}
+
+// ================= ActionButton =================
+
+function ActionButton({
+  icon,
+  label,
+  onPress,
+  variant = 'default',
+}: {
+  icon: any;
+  label: string;
+  onPress?: () => void;
+  variant?: 'default' | 'danger' | 'primary';
+}) {
+  const scale = useRef(new Animated.Value(1)).current;
+  const tone =
+    variant === 'danger'
+      ? { bg: 'rgba(229,72,77,0.12)', border: 'rgba(229,72,77,0.3)', fg: '#e5484d' }
+      : variant === 'primary'
+      ? { bg: 'rgba(194,165,33,0.12)', border: 'rgba(194,165,33,0.3)', fg: '#c2a521' }
+      : { bg: '#1b2029', border: 'rgba(255,255,255,0.08)', fg: '#ffffff' };
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.85}
+      onPressIn={() =>
+        Animated.spring(scale, { toValue: 0.92, useNativeDriver: true, speed: 50 }).start()
+      }
+      onPressOut={() =>
+        Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 50 }).start()
+      }
+      onPress={onPress}
+      style={styles.actionItem}
+    >
+      <Animated.View
+        style={[
+          styles.actionIcon,
+          { backgroundColor: tone.bg, borderColor: tone.border, transform: [{ scale }] },
+        ]}
+      >
+        <Ionicons name={icon} size={20} color={tone.fg} />
+      </Animated.View>
+      <Text style={styles.actionLabel}>{label}</Text>
     </TouchableOpacity>
-);
+  );
+}
+
+// ================= STYLES =================
+
+const CARD_PADDING = 20;
+const MEDIA_GAP = 8;
+const MEDIA_COLS = 3;
+const MEDIA_CONTENT_WIDTH = SCREEN_WIDTH - 32 - CARD_PADDING * 2;
+const MEDIA_ITEM_WIDTH = (MEDIA_CONTENT_WIDTH - MEDIA_GAP * (MEDIA_COLS - 1)) / MEDIA_COLS;
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: '#0a0c10',
-    },
-    scrollView: {
-        flex: 1,
-    },
-    floatingHeader: {
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 16,
-        paddingBottom: 12,
-        backgroundColor: 'rgba(10, 12, 16, 0.85)',
-        borderBottomWidth: 0.5,
-        borderBottomColor: 'rgba(42, 42, 42, 0.5)',
-        zIndex: 100,
-    },
-    floatingTitle: {
-        color: '#fff',
-        fontSize: 17,
-        fontWeight: '600',
-        flex: 1,
-        textAlign: 'center',
-    },
-    header: {
-        width: '100%',
-        height: HEADER_HEIGHT,
-        backgroundColor: '#1a1a1a',
-        position: 'relative',
-        overflow: 'hidden',
-    },
-    headerImageContainer: {
-        width: '100%',
-        height: '100%',
-        position: 'relative',
-    },
-    headerImage: {
-        width: '100%',
-        height: '100%',
-        resizeMode: 'cover',
-    },
-    avatarPlaceholder: {
-        backgroundColor: '#2a2a2a',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    avatarText: {
-        color: '#fff',
-        fontSize: 100,
-        fontWeight: '700',
-    },
-    headerButtonsContainer: {
-        position: 'absolute',
-        bottom: 24,
-        right: 24,
-        flexDirection: 'row',
-        gap: 12,
-        zIndex: 10,
-    },
-    headerButton: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
-        backgroundColor: 'rgba(0, 0, 0, 0.6)',
-        borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.2)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.3,
-        shadowRadius: 4,
-        elevation: 4,
-    },
-    headerButtonInner: {
-        width: '100%',
-        height: '100%',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    overlay: {
-        ...StyleSheet.absoluteFillObject,
-        backgroundColor: 'rgba(0, 0, 0, 0.4)',
-    },
-    headerContent: {
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
-        padding: 20,
-        paddingBottom: 24,
-    },
-    name: {
-        color: '#fff',
-        fontSize: 32,
-        fontWeight: '700',
-        marginBottom: 4,
-        textShadowColor: 'rgba(0,0,0,0.5)',
-        textShadowOffset: { width: 0, height: 2 },
-        textShadowRadius: 4,
-    },
-    subtitleContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    dot: {
-        width: 8,
-        height: 8,
-        borderRadius: 4,
-        backgroundColor: '#666',
-        marginRight: 8,
-    },
-    onlineDot: {
-        backgroundColor: '#4CAF50',
-        shadowColor: '#4CAF50',
-        shadowOffset: { width: 0, height: 0 },
-        shadowOpacity: 0.5,
-        shadowRadius: 4,
-    },
-    subtitle: {
-        color: 'rgba(255,255,255,0.9)',
-        fontSize: 15,
-        textShadowColor: 'rgba(0,0,0,0.5)',
-        textShadowOffset: { width: 0, height: 1 },
-        textShadowRadius: 3,
-    },
-    actionsContainer: {
-        flexDirection: 'row',
-        gap: 12,
-        paddingVertical: 16,
-        paddingHorizontal: 4,
-        marginBottom: 8,
-        borderBottomWidth: 0.5,
-        borderBottomColor: 'rgba(255,255,255,0.06)',
-        flexWrap: 'wrap',
-    },
-    actionButton: {
-        alignItems: 'center',
-        gap: 4,
-        minWidth: 60,
-    },
-    actionIcon: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        backgroundColor: 'rgba(255,255,255,0.08)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.06)',
-    },
-    dangerIcon: {
-        backgroundColor: 'rgba(255,107,107,0.12)',
-        borderColor: 'rgba(255,107,107,0.15)',
-    },
-    primaryIcon: {
-        backgroundColor: 'rgba(42, 127, 255, 0.12)',
-        borderColor: 'rgba(42, 127, 255, 0.15)',
-    },
-    actionLabel: {
-        color: 'rgba(255,255,255,0.7)',
-        fontSize: 11,
-        fontWeight: '500',
-    },
-    dangerText: {
-        color: '#FF6B6B',
-    },
-    primaryText: {
-        color: '#2a7fff',
-    },
-    content: {
-        paddingHorizontal: 16,
-        paddingTop: 8,
-        paddingBottom: 40,
-    },
-    section: {
-        marginBottom: 8,
-    },
-    tabsContainer: {
-        flexDirection: 'row',
-        paddingBottom: 16,
-        marginBottom: 8,
-        borderBottomWidth: 0.5,
-        borderBottomColor: 'rgba(255,255,255,0.06)',
-        flexWrap: 'wrap',
-    },
-    tab: {
-        paddingHorizontal: 16,
-        paddingVertical: 8,
-        marginRight: 8,
-        marginBottom: 4,
-        borderRadius: 20,
-        backgroundColor: 'transparent',
-    },
-    activeTab: {
-        backgroundColor: 'rgba(255,255,255,0.08)',
-    },
-    tabText: {
-        color: '#888',
-        fontSize: 14,
-        fontWeight: '500',
-    },
-    activeTabText: {
-        color: '#fff',
-    },
-    memberItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingVertical: 12,
-        borderBottomWidth: 0.5,
-        borderBottomColor: 'rgba(255,255,255,0.05)',
-        paddingHorizontal: 4,
-        borderRadius: 8,
-    },
-    memberAvatar: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        marginRight: 12,
-    },
-    memberAvatarPlaceholder: {
-        backgroundColor: '#2a2a2a',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    memberAvatarText: {
-        color: '#fff',
-        fontSize: 18,
-        fontWeight: '600',
-    },
-    memberInfo: {
-        flex: 1,
-    },
-    memberNameRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        flexWrap: 'wrap',
-    },
-    memberName: {
-        color: '#fff',
-        fontSize: 15,
-        fontWeight: '500',
-    },
-    memberStatus: {
-        color: '#888',
-        fontSize: 12,
-        marginTop: 1,
-    },
-    roleBadge: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: 'rgba(255,255,255,0.05)',
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.1)',
-        gap: 4,
-        marginRight: 8,
-    },
-    roleDot: {
-        width: 6,
-        height: 6,
-        borderRadius: 3,
-    },
-    roleText: {
-        fontSize: 10,
-        fontWeight: '600',
-        color: '#888',
-    },
-    adminBadge: {
-        backgroundColor: '#2a7fff',
-        paddingHorizontal: 8,
-        paddingVertical: 2,
-        borderRadius: 4,
-    },
-    adminBadgeText: {
-        color: '#fff',
-        fontSize: 10,
-        fontWeight: '600',
-    },
-    onlineIndicator: {
-        width: 8,
-        height: 8,
-        borderRadius: 4,
-        backgroundColor: '#4CAF50',
-    },
-    mediaGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 8,
-    },
-    mediaItem: {
-        width: (SCREEN_WIDTH - 48) / 3,
-        aspectRatio: 1,
-        borderRadius: 12,
-        overflow: 'hidden',
-        backgroundColor: '#1a1a1a',
-    },
-    mediaThumbnail: {
-        width: '100%',
-        height: '100%',
-    },
-    fileItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingVertical: 12,
-        borderBottomWidth: 0.5,
-        borderBottomColor: 'rgba(255,255,255,0.05)',
-    },
-    fileIconContainer: {
-        width: 40,
-        height: 40,
-        borderRadius: 8,
-        backgroundColor: '#2a2a2a',
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginRight: 12,
-    },
-    fileInfo: {
-        flex: 1,
-        marginRight: 8,
-    },
-    fileName: {
-        color: '#fff',
-        fontSize: 14,
-        fontWeight: '500',
-    },
-    fileSize: {
-        color: '#888',
-        fontSize: 12,
-        marginTop: 1,
-    },
-    linkItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingVertical: 12,
-        borderBottomWidth: 0.5,
-        borderBottomColor: 'rgba(255,255,255,0.05)',
-    },
-    linkIconContainer: {
-        width: 40,
-        height: 40,
-        borderRadius: 8,
-        backgroundColor: '#2a2a2a',
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginRight: 12,
-    },
-    linkInfo: {
-        flex: 1,
-        marginRight: 8,
-    },
-    linkTitle: {
-        color: '#fff',
-        fontSize: 14,
-        fontWeight: '500',
-    },
-    linkDescription: {
-        color: '#888',
-        fontSize: 12,
-        marginTop: 1,
-    },
-    modalClose: {
-        position: 'absolute',
-        top: 40,
-        right: 20,
-        zIndex: 1,
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        backgroundColor: 'rgba(0,0,0,0.6)',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    modalImage: {
-        width: SCREEN_WIDTH * 0.9,
-        height: SCREEN_HEIGHT * 0.7,
-        borderRadius: 16,
-        alignSelf: 'center',
-    },
-    personalContent: {
-        marginTop: 8,
-    },
-    userInfoCard: {
-        backgroundColor: '#1a1a1a',
-        borderRadius: 16,
-        padding: 16,
-        marginBottom: 16,
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.06)',
-    },
-    userInfoRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingVertical: 8,
-        borderBottomWidth: 0.5,
-        borderBottomColor: 'rgba(255,255,255,0.05)',
-    },
-    userInfoIconContainer: {
-        width: 28,
-        height: 28,
-        borderRadius: 14,
-        backgroundColor: 'rgba(42, 127, 255, 0.12)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginRight: 12,
-    },
-    userInfoLabel: {
-        color: '#888',
-        fontSize: 13,
-        fontWeight: '500',
-        width: 60,
-    },
-    userInfoValue: {
-        color: '#d0d0d0',
-        fontSize: 13,
-        flex: 1,
-        marginLeft: 8,
-    },
-    privateBadgeContainer: {
-        marginTop: 12,
-        padding: 12,
-        backgroundColor: 'rgba(255, 107, 107, 0.08)',
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: 'rgba(255, 107, 107, 0.15)',
-    },
-    privateBadge: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        marginBottom: 6,
-    },
-    privateBadgeText: {
-        color: '#FF6B6B',
-        fontSize: 14,
-        fontWeight: '600',
-    },
-    privateBadgeDescription: {
-        color: '#888',
-        fontSize: 12,
-        lineHeight: 18,
-    },
-    iconButton: {
-        width: 40,
-        height: 40,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    emptyState: {
-        padding: 40,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    emptyStateText: {
-        color: '#888',
-        fontSize: 16,
-        marginTop: 12,
-    },
+  container: { flex: 1, backgroundColor: '#0a0c10' },
+  scrollView: { flex: 1 },
+  scrollContent: { paddingHorizontal: 16, paddingBottom: 40 },
+
+  expandedCardWrap: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    paddingTop: 80,
+    zIndex: 1,
+  },
+  expandedCard: {
+    overflow: 'hidden',
+    backgroundColor: '#14181f',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  expandedCardImage: {
+    width: '100%',
+    height: '100%',
+  },
+
+  // Шапка: аккуратная, с двумя строками и разделителем, без градиентов
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    zIndex: 2,
+  },
+  topBarCenter: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  topBarTitle: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+    textAlign: 'center',
+    maxWidth: '100%',
+  },
+  topBarSubtitle: {
+    color: '#8b8f9c',
+    fontSize: 11,
+    fontWeight: '500',
+    marginTop: 2,
+    letterSpacing: 0.2,
+    textAlign: 'center',
+    maxWidth: '100%',
+  },
+  iconBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+
+  hero: { alignItems: 'center', paddingVertical: 24 },
+  avatarWrap: {
+    width: AVATAR_RING,
+    height: AVATAR_RING,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarRing: {
+    width: AVATAR_RING,
+    height: AVATAR_RING,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#14181f',
+  },
+  avatarInner: {
+    width: AVATAR_SIZE,
+    height: AVATAR_SIZE,
+    overflow: 'hidden',
+    backgroundColor: '#1b2029',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarImage: { width: '100%', height: '100%', resizeMode: 'cover' },
+  avatarInitial: { color: '#ffffff', fontSize: 44, fontWeight: '700' },
+  onlineDot: {
+    position: 'absolute',
+    bottom: 12,
+    right: 12,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#4ecdc4',
+    borderWidth: 3,
+    borderColor: '#0a0c10',
+  },
+  heroAction: {
+    position: 'absolute',
+    bottom: -4,
+    right: -4,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#232936',
+    borderWidth: 1,
+    borderColor: 'rgba(194,165,33,0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroName: {
+    fontSize: 26,
+    color: '#ffffff',
+    fontWeight: '700',
+    marginTop: 14,
+    textAlign: 'center',
+  },
+  heroSubRow: { flexDirection: 'row', alignItems: 'center', marginTop: 6 },
+  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#5a5f6e', marginRight: 8 },
+  dotOn: { backgroundColor: '#4ecdc4' },
+  heroSub: { color: '#8b8f9c', fontSize: 13 },
+
+  statRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    backgroundColor: '#14181f',
+    borderRadius: 20,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    marginBottom: 12,
+  },
+  statItem: { alignItems: 'center', flex: 1 },
+  statDivider: { width: 1, backgroundColor: 'rgba(255,255,255,0.08)', marginVertical: 4 },
+  statValue: { fontSize: 20, color: '#ffffff', fontWeight: '700', letterSpacing: 0.5 },
+  statLabel: {
+    fontSize: 11,
+    color: '#8b8f9c',
+    letterSpacing: 0.8,
+    marginTop: 4,
+    textTransform: 'uppercase',
+  },
+
+  actionsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    paddingVertical: 12,
+    marginBottom: 12,
+    backgroundColor: '#14181f',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  actionItem: { alignItems: 'center', gap: 6, minWidth: 60 },
+  actionIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionLabel: {
+    fontSize: 11,
+    color: '#8b8f9c',
+    fontWeight: '600',
+    letterSpacing: 0.4,
+  },
+
+  tabsWrap: { marginBottom: 12 },
+  tabsRow: { flexDirection: 'row' },
+  tab: { flex: 1, paddingVertical: 10, alignItems: 'center' },
+  tabText: {
+    fontSize: 11,
+    color: '#5a5f6e',
+    fontWeight: '700',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+  tabTextActive: { color: '#c2a521' },
+  tabsTrack: {
+    height: 2,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderRadius: 1,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  tabsIndicator: {
+    position: 'absolute',
+    left: 0,
+    height: 2,
+    backgroundColor: '#c2a521',
+    borderRadius: 1,
+  },
+
+  card: {
+    backgroundColor: '#14181f',
+    borderRadius: 20,
+    padding: CARD_PADDING,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 18,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(255,255,255,0.06)',
+  },
+  cardTitle: {
+    fontSize: 13,
+    color: '#ffffff',
+    fontWeight: '700',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+
+  memberItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderBottomWidth: 0.5,
+    borderBottomColor: 'rgba(255,255,255,0.05)',
+    paddingHorizontal: 4,
+  },
+  memberAvatar: { width: 44, height: 44, borderRadius: 22, marginRight: 12 },
+  memberAvatarPlaceholder: { backgroundColor: '#1b2029', justifyContent: 'center', alignItems: 'center' },
+  memberAvatarText: { color: '#ffffff', fontSize: 18, fontWeight: '600' },
+  memberInfo: { flex: 1 },
+  memberNameRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  memberName: { color: '#ffffff', fontSize: 15, fontWeight: '500' },
+  memberStatus: { color: '#8b8f9c', fontSize: 12, marginTop: 1 },
+  roleBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,255,255,0.05)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    gap: 4,
+    marginRight: 8,
+  },
+  roleDot: { width: 6, height: 6, borderRadius: 3 },
+  roleText: { fontSize: 10, fontWeight: '600' },
+  adminBadge: { backgroundColor: '#c2a521', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 4 },
+  adminBadgeText: { color: '#0a0c10', fontSize: 10, fontWeight: '700' },
+  onlineIndicator: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#4ecdc4' },
+
+  // ИСПРАВЛЕНО: сетка на всю ширину карточки, 3 колонки, отступы только справа/снизу
+  mediaGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  mediaItem: {
+    width: MEDIA_ITEM_WIDTH,
+    aspectRatio: 1,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: '#1b2029',
+    marginRight: MEDIA_GAP,
+    marginBottom: MEDIA_GAP,
+  },
+  mediaThumbnail: { width: '100%', height: '100%' },
+
+  fileItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderBottomWidth: 0.5,
+    borderBottomColor: 'rgba(255,255,255,0.05)',
+  },
+  fileIconContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#1b2029',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  fileInfo: { flex: 1, marginRight: 8 },
+  fileName: { color: '#ffffff', fontSize: 14, fontWeight: '500' },
+  fileSize: { color: '#8b8f9c', fontSize: 12, marginTop: 1 },
+
+  linkItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderBottomWidth: 0.5,
+    borderBottomColor: 'rgba(255,255,255,0.05)',
+  },
+  linkIconContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#1b2029',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  linkInfo: { flex: 1, marginRight: 8 },
+  linkTitle: { color: '#ffffff', fontSize: 14, fontWeight: '500' },
+  linkDescription: { color: '#8b8f9c', fontSize: 12, marginTop: 1 },
+
+  infoRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 14 },
+  infoIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(194,165,33,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(194,165,33,0.3)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  infoLabel: {
+    fontSize: 11,
+    color: '#8b8f9c',
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+  },
+  infoValue: { fontSize: 15, color: '#ffffff', fontWeight: '500', marginTop: 2 },
+  privateBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 4,
+    padding: 12,
+    backgroundColor: 'rgba(229,72,77,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(229,72,77,0.3)',
+    borderRadius: 12,
+  },
+  privateText: { color: '#e5484d', fontSize: 12, flex: 1 },
+
+  modalClose: {
+    position: 'absolute',
+    top: 40,
+    right: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#232936',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1,
+  },
+  modalImage: {
+    width: SCREEN_WIDTH * 0.88,
+    height: SCREEN_HEIGHT * 0.7,
+    borderRadius: 16,
+    alignSelf: 'center',
+    marginTop: 'auto',
+    marginBottom: 'auto',
+  },
+
+  avatarViewerCenter: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarViewerImage: {
+    width: SCREEN_WIDTH * 0.8,
+    height: SCREEN_WIDTH * 0.8,
+    borderRadius: 24,
+  },
+  avatarViewerName: {
+    marginTop: 16,
+    color: '#ffffff',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  avatarViewerNav: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: -24,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(35,41,54,0.85)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
+  },
+  avatarViewerDots: {
+    position: 'absolute',
+    bottom: 80,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  avatarViewerDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255,255,255,0.3)',
+  },
+  avatarViewerDotActive: { backgroundColor: '#c2a521', width: 18 },
+  avatarViewerClose: {
+    position: 'absolute',
+    top: 40,
+    right: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#232936',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  emptyState: { padding: 40, alignItems: 'center', justifyContent: 'center' },
+  emptyStateText: {
+    color: '#8b8f9c',
+    fontSize: 14,
+    marginTop: 12,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+  },
 });

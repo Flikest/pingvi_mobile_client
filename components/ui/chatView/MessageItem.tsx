@@ -1,7 +1,7 @@
 import { Message } from "@/dto/messages";
 import dayjs from "dayjs";
 import React, { memo, useEffect, useRef } from "react";
-import { Animated, Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, Animated, Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { CandleDataset } from "../../../dto/dto";
 import { useSettings } from "../../../hooks/useSettings";
 import { CHAT_CHART_MOCK_DATA } from "../../../utils/mockData";
@@ -29,10 +29,9 @@ type MessageItemProps = {
     replyRoleColor: string | null;
     isHighlighted?: boolean;
     onReplyPress?: () => void;
+    pending?: boolean;
 };
 
-// Zero-time из Go (time.Time{}) приходит как "0001-01-01T00:00:00Z".
-// Считаем такое значение (а также null/undefined/пустую строку/невалидную дату) отсутствующим.
 const isValidDate = (v?: string | null): boolean => {
     if (!v || v === "0001-01-01T00:00:00Z") return false;
     const d = dayjs(v);
@@ -51,17 +50,13 @@ const MessageItemComponent = ({
     replyRoleColor,
     isHighlighted,
     onReplyPress,
+    pending,
 }: MessageItemProps) => {
-    // Безопасный парсинг: не падаем на undefined / невалидном JSON
     const messageBlocks = parseMessageBlocks<any>(item.message);
 
-    // created_at / updated_at приходят ISO-строками — Number() тут даёт NaN,
-    // поэтому передаём строку в dayjs напрямую.
     const createdDate = dayjs(item.created_at);
     const messageTime = createdDate.isValid() ? createdDate.format("HH:mm") : "";
 
-    // Сообщение считается отредактированным только если updated_at реально
-    // больше created_at (и обе даты валидны). Zero-time и пустые значения игнорируем.
     const isEdited =
         isValidDate(item.updated_at) &&
         createdDate.isValid() &&
@@ -72,7 +67,6 @@ const MessageItemComponent = ({
 
     const { settings } = useSettings();
 
-    // Анимация подсветки при переходе к сообщению по клику на reply-блок
     const highlightAnim = useRef(new Animated.Value(0)).current;
 
     useEffect(() => {
@@ -95,9 +89,6 @@ const MessageItemComponent = ({
                 return (
                     <View key={index} style={styles.textBlockContainer}>
                         {onlyText ? (
-                            // Только текст — время встроено справа.
-                            // Строка сжимается по контенту, marginLeft:'auto' прижимает время вправо
-                            // и при коротком тексте, и при переносе на новую строку.
                             <View style={styles.textWithTimeRow}>
                                 <View style={styles.textFlex}>
                                     <MarkdownMessage
@@ -136,11 +127,8 @@ const MessageItemComponent = ({
             case blockType.Ring:
                 return <VideoRingPlayer key={index} uri={block.message} />;
             case blockType.Video:
-                // Раньше видео-блок рендерился как null → невидимые сообщения
                 return <VideoRingPlayer key={index} uri={block.message} />;
             case blockType.InvestChart: {
-                // Свечи, отправленные с coin-page (см. store/useSharedChartStore).
-                // У старых сообщений полезной нагрузки нет — рисуем мок-график.
                 const candles = Array.isArray(block.message) && block.message.length > 0
                     ? (block.message as CandleDataset[])
                     : CHAT_CHART_MOCK_DATA;
@@ -161,9 +149,6 @@ const MessageItemComponent = ({
     };
 
     if (isSystem === true) {
-        // 1) по blockType.Message
-        // 2) любой блок с непустым .message
-        // 3) сырая строка item.message (если это не JSON-массив блоков)
         let systemText =
             messageBlocks.find((block: any) => block.type === blockType.Message)?.message
             ?? messageBlocks.find(
@@ -172,13 +157,11 @@ const MessageItemComponent = ({
             ?? '';
 
         if (!systemText && typeof item.message === 'string' && item.message.trim().length > 0) {
-            // если это не JSON, а просто текст
             if (!item.message.trim().startsWith('[') && !item.message.trim().startsWith('{')) {
                 systemText = item.message;
             }
         }
 
-        // не рендерим пустой бабл
         if (!systemText) return null;
 
         return (
@@ -190,14 +173,12 @@ const MessageItemComponent = ({
         );
     }
 
-
     const isMy = item.is_my === true;
 
     const hasMedia = messageBlocks.some((block: any) =>
         block.type === blockType.Image || block.type === blockType.Video
     );
 
-    // Сообщение состоит только из одного текстового блока — время встроим в текст
     const onlyTextMessage =
         messageBlocks.length === 1 && messageBlocks[0]?.type === blockType.Message;
 
@@ -220,7 +201,6 @@ const MessageItemComponent = ({
 
         switch (mediaBlock.type) {
             case blockType.Image: {
-                // Общий пул фото и видео: подпись зависит от содержимого
                 const mediaList: string[] = mediaBlock.media || [];
                 const allVideos = mediaList.length > 0 && mediaList.every((m: string) => m === 'video');
                 return allVideos ? 'video' : 'photo';
@@ -259,6 +239,7 @@ const MessageItemComponent = ({
                         : [styles.otherMessageBubble, { backgroundColor: settings.otherMessageColor }],
                     isMy && hasMedia && { width: '100%' },
                     onlyTextMessage && styles.bubbleCompact,
+                    pending && styles.bubblePending,
                     bubbleHighlight,
                 ]}>
 
@@ -308,6 +289,14 @@ const MessageItemComponent = ({
                         )}
                     </View>
 
+                    {pending && (
+                        <ActivityIndicator
+                            size="small"
+                            color={isMy ? 'rgba(10,12,16,0.5)' : 'rgba(241,245,249,0.6)'}
+                            style={styles.pendingSpinner}
+                        />
+                    )}
+
                 </Animated.View>
             </View>
         </View>
@@ -325,7 +314,8 @@ export const MessageItem = memo(MessageItemComponent, (prevProps, nextProps) => 
     if (prevProps.avatar !== nextProps.avatar) return false;
     if (prevProps.nickNameColor !== nextProps.nickNameColor) return false;
 
-    // Реакции
+    if (prevProps.pending !== nextProps.pending) return false;
+
     const prevReactions = prevProps.reactions || [];
     const nextReactions = nextProps.reactions || [];
     if (prevReactions.length !== nextReactions.length) return false;
@@ -333,11 +323,9 @@ export const MessageItem = memo(MessageItemComponent, (prevProps, nextProps) => 
         if (prevReactions[i].id !== nextReactions[i]?.id) return false;
     }
 
-    // Reply
     if (prevProps.replyMessage?.id !== nextProps.replyMessage?.id) return false;
     if (prevProps.replyMessage?.message !== nextProps.replyMessage?.message) return false;
 
-    // Подсветка
     if (prevProps.isHighlighted !== nextProps.isHighlighted) return false;
 
     return true;
@@ -443,12 +431,12 @@ const styles = StyleSheet.create({
         letterSpacing: 0.2,
     },
     myMessageContainer: {
-        maxWidth: '88%',
+        maxWidth: '80%',
         minWidth: '20%',
         alignSelf: 'flex-end',
     },
     otherMessageContainer: {
-        maxWidth: '88%',
+        maxWidth: '80%',
         minWidth: '20%',
         alignSelf: 'flex-start',
     },
@@ -476,17 +464,20 @@ const styles = StyleSheet.create({
         shadowRadius: 2,
         elevation: 1,
     },
-    // Компактный пузырь для сообщений только из текста
     bubbleCompact: {
         paddingBottom: 8,
     },
+    bubblePending: {
+        opacity: 0.55,
+    },
+    pendingSpinner: {
+        position: 'absolute',
+        right: 6,
+        bottom: 6,
+    },
     textBlockContainer: {
-        // Без width:'100%' — контейнер сжимается по контенту,
-        // иначе пузырь всегда растягивается на всю ширину
         alignSelf: 'flex-start',
     },
-    // Строка «текст + время». Без width:'100%' — сжимается по контенту.
-    // alignSelf:'flex-start' не даёт родителю растянуть строку.
     textWithTimeRow: {
         flexDirection: 'row',
         alignItems: 'flex-end',
@@ -495,10 +486,7 @@ const styles = StyleSheet.create({
     },
     textFlex: {
         flexShrink: 1,
-        // maxWidth не задаём — текст сжимается естественно
     },
-    // Встроенное время: marginLeft:'auto' прижимает вправо при переносе,
-    // а при коротком тексте просто встаёт рядом с ним
     timeInline: {
         marginLeft: 'auto',
         paddingLeft: 8,

@@ -75,11 +75,11 @@ export type Message = {
 
 export type Reaction = {
     id: string
-    ChatID: string
-	UserID: string
-	MessageID: string
-	Reaction: string
-	SendedAt: string
+    chat_id: string
+	user_id: string
+	message_id: string
+	reaction: string
+	sended_at: string
 }
 
 export type UserReadPosition = {
