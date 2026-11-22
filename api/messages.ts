@@ -1,23 +1,38 @@
 import { baseMessengerUrl } from "@/constants/baseurls";
-import { ClearMessage, LinkPreviewResponse, Message } from "@/dto/messages";
+import { ClearMessage, LinkPreviewResponse, MessageCursor, MessagesPage } from "@/dto/messages";
 import { apiFetch } from "@/utils/seed/apiClient";
 import { formirateHeader } from "@/utils/seed/formirateHeaders";
 import { refreshTokens } from "./sso";
 
-export async function getMessages(chat_id: string) {
+export async function getMessages(
+    chat_id: string,
+    cursor?: MessageCursor
+): Promise<MessagesPage> {
     const { headers } = await formirateHeader("application/json")
 
-    const response = await apiFetch(baseMessengerUrl + `ws/messages/${chat_id}`, {
+    const params = new URLSearchParams();
+    if (cursor) {
+        params.set("direction", cursor.direction);
+        params.set("limit", String(cursor.limit));
+        if (cursor.cursor) {
+            params.set("cursor", cursor.cursor);
+        }
+    } else {
+        params.set("direction", "older");
+        params.set("limit", "50");
+    }
+
+    const response = await apiFetch(baseMessengerUrl + `ws/messages/${chat_id}?${params.toString()}`, {
         method: "GET",
         headers,
     })
 
     if (response.status === 401) {
         await refreshTokens();
-        return await getMessages(chat_id);
+        return await getMessages(chat_id, cursor);
     }
 
-    return await response.json() as Message[];
+    return await response.json() as MessagesPage;
 }
 
 export async function clearChat(body: ClearMessage) {
@@ -31,7 +46,6 @@ export async function clearChat(body: ClearMessage) {
 
     if (response.status === 401) {
         await refreshTokens();
-        return await clearChat(body);
     }
 
     return await response.json() as {chat_id: string};

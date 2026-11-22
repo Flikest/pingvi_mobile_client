@@ -1,22 +1,23 @@
 // ChatInfoFormation.tsx
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from '@react-native-community/blur';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-    Alert,
-    Animated,
-    Dimensions,
-    Image,
-    Linking,
-    Modal,
-    PanResponder,
-    SafeAreaView,
-    Share,
-    StatusBar,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  Alert,
+  Animated,
+  Dimensions,
+  Easing,
+  Image,
+  Linking,
+  Modal,
+  PanResponder,
+  SafeAreaView,
+  Share,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -37,12 +38,11 @@ const AVATAR_RING = 128;
 const HEADER_COLLAPSE_START = 40;
 const HEADER_COLLAPSE_END = 180;
 
-// Overscroll (pull-down в самом верху)
-const OVERSCROLL_RANGE = 220;             // сколько тянем до максимума
-const EXPANDED_CARD_WIDTH = SCREEN_WIDTH - 32;  // карточка на всю ширину минус отступы
-const EXPANDED_CARD_MIN_HEIGHT = 120;
-const EXPANDED_CARD_MAX_HEIGHT = 340;     // ~ высота негативного пространства
-const EXPANDED_CARD_RADIUS = 24;
+const OVERSCROLL_RANGE = 260;
+const EXPANDED_CARD_MAX_WIDTH = SCREEN_WIDTH - 32;
+const EXPANDED_CARD_MAX_HEIGHT = 360;
+const EXPANDED_CARD_SIZE = Math.min(EXPANDED_CARD_MAX_WIDTH, EXPANDED_CARD_MAX_HEIGHT);
+const EXPANDED_CARD_RADIUS = 20;
 
 type TabType = 'members' | 'media' | 'files' | 'links';
 
@@ -73,12 +73,18 @@ interface DisplayUser {
   nickname?: string;
 }
 
+const toArray = (v: any): string[] => {
+  if (!v) return [];
+  if (Array.isArray(v)) return v.filter((x): x is string => typeof x === 'string' && !!x);
+  if (typeof v === 'string') return v ? [v] : [];
+  return [];
+};
+
 export function ChatInfoFormation(props: ChatInfoFormationProps) {
   const {
     visible,
     type,
     community,
-    isInteractUsers,
     onClose,
     onEdit,
     onLeave,
@@ -92,6 +98,7 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
 
   const insets = useSafeAreaInsets();
   const scrollY = useRef(new Animated.Value(0)).current;
+  const overscrollY = useRef(new Animated.Value(0)).current;
 
   const [selectedMedia, setSelectedMedia] = useState<string | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
@@ -102,6 +109,7 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
   const [avatarViewerVisible, setAvatarViewerVisible] = useState(false);
   const [avatarViewerIndex, setAvatarViewerIndex] = useState(0);
   const [user, setUser] = useState<User>();
+  const [overscrollIndex, setOverscrollIndex] = useState(0);
 
   const contentOpacity = useRef(new Animated.Value(0)).current;
   const contentShift = useRef(new Animated.Value(20)).current;
@@ -122,7 +130,7 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
         useNativeDriver: true,
       }),
     ]).start();
-  }, [visible, activeTab]);
+  }, [visible, activeTab, contentOpacity, contentShift]);
 
   const tabIndicatorX = useRef(new Animated.Value(0)).current;
 
@@ -131,15 +139,15 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
   const userPresences = useUserPresence((s) => s.presences);
   const usersInChat = useUsersInChat((s) => s.membersInChat);
 
-  const fetchUser = async () => {
-    const u = await getUserById(otherUser?.user_id as string);
-    console.log(u)
+  const fetchUser = useCallback(async () => {
+    if (!otherUser?.user_id) return;
+    const u = await getUserById(otherUser.user_id as string);
     setUser(u);
-  };
+  }, [otherUser?.user_id]);
 
   useEffect(() => {
     if (type === 'personal_chat' && otherUser?.user_id) fetchUser();
-  }, [type, otherUser?.user_id]);
+  }, [type, otherUser?.user_id, fetchUser]);
 
   const mediaItems = [
     'https://i.pinimg.com/1200x/80/41/61/8041616e313acea5c7f75d59245d9643.jpg',
@@ -164,22 +172,21 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
     { id: '3', url: 'https://github.com', title: 'GitHub', description: 'Collaboration platform' },
   ];
 
-  const getUserInfo = (userId: string): { name: string; avatar: string | null } => {
-    const u = usersInChat.get(userId);
-    if (u) {
-      return {
-        name: type === 'channel' ? (u as ChannelMember).nickname : (u as GroupMember).name,
-        avatar: u.avatar?.[0] || null,
-      };
-    }
-    return { name: `User ${userId.slice(0, 8)}`, avatar: null };
-  };
+  const getUserInfo = useCallback(
+    (userId: string): { name: string; avatar: string | null } => {
+      const u = usersInChat.get(userId);
+      if (u) {
+        return {
+          name: type === 'channel' ? (u as ChannelMember).nickname : (u as GroupMember).name,
+          avatar: toArray(u.avatar)[0] || null,
+        };
+      }
+      return { name: `User ${userId.slice(0, 8)}`, avatar: null };
+    },
+    [usersInChat, type]
+  );
 
-  useEffect(() => {
-    updateDisplayUsers();
-  }, [type, otherUser, members, usersInChat, visible]);
-
-  const updateDisplayUsers = () => {
+  const updateDisplayUsers = useCallback(() => {
     if (type === 'personal_chat') {
       if (otherUser) {
         const u = otherUser as PersonalChat;
@@ -190,7 +197,7 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
           {
             id: u.id,
             name: u.name || 'User',
-            avatar: u.avatar?.[0] || null,
+            avatar: toArray(u.avatar)[0] || null,
             last_time_entered: presences,
           },
         ]);
@@ -223,14 +230,31 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
       });
       setDisplayUsers(arr);
     }
-  };
+  }, [type, otherUser, members, usersInChat, userPresences, getUserInfo]);
+
+  useEffect(() => {
+    updateDisplayUsers();
+  }, [updateDisplayUsers, visible]);
+
+  const avatarUrls = useMemo<string[]>(() => {
+    if (type === 'personal_chat') {
+      const u = otherUser as PersonalChat | undefined;
+      return toArray(u?.avatar);
+    }
+    if (type === 'group') {
+      const g = community as Group;
+      return toArray(g.avatar_links);
+    }
+    const ch = community as Channel;
+    return toArray(ch.icon_urls);
+  }, [type, community, otherUser]);
 
   const getHeaderInfo = () => {
     if (type === 'personal_chat') {
       const u = otherUser as PersonalChat;
       return {
         name: u?.name || 'User',
-        avatar: u?.avatar?.[0] || null,
+        avatar: avatarUrls[0] || null,
         subtitle: u?.createdAt ? `Last seen ${formatMessageTime(u.createdAt)}` : 'Online',
         isOnline: true,
       };
@@ -239,7 +263,7 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
       const group = community as Group;
       return {
         name: group.name || 'Group',
-        avatar: group.avatar_links?.[0] || null,
+        avatar: avatarUrls[0] || null,
         subtitle: `${displayUsers.length} members • ${onlineCount} online`,
         isOnline: onlineCount > 0,
       };
@@ -247,15 +271,13 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
     const channel = community as Channel;
     return {
       name: channel.name || 'Channel',
-      avatar: channel.icon_urls[0] || null,
+      avatar: avatarUrls[0] || null,
       subtitle: `${displayUsers.length} members • ${onlineCount} online`,
       isOnline: onlineCount > 0,
     };
   };
 
   const headerInfo = getHeaderInfo();
-
-  // ---------- АНИМАЦИИ ШАПКИ (скролл вниз) ----------
 
   const avatarScale = scrollY.interpolate({
     inputRange: [HEADER_COLLAPSE_START, HEADER_COLLAPSE_END],
@@ -299,50 +321,35 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
     extrapolate: 'clamp',
   });
 
-  // ---------- OVERSCROLL (pull-down в самом верху) ----------
-  const pullProgress = scrollY.interpolate({
-    inputRange: [-OVERSCROLL_RANGE, 0],
-    outputRange: [1, 0],
+  const expandedCardSize = overscrollY.interpolate({
+    inputRange: [0, OVERSCROLL_RANGE],
+    outputRange: [AVATAR_SIZE, EXPANDED_CARD_SIZE],
     extrapolate: 'clamp',
   });
 
-  const expandedCardHeight = scrollY.interpolate({
-    inputRange: [-OVERSCROLL_RANGE, 0],
-    outputRange: [EXPANDED_CARD_MAX_HEIGHT, EXPANDED_CARD_MIN_HEIGHT],
+  const expandedCardRadius = overscrollY.interpolate({
+    inputRange: [0, OVERSCROLL_RANGE],
+    outputRange: [AVATAR_SIZE / 2, EXPANDED_CARD_RADIUS],
     extrapolate: 'clamp',
   });
 
-  const expandedCardWidth = scrollY.interpolate({
-    inputRange: [-OVERSCROLL_RANGE, 0],
-    outputRange: [EXPANDED_CARD_WIDTH, AVATAR_SIZE],
+  const expandedCardOpacity = overscrollY.interpolate({
+    inputRange: [0, 8, OVERSCROLL_RANGE],
+    outputRange: [0, 1, 1],
     extrapolate: 'clamp',
   });
 
-  const expandedCardRadius = scrollY.interpolate({
-    inputRange: [-OVERSCROLL_RANGE, 0],
-    outputRange: [EXPANDED_CARD_RADIUS, AVATAR_SIZE / 2],
+  const pullBackdropOpacity = overscrollY.interpolate({
+    inputRange: [0, OVERSCROLL_RANGE],
+    outputRange: [0, 0.9],
     extrapolate: 'clamp',
   });
 
-  const heroFadeOut = scrollY.interpolate({
-    inputRange: [-OVERSCROLL_RANGE, -40, 0],
-    outputRange: [0, 0.4, 1],
+  const heroFade = overscrollY.interpolate({
+    inputRange: [0, 30, OVERSCROLL_RANGE],
+    outputRange: [1, 0.4, 0],
     extrapolate: 'clamp',
   });
-
-  const pullBackdropOpacity = scrollY.interpolate({
-    inputRange: [-OVERSCROLL_RANGE, 0],
-    outputRange: [0.9, 0],
-    extrapolate: 'clamp',
-  });
-
-  const expandedCardTranslateY = scrollY.interpolate({
-    inputRange: [-OVERSCROLL_RANGE, 0],
-    outputRange: [0, 0],
-    extrapolate: 'clamp',
-  });
-
-  // ---------- RENDER ----------
 
   const renderTopBar = () => (
     <Animated.View
@@ -355,7 +362,11 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
         },
       ]}
     >
-      <TouchableOpacity onPress={onClose} style={styles.iconBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+      <TouchableOpacity
+        onPress={onClose}
+        style={styles.iconBtn}
+        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+      >
         <Ionicons name="arrow-back" size={22} color="#ffffff" />
       </TouchableOpacity>
       <View style={styles.topBarCenter}>
@@ -371,9 +382,13 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
   );
 
   const renderExpandedCard = () => {
-    if (!headerInfo.avatar) return null;
+    if (avatarUrls.length === 0) return null;
+
     return (
-      <View pointerEvents="none" style={styles.expandedCardWrap}>
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.expandedCardWrap, { opacity: expandedCardOpacity }]}
+      >
         <Animated.View
           style={[
             StyleSheet.absoluteFill,
@@ -384,20 +399,60 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
           style={[
             styles.expandedCard,
             {
-              width: expandedCardWidth,
-              height: expandedCardHeight,
+              width: expandedCardSize,
+              height: expandedCardSize,
               borderRadius: expandedCardRadius,
-              transform: [{ translateY: expandedCardTranslateY }],
             },
           ]}
         >
-          <Image
-            source={{ uri: headerInfo.avatar }}
-            style={styles.expandedCardImage}
-            resizeMode="cover"
-          />
+          {avatarUrls.length === 1 ? (
+            <Image
+              source={{ uri: avatarUrls[0] }}
+              style={styles.expandedCardImage}
+              resizeMode="cover"
+            />
+          ) : (
+            <Animated.ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              scrollEventThrottle={16}
+              snapToInterval={EXPANDED_CARD_SIZE}
+              decelerationRate="fast"
+              disableIntervalMomentum
+              onMomentumScrollEnd={(e) => {
+                const i = Math.round(
+                  e.nativeEvent.contentOffset.x / EXPANDED_CARD_SIZE
+                );
+                setOverscrollIndex(Math.max(0, Math.min(i, avatarUrls.length - 1)));
+              }}
+              contentContainerStyle={{ width: EXPANDED_CARD_SIZE * avatarUrls.length }}
+            >
+              {avatarUrls.map((uri, i) => (
+                <Image
+                  key={`${uri}-${i}`}
+                  source={{ uri }}
+                  style={styles.expandedCardSlide}
+                  resizeMode="cover"
+                />
+              ))}
+            </Animated.ScrollView>
+          )}
         </Animated.View>
-      </View>
+
+        {avatarUrls.length > 1 && (
+          <View style={styles.expandedDotsRow} pointerEvents="none">
+            {avatarUrls.map((_, i) => (
+              <View
+                key={i}
+                style={[
+                  styles.expandedDot,
+                  i === overscrollIndex && styles.expandedDotActive,
+                ]}
+              />
+            ))}
+          </View>
+        )}
+      </Animated.View>
     );
   };
 
@@ -406,8 +461,7 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
     return (
       <View style={styles.hero}>
         <Animated.View
-          style={{ opacity: heroFadeOut, alignItems: 'center' }}
-          pointerEvents={pullProgress ? 'none' : 'auto'}
+          style={{ opacity: Animated.multiply(heroTextOpacity, heroFade), alignItems: 'center' }}
         >
           <TouchableOpacity
             activeOpacity={0.85}
@@ -681,7 +735,6 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
     );
   };
 
-  // ИСПРАВЛЕНО: сетка теперь занимает всю ширину карточки, 3 колонки
   const renderMedia = () => (
     <View style={styles.card}>
       <View style={styles.cardHeader}>
@@ -845,6 +898,37 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
     }
   };
 
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, g) => {
+        return g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx) * 1.5;
+      },
+      onMoveShouldSetPanResponderCapture: (_, g) => {
+        return g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx) * 1.5;
+      },
+      onPanResponderMove: (_, g) => {
+        const dy = Math.max(0, Math.min(g.dy, OVERSCROLL_RANGE));
+        overscrollY.setValue(dy);
+      },
+      onPanResponderRelease: (_, g) => {
+        Animated.timing(overscrollY, {
+          toValue: 0,
+          duration: 240,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: false,
+        }).start();
+      },
+      onPanResponderTerminate: () => {
+        Animated.timing(overscrollY, {
+          toValue: 0,
+          duration: 240,
+          useNativeDriver: false,
+        }).start();
+      },
+    })
+  ).current;
+
   if (!visible) return null;
 
   return (
@@ -858,62 +942,76 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
       <SafeAreaView style={styles.container}>
         <StatusBar barStyle="light-content" />
 
-        {renderExpandedCard()}
-
         {renderTopBar()}
 
-        <Animated.ScrollView
-          style={styles.scrollView}
-          scrollEventThrottle={16}
-          onScroll={Animated.event(
-            [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-            { useNativeDriver: false }
-          )}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.scrollContent}
-          bounces
-          overScrollMode="always"
-        >
-          {renderHero()}
-          <Animated.View
-            style={{
-              opacity: contentOpacity,
-              transform: [{ translateY: contentShift }],
-            }}
+        <View style={{ flex: 1 }} {...panResponder.panHandlers}>
+          <Animated.ScrollView
+            style={styles.scrollView}
+            scrollEventThrottle={16}
+            onScroll={Animated.event(
+              [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+              { useNativeDriver: false }
+            )}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.scrollContent}
+            bounces={false}
+            overScrollMode="never"
           >
-            {renderStats()}
-            {renderActions()}
-            {renderTabs()}
-            {renderContent()}
-          </Animated.View>
-        </Animated.ScrollView>
+            {renderHero()}
+            <Animated.View
+              style={{
+                opacity: contentOpacity,
+                transform: [{ translateY: contentShift }],
+              }}
+            >
+              {renderStats()}
+              {renderActions()}
+              {renderTabs()}
+              {renderContent()}
+            </Animated.View>
+          </Animated.ScrollView>
+
+          {renderExpandedCard()}
+        </View>
 
         <Modal
           visible={modalVisible}
           transparent
           onRequestClose={() => setModalVisible(false)}
         >
-          <BlurView style={StyleSheet.absoluteFill} blurType="dark" blurAmount={20} />
-          <TouchableOpacity
-            style={styles.modalClose}
-            onPress={() => setModalVisible(false)}
-          >
-            <Ionicons name="close" size={26} color="#ffffff" />
-          </TouchableOpacity>
-          {selectedMedia && (
-            <Image
-              source={{ uri: selectedMedia }}
-              style={styles.modalImage}
-              resizeMode="contain"
+          <View style={StyleSheet.absoluteFill}>
+            <BlurView
+              style={StyleSheet.absoluteFill}
+              blurType="dark"
+              blurAmount={20}
+              pointerEvents="none"
             />
-          )}
+            <TouchableOpacity
+              style={StyleSheet.absoluteFill}
+              activeOpacity={1}
+              onPress={() => setModalVisible(false)}
+            />
+            {selectedMedia && (
+              <Image
+                source={{ uri: selectedMedia }}
+                style={styles.modalImage}
+                resizeMode="contain"
+                pointerEvents="none"
+              />
+            )}
+            <TouchableOpacity
+              style={styles.modalClose}
+              onPress={() => setModalVisible(false)}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            >
+              <Ionicons name="close" size={26} color="#ffffff" />
+            </TouchableOpacity>
+          </View>
         </Modal>
 
         <AvatarViewer
           visible={avatarViewerVisible}
-          avatars={displayUsers
-            .map((u) => ({ uri: u.avatar, name: u.name }))
-            .filter((a) => a.uri)}
+          avatars={avatarUrls.map((uri) => ({ uri, name: headerInfo.name }))}
           initialIndex={avatarViewerIndex}
           onClose={() => setAvatarViewerVisible(false)}
         />
@@ -921,8 +1019,6 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
     </Modal>
   );
 }
-
-// ================= AvatarViewer =================
 
 function AvatarViewer({
   visible,
@@ -948,7 +1044,7 @@ function AvatarViewer({
         useNativeDriver: true,
       }).start();
     }
-  }, [visible, initialIndex]);
+  }, [visible, initialIndex, opacity]);
 
   const close = () => {
     Animated.timing(opacity, {
@@ -1056,8 +1152,6 @@ function AvatarViewer({
   );
 }
 
-// ================= ActionButton =================
-
 function ActionButton({
   icon,
   label,
@@ -1102,8 +1196,6 @@ function ActionButton({
   );
 }
 
-// ================= STYLES =================
-
 const CARD_PADDING = 20;
 const MEDIA_GAP = 8;
 const MEDIA_COLS = 3;
@@ -1120,9 +1212,11 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
+    bottom: 0,
     alignItems: 'center',
+    justifyContent: 'flex-start',
     paddingTop: 80,
-    zIndex: 1,
+    zIndex: 10,
   },
   expandedCard: {
     overflow: 'hidden',
@@ -1134,8 +1228,30 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  expandedCardSlide: {
+    width: EXPANDED_CARD_SIZE,
+    height: EXPANDED_CARD_SIZE,
+  },
+  expandedDotsRow: {
+    position: 'absolute',
+    bottom: 24,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  expandedDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255,255,255,0.35)',
+  },
+  expandedDotActive: {
+    backgroundColor: '#ffffff',
+    width: 18,
+  },
 
-  // Шапка: аккуратная, с двумя строками и разделителем, без градиентов
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1362,7 +1478,6 @@ const styles = StyleSheet.create({
   adminBadgeText: { color: '#0a0c10', fontSize: 10, fontWeight: '700' },
   onlineIndicator: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#4ecdc4' },
 
-  // ИСПРАВЛЕНО: сетка на всю ширину карточки, 3 колонки, отступы только справа/снизу
   mediaGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1462,15 +1577,16 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.08)',
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 1,
+    zIndex: 20,
+    elevation: 20,
   },
   modalImage: {
+    position: 'absolute',
+    top: '15%',
+    left: SCREEN_WIDTH * 0.06,
     width: SCREEN_WIDTH * 0.88,
     height: SCREEN_HEIGHT * 0.7,
     borderRadius: 16,
-    alignSelf: 'center',
-    marginTop: 'auto',
-    marginBottom: 'auto',
   },
 
   avatarViewerCenter: {

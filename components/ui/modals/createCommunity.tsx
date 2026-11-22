@@ -1,4 +1,4 @@
-import { issueTemporaryURL, uploadFilesWithProgress } from "@/api/fileStorage";
+import { uploadToFileStorage } from "@/api/fileStorage";
 import { Channel, CreateChannelRequest } from '@/dto/channels';
 import { StartСommunitiesData } from '@/dto/chats';
 import { CreateGroup, Group } from '@/dto/group';
@@ -102,25 +102,19 @@ export function CreateCommunity(props: {
         }
     };
 
-    /** Загружает файл в S3 и возвращает временный URL (или null, если uri не передан). */
+    /** Загружает аватар в публичное хранилище (как в EditProfile) и возвращает permanent URL. */
     const uploadAvatar = async (uri: string, name: string): Promise<string | null> => {
-        const uploaded = await uploadFilesWithProgress(
-            [{ uri, name, type: 'image/jpeg' }],
-            { onProgress: () => {} }
-        );
-        const dimlename = uploaded.files[0]?.filename;
-        if (!dimlename) {
-            throw new Error('Storage did not return a file path');
+        try {
+            const uploaded = await uploadToFileStorage([{ uri, name, type: 'image/jpeg' }], 'avatar');
+            const dimlename = uploaded.files[0]?.url;
+            if (!dimlename) {
+                throw new Error('Storage did not return a file path');
+            }
+            return dimlename;
+        } catch (error) {
+            console.error('[uploadAvatar] error:', error);
+            return null;
         }
-
-        const urlRes = await issueTemporaryURL([dimlename]);
-        const results = urlRes?.result;
-        const arr = Array.isArray(results) ? results : (results ? [results] : []);
-        const url = arr[0]?.temporaryURL ?? null;
-        if (!url) {
-            throw new Error('Failed to get avatar URL from storage');
-        }
-        return url;
     };
 
     const handleCreateChannel = async () => {
@@ -180,10 +174,12 @@ export function CreateCommunity(props: {
             const avatarUrl = groupAvatar
                 ? await uploadAvatar(groupAvatar, 'group-avatar.jpg')
                 : null;
+            
+            console.log("url аватарки в группе, url аватарки в группе, url в группе" + avatarUrl)
 
             const group = await props.createGroup({
                 name: groupName,
-                avatarLinks: avatarUrl ? [avatarUrl] : [],
+                avatar_links: avatarUrl ? [avatarUrl] : [''],
                 is_public: groupPublick,
             });
 

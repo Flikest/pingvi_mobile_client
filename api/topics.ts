@@ -14,11 +14,11 @@ export async function createTopic(body: CreateTopic) {
     })
 
     if (response.status === 401) {
-        await refreshTokens();
-        return await createTopic(body);
+        await refreshTokens()
+        return await createTopic(body)
     }
 
-    return await response.json() as Topic; 
+    return await response.json() as Topic
 }
 
 export async function getAllTopics(channel_id: string) {
@@ -30,11 +30,11 @@ export async function getAllTopics(channel_id: string) {
     })
 
     if (response.status === 401) {
-        await refreshTokens();
-        return await getAllTopics(channel_id);
+        await refreshTokens()
+        return await getAllTopics(channel_id)
     }
 
-    return await response.json() as Topic[];
+    return await response.json() as Topic[]
 }
 
 export async function updateTopic(body: UpdateTopic) {
@@ -47,11 +47,11 @@ export async function updateTopic(body: UpdateTopic) {
     })
 
     if (response.status === 401) {
-        await refreshTokens();
-        return await updateTopic(body);
+        await refreshTokens()
+        return await updateTopic(body)
     }
 
-    return await response.json() as Topic;
+    return await response.json() as Topic
 }
 
 export async function deleteTopic(body: DeleteTopic) {
@@ -64,9 +64,9 @@ export async function deleteTopic(body: DeleteTopic) {
     })
 
     if (response.status === 401) {
-        await refreshTokens();
-        return await deleteTopic(body);
+        await refreshTokens()
+        return await deleteTopic(body)
     }
 
-    return await response.json() as string;
+    return await response.json() as string
 }

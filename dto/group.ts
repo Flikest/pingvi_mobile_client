@@ -1,7 +1,7 @@
 export type Group = {
 	id: string   
 	name: string
-	avatar_links: string
+	avatar_links: string[]
 	owner_id: string
 	invitation_link: string
 	is_public: boolean
@@ -11,7 +11,7 @@ export type Group = {
 
 export type CreateGroup = {
 	name: string   
-	avatarLinks: string[] 
+	avatar_links: string[] 
 	is_public: boolean
 }
 

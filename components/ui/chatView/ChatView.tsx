@@ -1,6 +1,5 @@
 import { GetChannelMembers } from '@/api/channels';
 import { getAllGroupMembers } from '@/api/groups';
-import { getMessages } from '@/api/messages';
 import { getAllTopics } from '@/api/topics';
 import { useMessengerWebSocket } from '@/context/WebSocketMessengerContext';
 import { Channel, ChannelMember } from '@/dto/channels';
@@ -10,6 +9,7 @@ import { Message } from '@/dto/messages';
 import { PersonalChat } from '@/dto/personalChat';
 import { Role } from "@/dto/roles";
 import { Topic } from '@/dto/topics';
+import { useChatDatabase } from '@/hooks/useChatDatabase';
 import { useMessengerSubscription } from '@/hooks/useMessengerSubscription';
 import { usePendingAck } from '@/hooks/usePendingAck';
 import { useUserPresence } from '@/store/useUserPresence';
@@ -46,9 +46,9 @@ import { SharedChartEntry, useSharedChartStore } from "../../../store/useSharedC
 import { useUsersInChat } from "../../../store/useUsersInChat";
 import { parseMessageBlocks } from "../../../utils/parseMessageBlocks";
 import { ChannelSettings } from '../modals/ChannelSettings';
+import { GroupSettings } from "../modals/groupSettings";
 import { MessageInfoPopup } from "../modals/MessageInfo";
 import { ChatInfoFormation } from "./ChatInfoFormation";
-import { GroupSettings } from "../modals/groupSettings";
 import { DateSeparator } from "./DateSeparator";
 import { HeaderFormation } from "./HeaderFormation";
 import { Block, InputFormation } from "./InputFormation";
@@ -87,7 +87,6 @@ export function ChatView(props: {
     const drawerAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
     const overlayAnim = useRef(new Animated.Value(0)).current;
 
-    const [messages, setMessages] = useState<LocalMessage[]>([]);
     const [replyMessage, setReplyMessage] = useState<Message | null>(null);
     const [replyRoleColor, setReplyRoleColor] = useState<string | null>(null);
 
@@ -132,15 +131,24 @@ export function ChatView(props: {
     const listItemsRef = useRef<ListItem[]>([]);
     const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const loadReqIdRef = useRef(0);
-
-    const messagesRef = useRef<LocalMessage[]>(messages);
-    useEffect(() => { messagesRef.current = messages; }, [messages]);
+    const scrollPositionRef = useRef<{
+        scrollY: number;
+        contentHeight: number;
+        contentOffsetHeight: number;
+        lastMessageId: string | null;
+    } | null>(null);
 
     const reactionsRef = useRef(reactions);
     useEffect(() => { reactionsRef.current = reactions; }, [reactions]);
 
     const activeChatId = selectedTopicId || props.community.id;
     const communityId = props.community.id;
+
+    const { messages, setMessages, dbReady, loadMessages, appendMessage, updateMessage, deleteMessage, savePosition, loadPosition, deletePosition, clearChat, hasMore, isLoading, loadOlder, loadNewer } = useChatDatabase(activeChatId);
+
+    const messagesRef = useRef<LocalMessage[]>(messages);
+    useEffect(() => { messagesRef.current = messages; }, [messages]);
+
     const sharedCharts = useSharedChartStore((state) => state.sharedCharts);
 
     const buildSharedChartMessage = useCallback((entry: SharedChartEntry): Message => ({
@@ -316,18 +324,18 @@ export function ChatView(props: {
         ]);
     }, [selectedTopicId, props.community.id, initReactions]);
 
-    const loadMessages = useCallback(async () => {
+    const loadMessagesFromServer = useCallback(async () => {
         const reqId = ++loadReqIdRef.current;
         try {
             const chatId = selectedTopicId || props.community.id;
-            const result = await getMessages(chatId);
+            // hук loadMessages уже загружает из БД и дозагружает с сервера
+            await loadMessages();
             if (reqId !== loadReqIdRef.current) return;
-            setMessages(result);
         } catch (error) {
             if (reqId !== loadReqIdRef.current) return;
             console.error("loadMessages failed:", error);
         }
-    }, [selectedTopicId, props.community.id]);
+    }, [selectedTopicId, props.community.id, loadMessages]);
 
     const topicsRef = useRef(topics);
     topicsRef.current = topics;
@@ -366,6 +374,50 @@ export function ChatView(props: {
         }
     }, [props.type, props.community.id, selectedTopicId, loadMessages, loadParticipants, loadChannelMembersAndRoles, loadReaction]);
 
+    // Сохраняем позицию прокрутки при выходе из чата / смене chatId,
+    // и восстанавливаем при входе.
+    useEffect(() => {
+        const chatId = activeChatId;
+        let cancelled = false;
+
+        async function restorePosition() {
+            if (!dbReady || !flatListRef.current) return;
+            const pos = await loadPosition();
+            if (pos && !cancelled) {
+                scrollPositionRef.current = {
+                    scrollY: pos.scrollY,
+                    contentHeight: pos.contentHeight,
+                    contentOffsetHeight: pos.contentOffsetHeight,
+                    lastMessageId: pos.lastMessageId,
+                };
+                // Небольшая задержка, чтобы FlatList успел отрисовать контент
+                setTimeout(() => {
+                    if (!cancelled && flatListRef.current) {
+                        flatListRef.current.scrollToOffset({
+                            offset: pos.scrollY,
+                            animated: false,
+                        });
+                    }
+                }, 100);
+            }
+        }
+
+        void restorePosition();
+
+        return () => {
+            cancelled = true;
+            // Сохраняем текущую позицию перед размонтированием/сменой чата
+            if (dbReady && scrollPositionRef.current) {
+                void savePosition({
+                    scrollY: scrollPositionRef.current.scrollY,
+                    contentHeight: scrollPositionRef.current.contentHeight,
+                    contentOffsetHeight: scrollPositionRef.current.contentOffsetHeight,
+                    lastMessageId: scrollPositionRef.current.lastMessageId,
+                });
+            }
+        };
+    }, [activeChatId, dbReady, loadPosition, savePosition]);
+
     useEffect(() => {
         if (!isReady) return;
         sendData({
@@ -394,6 +446,18 @@ export function ChatView(props: {
         });
     }, [isReady, sendData, activeChatId]);
 
+    // Хелпер: проверяет, относится ли входящее WS-сообщение к текущему чату/каналу.
+    // Если пришёл channel_id — сообщение из канала, сравниваем по channel_id.
+    // Иначе — сравниваем по chat_id.
+    const isMessageForCurrentChat = useCallback((incoming: Message): boolean => {
+        const channelId = incoming.channel_id;
+        if (channelId) {
+            return channelId === props.community.id;
+        }
+        const chatId = selectedTopicId || props.community.id;
+        return incoming.chat_id === chatId;
+    }, [selectedTopicId, props.community.id, props.type]);
+
     useMessengerSubscription((_raw, parsed) => {
         if (!parsed) return;
         const chatId = selectedTopicId || props.community.id;
@@ -401,23 +465,28 @@ export function ChatView(props: {
         switch (parsed.operation) {
             case 'send': {
                 const incoming = parsed.message;
-                if (!incoming || incoming.chat_id !== chatId) return;
+                if (!incoming || !isMessageForCurrentChat(incoming)) return;
 
+                // Удаляем временное сообщение, если оно есть, и заменяем его на настоящее от сервера
                 setMessages((prev) => {
-                    const tempIdx = prev.findIndex(
-                        (m) => m._pending && m.created_at === incoming.created_at && m.message === incoming.message,
-                    );
+                    // Находим временное сообщение по id (temp_msg_...)
+                    const tempIdx = prev.findIndex((m) => m._pending && m.id.startsWith('temp_msg_'))
                     if (tempIdx !== -1) {
-                        const t = prev[tempIdx];
-                        if (t._tempId) ack(t._tempId);
+                        // Заменяем временное на настоящее - не скроллим, так как заменяем существующее сообщение
                         const next = [...prev];
-                        next[tempIdx] = { ...incoming, _pending: false };
-                        return next;
+                        next[tempIdx] = { ...incoming, _pending: false, id: incoming.id }
+                        if (next[tempIdx]._tempId) ack(next[tempIdx]._tempId)
+                        return next
                     }
-                    if (prev.some((m) => m.id === incoming.id)) return prev;
-                    return [incoming, ...prev];
+                    // Если временного нет, проверяем, нет ли уже такого сообщения (по id или created_at)
+                    if (prev.some((m) => m.id === incoming.id || m.created_at === incoming.created_at)) return prev
+                    // Добавляем новое сообщение и скроллим вниз
+                    pendingScrollToTopRef.current = true;
+                    return [incoming, ...prev]
                 });
-                pendingScrollToTopRef.current = true;
+
+                // Сохраняем входящее сообщение в WatermelonDB
+                void appendMessage(incoming);
 
                 if (incoming.is_my !== true && incoming.sender_id !== SYSTEM_SENDER_ID) {
                     sendData({
@@ -449,21 +518,32 @@ export function ChatView(props: {
             }
             case 'update': {
                 const incoming = parsed.message;
-                if (!incoming || incoming.chat_id !== chatId) return;
+                if (!incoming || !isMessageForCurrentChat(incoming)) return;
                 setMessages((prev) =>
                     prev.map((m) => (m.id === incoming.id ? { ...m, ...incoming } : m))
                 );
+                void updateMessage(incoming.id, {
+                    message: incoming.message,
+                    isMy: incoming.is_my,
+                    isSystem: incoming.is_system,
+                });
                 break;
             }
             case 'delete': {
                 const incoming = parsed.message;
-                if (!incoming || incoming.chat_id !== chatId) return;
+                if (!incoming || !isMessageForCurrentChat(incoming)) return;
                 setMessages((prev) => prev.filter((m) => m.id !== incoming.id));
+                void deleteMessage(incoming.id);
                 break;
             }
             case 'send_reaction': {
                 if (!parsed.reaction) return;
                 const r = parsed.reaction;
+                const reactionChatId = parsed.channel_id ?? r.chat_id;
+                const isForCurrent = parsed.channel_id
+                    ? reactionChatId === props.community.id
+                    : r.chat_id === chatId;
+                if (!isForCurrent) return;
                 const store = useReactionsInChat.getState();
                 const pending = Array.from(store.reactions.values())
                     .flat()
@@ -478,30 +558,65 @@ export function ChatView(props: {
             }
             case 'delete_reaction': {
                 if (!parsed.reaction) return;
+                const reactionChatId = parsed.channel_id ?? parsed.reaction.chat_id;
+                const isForCurrent = parsed.channel_id
+                    ? reactionChatId === props.community.id
+                    : parsed.reaction.chat_id === chatId;
+                if (!isForCurrent) return;
                 useReactionsInChat.getState().removeReactionOnMessage(parsed.reaction);
                 break;
             }
             case 'user_status_update': {
                 const senderId = parsed.message?.sender_id;
                 const updateChatId = parsed.message?.chat_id;
-                if (!senderId || updateChatId !== chatId) return;
+                const updateChannelId = parsed.channel_id ?? parsed.message?.channel_id;
+                const targetId = updateChannelId ?? updateChatId;
+                if (!senderId || !targetId) return;
+                const isForCurrent = parsed.channel_id
+                    ? targetId === props.community.id
+                    : targetId === chatId;
+                if (!isForCurrent) return;
                 const presence = useUserPresence.getState();
                 const next = new Map(presence.presences);
                 const cur = next.get(senderId) ?? {
                     user_id: senderId,
+                    user_name: '',
                     active_chat: '',
                     typing_chat: '',
                     is_online: '',
                     last_seen: '',
                 };
                 if (parsed.status === 'typing_start') {
-                    next.set(senderId, { ...cur, typing_chat: updateChatId });
+                    next.set(senderId, { ...cur, typing_chat: targetId });
                 } else if (parsed.status === 'active_chat_changed') {
-                    next.set(senderId, { ...cur, active_chat: updateChatId });
+                    next.set(senderId, { ...cur, active_chat: targetId });
                 } else {
                     return;
                 }
                 presence.setPresenties(next);
+                break;
+            }
+            case 'user_status': {
+                if (Array.isArray(parsed.statuses) && parsed.statuses.length > 0) {
+                    const presence = useUserPresence.getState();
+                    const next = new Map(presence.presences);
+                    for (const s of parsed.statuses) {
+                        next.set(s.user_id, {
+                            user_id: s.user_id,
+                            user_name: s.user_name,
+                            active_chat: s.active_chat,
+                            typing_chat: s.typing_chat,
+                            is_online: s.is_online,
+                            last_seen: s.last_seen,
+                        } as any);
+                    }
+                    presence.setPresenties(next);
+                    presence.setOnlineUsers(
+                        parsed.statuses
+                            .filter((s) => String(s.is_online) === 'true')
+                            .map((s) => s.user_id)
+                    );
+                }
                 break;
             }
             default:
@@ -721,6 +836,9 @@ export function ChatView(props: {
 
         setMessages((prev) => [optimistic, ...prev]);
         pendingScrollToTopRef.current = true;
+
+        // Сохраняем оптимистичное сообщение в WatermelonDB
+        void appendMessage(optimistic);
 
         track(tempId, () => {
             setMessages((prev) => prev.filter((m) => m.id !== tempId));
@@ -1020,9 +1138,11 @@ export function ChatView(props: {
                         userName={
                             isSystem
                                 ? "system"
-                                : props.type === "channel"
-                                    ? (user as ChannelMember | undefined)?.nickname ?? "Unknown"
-                                    : (user as GroupMember | undefined)?.name ?? "Unknown"
+                                : msg.is_my
+                                    ? "me"
+                                    : props.type === "channel"
+                                        ? (user as ChannelMember | undefined)?.nickname ?? "Unknown"
+                                        : (user as GroupMember | undefined)?.name ?? "Unknown"
                         }
                         nickNameColor={props.type === "channel" ? getRoleColor(msg.sender_id) : ""}
                         isSystem={isSystem}
@@ -1108,7 +1228,7 @@ export function ChatView(props: {
                                 setChannelSettingsVisible(true);
                             }
                         }}
-                        onClearChat={() => console.log('Clear Chat')}
+                        onClearChat={() => { void clearChat(); }}
                         onDeleteChannel={() => console.log('Delete Channel')}
                     />
                 </View>
@@ -1143,6 +1263,21 @@ export function ChatView(props: {
                                 onScroll={(event) => {
                                     checkIfAtBottom(event);
                                     if (isPopupVisible) closePopup();
+                                    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+                                    scrollPositionRef.current = {
+                                        scrollY: contentOffset.y,
+                                        contentHeight: contentSize.height,
+                                        contentOffsetHeight: layoutMeasurement.height,
+                                        lastMessageId: null,
+                                    };
+                                    // Подгрузка старых сообщений при прокрутке вверх
+                                    if (contentOffset.y <= 50 && hasMore && !isLoading) {
+                                        void loadOlder();
+                                    }
+                                    // Подгрузка новых сообщений при прокрутке вниз
+                                    if (isAtBottom && hasMore && !isLoading) {
+                                        void loadNewer();
+                                    }
                                 }}
                                 initialNumToRender={20}
                                 maxToRenderPerBatch={10}

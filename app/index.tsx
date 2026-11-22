@@ -50,11 +50,26 @@ const GlobalMessengerSubscriber = () => {
   useMessengerSubscription((_raw, parsed) => {
   if (!parsed) return;
 
+  // Обрабатываем операции send, update и delete
+  if (parsed.operation !== "send" && parsed.operation !== "update" && parsed.operation !== "delete") return;
+
+  const msg = parsed.message;
+  if (!msg?.chat_id) return;
+
+  // Для delete операций просто удаляем сообщение из store
+  if (parsed.operation === "delete") {
+    applyIncomingMessage(msg.chat_id, {
+      last_message: null,
+      sended_at: msg.created_at,
+      incrementUnread: false,
+    });
+    return;
+  }
+
   // create_group / create_channel — событие создания, текста в нём нет
   if (parsed.operation !== "send" && parsed.operation !== "update") return;
 
-  const msg = parsed.message;
-  if (!msg?.chat_id || !msg.message) return;
+  if (!msg?.message) return;
 
   applyIncomingMessage(msg.chat_id, {
     last_message: msg.message,

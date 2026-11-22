@@ -128,14 +128,18 @@ export function EditProfileModal({
             } as any;
 
             const uploaded = await uploadToFileStorage([file], "avatar");
-            const dimlename = uploaded.files[0]?.bucket;
+            const dimlename = uploaded.files[0]?.url;
             if (!dimlename) {
                 throw new Error("Storage did not return a file path" + dimlename);
             }
 
             console.info(uploaded)
 
-            setAvatarUri(uploaded.files[0].bucket);
+            setAvatarUri(uploaded.files[0].url);
+            setForm((prev) => ({
+                ...prev,
+                avatar: [dimlename],
+            }));
         } catch (error) {
             console.error("Avatar upload failed:", error);
             Alert.alert("Ошибка", "Не удалось загрузить аватарку" + error);

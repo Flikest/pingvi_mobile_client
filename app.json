@@ -38,11 +38,11 @@
         "expo-build-properties",
         {
           "android": {
-            "newArchEnabled": true,
+            "newArchEnabled": false,
             "cppFlags": "-std=c++20"
           },
           "ios": {
-            "newArchEnabled": true
+            "newArchEnabled": false
           }
         }
       ],

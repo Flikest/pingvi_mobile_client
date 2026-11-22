@@ -29,6 +29,7 @@ import VoiceMessagePlayer from './PlaySound';
 import VideoRingPlayer from './VideoRingPlayer';
 import VideoRingRecorder from './VideoRingRecorder';
 import VideoThumbPlayer from './VideoThumbPlayer';
+import { uploadToFileStorage, issueTemporaryURL } from '@/api/fileStorage';
 
 export type MediaKind = 'photo' | 'video';
 
@@ -757,7 +758,26 @@ export const InputFormation = React.memo(({
             const uri = recording.getURI();
             
             if (uri && recordedDuration > 0.5) {
-                addVoiceBlockToInput(uri);
+            // Upload to file storage with voice-and-rings category (private bucket)
+            const uploaded = await uploadToFileStorage([{ uri, name: "voice_message", type: "audio/mpeg" }], "voice-and-rings");
+            const fileResult = uploaded.files[0];
+            
+            // Generate temporary URL for private bucket file
+            if (fileResult?.url) {
+                    const tempRes = await issueTemporaryURL([fileResult.url]);
+                    const tempUrl = tempRes?.result?.temporaryUrl ?? fileResult.url;
+                    
+                    // Cache the temporary URL on device
+                    voiceAndRingsStorage.set("last_url", tempUrl);
+                    
+                    if (tempUrl) {
+                        addVoiceBlockToInput(tempUrl);
+                    } else {
+                        addVoiceBlockToInput(uri);
+                    }
+                } else {
+                    addVoiceBlockToInput(uri);
+                }
             } else if (recordedDuration <= 0.5 && !wasLocked) {
                 Alert.alert('Запись слишком короткая', 'Удерживайте кнопку микрофона, чтобы записать голосовое.');
             }
