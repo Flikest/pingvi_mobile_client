@@ -40,51 +40,64 @@ export const TapBarTypeConfig: Record<TapBarType, {chapter: () => React.ReactNod
     [TapBarType.COUNTRY_INFO]: { chapter: InflationMap },
 };
 
-/**
- * Глобальный подписчик на WS. Живёт внутри WebSocketMessengerProvider
- * и обновляет стор независимо от того, какой экран смонтирован.
- */
 const GlobalMessengerSubscriber = () => {
   const applyIncomingMessage = useStartMyChatsStore((s) => s.applyIncomingMessage);
 
   useMessengerSubscription((_raw, parsed) => {
-  if (!parsed) return;
+    if (!parsed) return;
 
-  // Обрабатываем операции send, update и delete
-  if (parsed.operation !== "send" && parsed.operation !== "update" && parsed.operation !== "delete") return;
+    if (
+      parsed.operation !== "send" &&
+      parsed.operation !== "update" &&
+      parsed.operation !== "delete"
+    ) {
+      return;
+    }
 
-  const msg = parsed.message;
-  if (!msg?.chat_id) return;
+    const msg = parsed.message;
+    if (!msg) return;
 
-  // Для delete операций просто удаляем сообщение из store
-  if (parsed.operation === "delete") {
-    applyIncomingMessage(msg.chat_id, {
-      last_message: null,
+    const channelId = (msg as { channel_id?: string }).channel_id ?? null;
+    const topicId = msg.chat_id ?? null;
+    if (!channelId && !topicId) return;
+
+    // Ключ поиска в сторе: канал — по channel_id, группы/ЛС — по chat_id
+    const searchKey = channelId ?? topicId!;
+
+    if (parsed.operation === "delete") {
+      applyIncomingMessage(searchKey, {
+        last_message: null,
+        sended_at: msg.created_at,
+        incrementUnread: false,
+        channelId,
+        topicId: topicId ?? undefined,
+        isSystem: msg.is_system,
+        senderId: msg.sender_id,
+        isMy: msg.is_my,
+      });
+      return;
+    }
+
+    if (!msg.message) return;
+
+    applyIncomingMessage(searchKey, {
+      last_message: msg.message,
       sended_at: msg.created_at,
-      incrementUnread: false,
+      incrementUnread: !msg.is_my && !msg.is_system,
+      channelId,
+      topicId: topicId ?? undefined,
+      isSystem: msg.is_system,
+      senderId: msg.sender_id,
+      isMy: msg.is_my,
     });
-    return;
-  }
-
-  // create_group / create_channel — событие создания, текста в нём нет
-  if (parsed.operation !== "send" && parsed.operation !== "update") return;
-
-  if (!msg?.message) return;
-
-  applyIncomingMessage(msg.chat_id, {
-    last_message: msg.message,
-    sended_at: msg.created_at,
-    incrementUnread: !msg.is_my && !msg.is_system,
   });
-});
-
 
   return null;
 };
 
 const App = () => {
   const [fontsLoaded, fontError] = useFonts({
-    "MyCustomFont": require("@/assets/fonts/Eitai.otf") 
+    "MyCustomFont": require("@/assets/fonts/Eitai.otf")
   });
 
   const { chats, loading, setChats, setLoading, setError, updateChat, setActiveChatId } = useStartMyChatsStore();
@@ -208,15 +221,15 @@ const App = () => {
 
             <View style={{ flex: 1 }}>
               {currentChatId !== "main" && currentChatData ? (
-                <ChatView 
-                  type={currentChatData.type} 
-                  community={currentChatData.communities} 
-                  onBack={handleBack} 
+                <ChatView
+                  type={currentChatData.type}
+                  community={currentChatData.communities}
+                  onBack={handleBack}
                 />
               ) : (
-                <CommunitiesList 
-                  communities={chatsMap} 
-                  onClick={handleCommunityClick} 
+                <CommunitiesList
+                  communities={chatsMap}
+                  onClick={handleCommunityClick}
                   createChannel={createChannelCommunity}
                   createGroup={createGroupCommunity}
                 />

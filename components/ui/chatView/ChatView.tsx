@@ -60,13 +60,35 @@ const DRAWER_WIDTH_RATIO = 0.8;
 const HEADER_HEIGHT = 80;
 const SYSTEM_SENDER_ID = "00000000-0000-0000-0000-000000000000";
 
-type LocalMessage = Message & { _pending?: boolean; _tempId?: string };
+const OPTIMISTIC_MATCH_WINDOW_MS = 30_000;
+
+type LocalMessage = Message & {
+    _pending?: boolean;
+    _failed?: boolean;
+    _tempId?: string;
+};
 
 type ListItem =
     | { type: 'message'; key: string; msg: LocalMessage }
     | { type: 'date'; key: string; date: string };
 
 type PopupAnchor = { x: number; y: number; width: number; height: number };
+
+type PendingMeta = { sentAt: number; chatId: string };
+
+/**
+ * Приводит created_at к миллисекундам.
+ * Сервер шлёт RFC3339 (`"2026-11-23T17:26:55.596+06:00"`),
+ * optimistic — ms-string (`"1795433214061"`).
+ * Без нормализации fallback-матч всегда проваливается.
+ */
+const toMs = (v: string | number | undefined | null): number => {
+    if (v === undefined || v === null || v === '') return NaN;
+    const n = Number(v);
+    if (Number.isFinite(n)) return n < 1e12 ? n * 1000 : n;
+    const d = dayjs(v as string);
+    return d.isValid() ? d.valueOf() : NaN;
+};
 
 export function ChatView(props: {
     type: 'personal_chat' | 'group' | 'channel';
@@ -130,7 +152,6 @@ export function ChatView(props: {
     const scrollRafRef = useRef<number | null>(null);
     const listItemsRef = useRef<ListItem[]>([]);
     const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const loadReqIdRef = useRef(0);
     const scrollPositionRef = useRef<{
         scrollY: number;
         contentHeight: number;
@@ -139,12 +160,19 @@ export function ChatView(props: {
     } | null>(null);
 
     const reactionsRef = useRef(reactions);
+
+    /**
+     * Карта «в полёте» optimistic-сообщений: tempId → meta.
+     * Поддерживает несколько одновременных отправок подряд.
+     */
+    const pendingMessagesRef = useRef<Map<string, PendingMeta>>(new Map());
+
     useEffect(() => { reactionsRef.current = reactions; }, [reactions]);
 
     const activeChatId = selectedTopicId || props.community.id;
     const communityId = props.community.id;
 
-    const { messages, setMessages, dbReady, loadMessages, appendMessage, updateMessage, deleteMessage, savePosition, loadPosition, deletePosition, clearChat, hasMore, isLoading, loadOlder, loadNewer } = useChatDatabase(activeChatId);
+    const { messages, setMessages, dbReady, loadMessages, appendMessage, updateMessage, deleteMessage, savePosition, loadPosition, clearChat, hasMore, isLoading, loadOlder, loadNewer } = useChatDatabase(activeChatId);
 
     const messagesRef = useRef<LocalMessage[]>(messages);
     useEffect(() => { messagesRef.current = messages; }, [messages]);
@@ -324,19 +352,6 @@ export function ChatView(props: {
         ]);
     }, [selectedTopicId, props.community.id, initReactions]);
 
-    const loadMessagesFromServer = useCallback(async () => {
-        const reqId = ++loadReqIdRef.current;
-        try {
-            const chatId = selectedTopicId || props.community.id;
-            // hук loadMessages уже загружает из БД и дозагружает с сервера
-            await loadMessages();
-            if (reqId !== loadReqIdRef.current) return;
-        } catch (error) {
-            if (reqId !== loadReqIdRef.current) return;
-            console.error("loadMessages failed:", error);
-        }
-    }, [selectedTopicId, props.community.id, loadMessages]);
-
     const topicsRef = useRef(topics);
     topicsRef.current = topics;
 
@@ -374,8 +389,6 @@ export function ChatView(props: {
         }
     }, [props.type, props.community.id, selectedTopicId, loadMessages, loadParticipants, loadChannelMembersAndRoles, loadReaction]);
 
-    // Сохраняем позицию прокрутки при выходе из чата / смене chatId,
-    // и восстанавливаем при входе.
     useEffect(() => {
         const chatId = activeChatId;
         let cancelled = false;
@@ -390,7 +403,6 @@ export function ChatView(props: {
                     contentOffsetHeight: pos.contentOffsetHeight,
                     lastMessageId: pos.lastMessageId,
                 };
-                // Небольшая задержка, чтобы FlatList успел отрисовать контент
                 setTimeout(() => {
                     if (!cancelled && flatListRef.current) {
                         flatListRef.current.scrollToOffset({
@@ -406,7 +418,6 @@ export function ChatView(props: {
 
         return () => {
             cancelled = true;
-            // Сохраняем текущую позицию перед размонтированием/сменой чата
             if (dbReady && scrollPositionRef.current) {
                 void savePosition({
                     scrollY: scrollPositionRef.current.scrollY,
@@ -446,9 +457,6 @@ export function ChatView(props: {
         });
     }, [isReady, sendData, activeChatId]);
 
-    // Хелпер: проверяет, относится ли входящее WS-сообщение к текущему чату/каналу.
-    // Если пришёл channel_id — сообщение из канала, сравниваем по channel_id.
-    // Иначе — сравниваем по chat_id.
     const isMessageForCurrentChat = useCallback((incoming: Message): boolean => {
         const channelId = incoming.channel_id;
         if (channelId) {
@@ -467,25 +475,51 @@ export function ChatView(props: {
                 const incoming = parsed.message;
                 if (!incoming || !isMessageForCurrentChat(incoming)) return;
 
-                // Удаляем временное сообщение, если оно есть, и заменяем его на настоящее от сервера
+                const incomingClientId = (incoming as unknown as { client_id?: string }).client_id;
+                const incomingTs = toMs(incoming.created_at);
+                let matchedTempId: string | undefined;
+
                 setMessages((prev) => {
-                    // Находим временное сообщение по id (temp_msg_...)
-                    const tempIdx = prev.findIndex((m) => m._pending && m.id.startsWith('temp_msg_'))
-                    if (tempIdx !== -1) {
-                        // Заменяем временное на настоящее - не скроллим, так как заменяем существующее сообщение
-                        const next = [...prev];
-                        next[tempIdx] = { ...incoming, _pending: false, id: incoming.id }
-                        if (next[tempIdx]._tempId) ack(next[tempIdx]._tempId)
-                        return next
+                    // 1a. Матч по client_id — заменяем на месте
+                    if (incomingClientId) {
+                        const idx = prev.findIndex((m) => m._pending && m._tempId === incomingClientId);
+                        if (idx !== -1) {
+                            matchedTempId = prev[idx]._tempId;
+                            const next = prev.slice();
+                            next[idx] = { ...incoming, _pending: false, _failed: false, _tempId: undefined };
+                            return next;
+                        }
                     }
-                    // Если временного нет, проверяем, нет ли уже такого сообщения (по id или created_at)
-                    if (prev.some((m) => m.id === incoming.id || m.created_at === incoming.created_at)) return prev
-                    // Добавляем новое сообщение и скроллим вниз
+
+                    // 1b. Fallback: message + окно времени (с toMs)
+                    const tempIdx = prev.findIndex((m) => {
+                        if (!m._pending || !m.is_my) return false;
+                        if (m.message !== incoming.message) return false;
+                        const mTs = toMs(m.created_at);
+                        if (!Number.isFinite(mTs) || !Number.isFinite(incomingTs)) return false;
+                        return Math.abs(mTs - incomingTs) < OPTIMISTIC_MATCH_WINDOW_MS;
+                    });
+                    if (tempIdx !== -1) {
+                        matchedTempId = prev[tempIdx]._tempId;
+                        const next = prev.slice();
+                        next[tempIdx] = { ...incoming, _pending: false, _failed: false, _tempId: undefined };
+                        return next;
+                    }
+
+                    // 1c. Дубль по id — игнор
+                    if (prev.some((m) => m.id === incoming.id)) return prev;
+
+                    // 1d. Нет optimistic — добавляем
                     pendingScrollToTopRef.current = true;
-                    return [incoming, ...prev]
+                    return [incoming, ...prev];
                 });
 
-                // Сохраняем входящее сообщение в WatermelonDB
+                if (matchedTempId) {
+                    pendingMessagesRef.current.delete(matchedTempId);
+                    ack(matchedTempId);
+                }
+
+                // В БД сохраняем ТОЛЬКО реальное сообщение
                 void appendMessage(incoming);
 
                 if (incoming.is_my !== true && incoming.sender_id !== SYSTEM_SENDER_ID) {
@@ -818,12 +852,13 @@ export function ChatView(props: {
     const onSendMessage = useCallback((blocks: Block[]) => {
         const now = String(dayjs().valueOf());
         const serialized = JSON.stringify(blocks);
-        const tempId = `temp_msg_${Date.now()}`;
+        const tempId = `temp_msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
         const optimistic: LocalMessage = {
             id: tempId,
             _tempId: tempId,
             _pending: true,
+            _failed: false,
             chat_id: activeChatId,
             sender_id: "",
             message: serialized,
@@ -834,14 +869,27 @@ export function ChatView(props: {
             updated_at: "",
         };
 
+        pendingMessagesRef.current.set(tempId, {
+            sentAt: Number(now),
+            chatId: activeChatId,
+        });
+
         setMessages((prev) => [optimistic, ...prev]);
         pendingScrollToTopRef.current = true;
 
-        // Сохраняем оптимистичное сообщение в WatermelonDB
-        void appendMessage(optimistic);
+        // Optimistic НЕ пишем в БД — только в стейт, пока сервер не подтвердит.
+        // Это гарантирует, что _tempId не будет потерян из-за перезагрузки стейта из БД.
 
+        // По таймауту — помечаем как failed (не удаляем!)
         track(tempId, () => {
-            setMessages((prev) => prev.filter((m) => m.id !== tempId));
+            pendingMessagesRef.current.delete(tempId);
+            setMessages((prev) =>
+                prev.map((m) =>
+                    m.id === tempId
+                        ? { ...m, _pending: false, _failed: true }
+                        : m
+                )
+            );
         });
 
         try {
@@ -857,6 +905,8 @@ export function ChatView(props: {
                     reply_to_id: replyMessage?.id || '',
                     created_at: now,
                     updated_at: '',
+                    // @ts-expect-error client_id not in DTO yet, сервер его эхом вернёт
+                    client_id: tempId,
                 },
                 reaction: {
                     id: '',
@@ -872,12 +922,74 @@ export function ChatView(props: {
         } catch (e) {
             console.error('[WS] failed to send message', e);
             ack(tempId);
-            setMessages((prev) => prev.filter((m) => m.id !== tempId));
+            pendingMessagesRef.current.delete(tempId);
+            setMessages((prev) =>
+                prev.map((m) =>
+                    m.id === tempId ? { ...m, _pending: false, _failed: true } : m
+                )
+            );
             return;
         }
 
         cancelReply();
     }, [activeChatId, replyMessage, cancelReply, sendData, track, ack]);
+
+    const retryFailedMessage = useCallback((msg: LocalMessage) => {
+        if (!msg._failed) return;
+        const tempId = msg.id;
+
+        setMessages((prev) =>
+            prev.map((m) =>
+                m.id === tempId ? { ...m, _pending: true, _failed: false } : m
+            )
+        );
+        pendingMessagesRef.current.set(tempId, { sentAt: Date.now(), chatId: activeChatId });
+        track(tempId, () => {
+            pendingMessagesRef.current.delete(tempId);
+            setMessages((prev) =>
+                prev.map((m) =>
+                    m.id === tempId ? { ...m, _pending: false, _failed: true } : m
+                )
+            );
+        });
+
+        try {
+            sendData({
+                operation: 'send',
+                message: {
+                    id: '',
+                    chat_id: activeChatId,
+                    sender_id: '',
+                    message: msg.message,
+                    is_my: true,
+                    is_system: false,
+                    reply_to_id: msg.reply_to_id || '',
+                    created_at: msg.created_at,
+                    updated_at: '',
+                    // @ts-expect-error
+                    client_id: tempId,
+                },
+                reaction: {
+                    id: '',
+                    chat_id: '',
+                    user_id: '',
+                    message_id: '',
+                    reaction: '',
+                    sended_at: ''
+                },
+                status: '',
+                statuses: []
+            });
+        } catch (e) {
+            console.error('[WS] retry failed', e);
+            ack(tempId);
+            setMessages((prev) =>
+                prev.map((m) =>
+                    m.id === tempId ? { ...m, _pending: false, _failed: true } : m
+                )
+            );
+        }
+    }, [activeChatId, sendData, track, ack]);
 
     const onScrollToIndexFailed = useCallback((info: { index: number }) => {
         const retry = (delay: number): void => {
@@ -933,7 +1045,7 @@ export function ChatView(props: {
         }
 
         const messageId = selectedMessage.id;
-        const tempId = `temp_reaction_${Date.now()}`;
+        const tempId = `temp_reaction_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
         const optimistic: LocalReaction = {
             id: tempId,
@@ -1133,6 +1245,8 @@ export function ChatView(props: {
                         key={msg.id}
                         item={msg}
                         pending={msg._pending === true}
+                        failed={msg._failed === true}
+                        onRetry={() => retryFailedMessage(msg)}
                         reactions={messageReactions}
                         avatar={avatarUri}
                         userName={
@@ -1197,6 +1311,7 @@ export function ChatView(props: {
         scrollToMessage,
         handleReplyToMessage,
         props.type,
+        retryFailedMessage,
     ]);
 
     const renderListItem = useCallback(({ item }: { item: ListItem }) => {
@@ -1270,11 +1385,9 @@ export function ChatView(props: {
                                         contentOffsetHeight: layoutMeasurement.height,
                                         lastMessageId: null,
                                     };
-                                    // Подгрузка старых сообщений при прокрутке вверх
                                     if (contentOffset.y <= 50 && hasMore && !isLoading) {
                                         void loadOlder();
                                     }
-                                    // Подгрузка новых сообщений при прокрутке вниз
                                     if (isAtBottom && hasMore && !isLoading) {
                                         void loadNewer();
                                     }
@@ -1346,14 +1459,14 @@ export function ChatView(props: {
                     isInteractUsers={true}
                 />
 
-                    {props.type === "group" && (
-                        <GroupSettings
-                            visible={groupSettingsVisible}
-                            onClose={() => setGroupSettingsVisible(false)}
-                            group={props.community as Group}
-                            permission="111111"
-                        />
-                    )}
+                {props.type === "group" && (
+                    <GroupSettings
+                        visible={groupSettingsVisible}
+                        onClose={() => setGroupSettingsVisible(false)}
+                        group={props.community as Group}
+                        permission="111111"
+                    />
+                )}
 
                 {props.type === "channel" && (
                     <>

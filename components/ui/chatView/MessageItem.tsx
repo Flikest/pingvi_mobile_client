@@ -1,4 +1,5 @@
 import { Message } from "@/dto/messages";
+import { Ionicons } from "@expo/vector-icons"; // ← добавить
 import dayjs from "dayjs";
 import React, { memo, useEffect, useRef } from "react";
 import { ActivityIndicator, Animated, Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
@@ -30,6 +31,8 @@ type MessageItemProps = {
     isHighlighted?: boolean;
     onReplyPress?: () => void;
     pending?: boolean;
+    failed?: boolean;          // ← добавлено
+    onRetry?: () => void;      // ← добавлено
 };
 
 const isValidDate = (v?: string | null): boolean => {
@@ -51,6 +54,8 @@ const MessageItemComponent = ({
     isHighlighted,
     onReplyPress,
     pending,
+    failed,          // ← добавлено
+    onRetry,         // ← добавлено
 }: MessageItemProps) => {
     const messageBlocks = parseMessageBlocks<any>(item.message);
 
@@ -240,6 +245,7 @@ const MessageItemComponent = ({
                     isMy && hasMedia && { width: '100%' },
                     onlyTextMessage && styles.bubbleCompact,
                     pending && styles.bubblePending,
+                    failed && styles.bubbleFailed,     // ← добавлено
                     bubbleHighlight,
                 ]}>
 
@@ -285,11 +291,17 @@ const MessageItemComponent = ({
                                 <Text style={isMy ? styles.myTimeText : styles.otherTimeText}>
                                     {timeText}
                                 </Text>
+                                {/* ⚠️ иконка failed рядом с временем */}
+                                {failed && (
+                                    <TouchableOpacity onPress={onRetry} hitSlop={8} style={styles.failedIcon}>
+                                        <Ionicons name="alert-circle" size={13} color="#FF6B6B" />
+                                    </TouchableOpacity>
+                                )}
                             </View>
                         )}
                     </View>
 
-                    {pending && (
+                    {pending && !failed && (
                         <ActivityIndicator
                             size="small"
                             color={isMy ? 'rgba(10,12,16,0.5)' : 'rgba(241,245,249,0.6)'}
@@ -315,6 +327,7 @@ export const MessageItem = memo(MessageItemComponent, (prevProps, nextProps) => 
     if (prevProps.nickNameColor !== nextProps.nickNameColor) return false;
 
     if (prevProps.pending !== nextProps.pending) return false;
+    if (prevProps.failed !== nextProps.failed) return false;   // ← добавлено
 
     const prevReactions = prevProps.reactions || [];
     const nextReactions = nextProps.reactions || [];
@@ -470,10 +483,18 @@ const styles = StyleSheet.create({
     bubblePending: {
         opacity: 0.55,
     },
+    bubbleFailed: {                       // ← добавлено
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: 'rgba(255, 107, 107, 0.45)',
+    },
     pendingSpinner: {
         position: 'absolute',
         right: 6,
         bottom: 6,
+    },
+    failedIcon: {                          // ← добавлено
+        marginLeft: 5,
+        padding: 2,
     },
     textBlockContainer: {
         alignSelf: 'flex-start',

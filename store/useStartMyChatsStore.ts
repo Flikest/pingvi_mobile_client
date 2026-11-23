@@ -2,21 +2,21 @@ import { StartСommunitiesData } from "@/dto/chats";
 import { create } from "zustand";
 
 type IncomingMessagePatch = {
-    last_message: string;
+    last_message: string | null;
     sended_at: string;
     incrementUnread: boolean;
-    channelId?: string | null; // Опциональный ID канала с сервера
-    topicId?: string; // ID топика (для каналов)
-    isSystem?: boolean; // Является ли сообщение системным
-    senderId?: string; // ID отправителя сообщения
-    isMy?: boolean; // Является ли сообщение моим
+    channelId?: string | null; // ID канала с сервера (для каналов)
+    topicId?: string;          // ID топика (для каналов; = msg.chat_id)
+    isSystem?: boolean;        // Системное ли сообщение
+    senderId?: string;         // ID отправителя
+    isMy?: boolean;            // Моё ли сообщение
 };
 
 type StartMyChatsState = {
     chats: StartСommunitiesData[];
     loading: boolean;
     error: string | null;
-    activeChatId: string | null; // Хранит ID активного чата (группы, ЛС или конкретного топика)
+    activeChatId: string | null; // ID активного чата (channel.id для канала, иначе getChatId)
 
     setChats: (chats: StartСommunitiesData[]) => void;
     setLoading: (loading: boolean) => void;
@@ -26,7 +26,7 @@ type StartMyChatsState = {
     removeChat: (id: string) => void;
     clearChats: () => void;
     setActiveChatId: (id: string | null) => void;
-    applyIncomingMessage: (chatId: string, patch: IncomingMessagePatch) => void;
+    applyIncomingMessage: (searchKey: string, patch: IncomingMessagePatch) => void;
 };
 
 export const useStartMyChatsStore = create<StartMyChatsState>((set) => ({
@@ -64,47 +64,57 @@ export const useStartMyChatsStore = create<StartMyChatsState>((set) => ({
 
     setActiveChatId: (id) => set({ activeChatId: id }),
 
-    applyIncomingMessage: (chatId, { last_message, sended_at, incrementUnread, channelId, topicId, isSystem, senderId, isMy }) =>
-        set((state) => ({
-            chats: state.chats.map((c) => {
-                // Если пришел channelId — ищем канал по нему.
-                // Для канала getChatId возвращает communities.id (если нет channel_id в данных),
-                // поэтому проверяем и getChannelId, и getChatId.
-                // Если channelId нет — ищем группу или ЛС по chatId.
-                let isTarget: boolean;
-                if (channelId) {
-                    isTarget =
-                        getChannelId(c) === channelId || getChatId(c) === channelId;
-                } else {
-                    isTarget = getChatId(c) === chatId;
-                }
+    applyIncomingMessage: (searchKey, patch) => {
+        const {
+            last_message,
+            sended_at,
+            incrementUnread,
+            channelId,
+            topicId,
+            isSystem,
+            senderId,
+            isMy,
+        } = patch;
 
-                if (!isTarget) return c;
+        set((state) => {
+            const isActive = state.activeChatId === searchKey;
 
-                // Проверяем, открыт ли именно этот чат или этот конкретный топик сейчас.
-                // Для каналов сравниваем по channelId, иначе по chatId.
-                const isActive = channelId
-                    ? state.activeChatId === channelId
-                    : state.activeChatId === chatId;
+            return {
+                chats: state.chats.map((c) => {
+                    // Канал ищем по channel_id (или getChatId, который для канала = channel_id).
+                    // Группу/ЛС — по getChatId (коммьюнити.id).
+                    let isTarget: boolean;
+                    if (channelId) {
+                        isTarget =
+                            getChannelId(c) === channelId ||
+                            getChatId(c) === channelId;
+                    } else {
+                        isTarget = getChatId(c) === searchKey;
+                    }
 
-                return {
-                    ...c,
-                    last_message,
-                    sended_at,
-                    last_message_sender_id: senderId ?? c.last_message_sender_id,
-                    last_message_is_my: isMy ?? c.last_message_is_my,
-                    // Если сообщение пришло в канал, обновляем его актуальный topic_id (chat_id)
-                    ...(channelId ? { chat_id: chatId } : {}),
-                    // Сохраняем ID топика для канала, чтобы отображать название топика в карточке
-                    ...(channelId && topicId ? { last_message_topic_id: topicId } : {}),
-                    // Не учитываем системные сообщения в unread
-                    unread_messages:
-                        incrementUnread && !isActive && !isSystem
-                            ? (c.unread_messages || 0) + 1
-                            : c.unread_messages,
-                };
-            }),
-        })),
+                    if (!isTarget) return c;
+
+                    return {
+                        ...c,
+                        last_message,
+                        sended_at,
+                        last_message_sender_id: senderId ?? c.last_message_sender_id,
+                        last_message_is_my: isMy ?? c.last_message_is_my,
+                        // Обновляем актуальный topic_id канала
+                        ...(channelId && topicId ? {
+                            last_message_topic_id: topicId,
+                            chat_id: topicId,
+                        } : {}),
+                        last_message_is_system: isSystem ?? c.last_message_is_system,
+                        unread_messages:
+                            incrementUnread && !isActive && !isSystem
+                                ? (c.unread_messages || 0) + 1
+                                : c.unread_messages,
+                    };
+                }),
+            };
+        });
+    },
 }));
 
 // --- ВСПОМОГАТЕЛЬНЫЕ ХЕЛПЕРЫ ---
