@@ -1,4 +1,5 @@
 import { baseMessengerUrl } from "@/constants/baseurls";
+import { StartСommunitiesData } from "@/dto/chats";
 import { CreateGroup, DeleteGroup, Group, GroupMember, KickGroupMember, UpdateGroup } from "@/dto/group";
 import { apiFetch } from "@/utils/seed/apiClient";
 import { formirateHeader } from "@/utils/seed/formirateHeaders";
@@ -10,16 +11,16 @@ export async function createGroup(body: CreateGroup) {
     const response = await apiFetch(baseMessengerUrl + "groups", {
         method: "POST",
         headers,
-        body: JSON.stringify(body)
-    })
+        body: JSON.stringify(body),
+    });
 
     if (response.status === 401) {
         await refreshTokens();
         return await createGroup(body);
-    }
+    };
 
     return await response.json() as Group;
-}
+};
 
 export async function joinGroup(group_id: string) {
     const { headers } = await formirateHeader("application/json")
@@ -100,6 +101,39 @@ export async function kickMemberFromGroup(body: KickGroupMember) {
     }
 
     return await response.json() as string;
+}
+
+export async function getGroupById(groupId: string) {
+    const { headers } = await formirateHeader("application/json")
+
+    const response = await apiFetch(baseMessengerUrl + `groups/${groupId}`, {
+        method: "GET",
+        headers,
+    })
+
+    if (response.status === 401) {
+        await refreshTokens();
+        return await getGroupById(groupId);
+    }
+    
+    return await response.json() as Group;
+}
+
+export async function getGroupSnapshotById(groupId: string ) {
+    const { headers } = await formirateHeader("application/json")
+    
+    const response = await apiFetch(baseMessengerUrl + `groups/snapshot/${groupId}`, {
+        method: "GET",
+        headers,
+    })
+
+    if (response.status === 401) {
+        await refreshTokens()
+        return await getGroupSnapshotById(groupId)
+    }
+
+
+    return await response.json() as StartСommunitiesData
 }
 
 export async function getGroup() {

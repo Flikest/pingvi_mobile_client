@@ -23,7 +23,7 @@ export const SettingsSection: React.FC<SettingsSectionProps> = ({ title, icon, c
 const styles = StyleSheet.create({
     section: {
         marginTop: 16,
-        backgroundColor: '#17212b',
+        backgroundColor: '#14181f',
         borderRadius: 14,
         marginHorizontal: 16,
         overflow: 'hidden',

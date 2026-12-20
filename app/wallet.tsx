@@ -1,3 +1,5 @@
+import { CandleStreamDataset, QuotesMessage, useExchangeWebSocket, WebSocketExchangeProvider } from "@/context/WebScoketExchangeContext";
+import { useTradingPairStore } from "@/store/useInvestChartValues";
 import { Ionicons } from "@expo/vector-icons";
 import { linkTo } from "expo-router/build/global-state/routing";
 import React, { useEffect, useRef, useState } from "react";
@@ -168,11 +170,10 @@ const style = StyleSheet.create({
 
 })
 
-// TODO: заменить на вызов к api
 const assets: YourAsset[] = [
     {
         name: "Bitcoin",
-        logo: "https://www.bybit.com/bycsi-root/app/assets/token/62942131f968981af06a885a79f864ba.svg",
+        logo: "https://bybit.com",
         purchase_price: 1292.8,
         price_now: 2000.8,
         api_url: "blablalbalba",
@@ -182,7 +183,7 @@ const assets: YourAsset[] = [
     },
     {
         name: "Ethereum",
-        logo: "https://www.bybit.com/bycsi-root/app/assets/token/ae104848bc4dfbd1458d846211b3f9d0.svg",
+        logo: "https://bybit.com",
         purchase_price: 734.2,
         price_now: 634.4,
         api_url: "blablalbalba",
@@ -192,7 +193,7 @@ const assets: YourAsset[] = [
     },
     {
         name: "Solana",
-        logo: "https://www.bybit.com/bycsi-root/app/assets/token/35f334c6ccb15a892e2d58794ab141ab.svg",
+        logo: "https://bybit.com",
         purchase_price: 113.4,
         price_now: 98.0,
         api_url: "blablalbalba",
@@ -202,7 +203,7 @@ const assets: YourAsset[] = [
     },
     {
         name: "Hamster Kombat",
-        logo: "https://www.bybit.com/bycsi-root/app/assets/token/62942131f968981af06a885a79f864ba.svg",
+        logo: "https://bybit.com",
         purchase_price: 0.854842,
         price_now: 0.123553,
         api_url: "blablalbalba",
@@ -227,7 +228,9 @@ const PREDEFINED_COLORS = [
     "#DDA0DD", "#98D8C8", "#F7B731", "#5D9BEC", "#FF9F4A"
 ];
 
-function Wallet() {
+const normalizeSymbol = (s: string) => s.replace(/[/\-]/g, "").toUpperCase();
+
+function WalletContent() {
     const width = useWindowDimensions().width
     const height = useWindowDimensions().height
 
@@ -241,24 +244,43 @@ function Wallet() {
     const [infoGraphikType, setInfoGraphikType] = useState(InfoGraphikTypeEnum.bezier)
     const [isSearchVisible, setIsSearchVisible] = useState(false)
 
-    /* CeFi без API-ключей бирж — пользоваться CeFi нельзя: показываем модалку,
-       а после её закрытия — заглушку вместо контента */
+    const { isReady, subscribeToQuotes, unsubscribeFromQuotes, addListener } = useExchangeWebSocket();
+    const tradingPair = useTradingPairStore((state: any) => state.tradingPair);
+    const timeframe = useTradingPairStore((state: any) => state.timeframe);
+    const [livePrices, setLivePrices] = useState<number[]>(mockPrices);
+
     const isCefiLocked = account === "cefi" && !hasExchangeKeys
     const [isCefiGateDismissed, setIsCefiGateDismissed] = useState(false)
 
-    // Как только CeFi стал заблокирован (первое открытие, удаление ключей) —
-    // показываем модалку заново, даже если её закрывали раньше
+    useEffect(() => {
+        if (!isReady || isCefiLocked) return;
+
+        subscribeToQuotes("bybit", tradingPair, timeframe);
+
+        const removeListener = addListener((quotes: QuotesMessage) => {
+            if (normalizeSymbol(quotes.instrument) === normalizeSymbol(tradingPair)) {
+                const newCloses = quotes.data
+                    .map((candle: CandleStreamDataset) => Number(candle.close))
+                    .filter((price: number) => !Number.isNaN(price) && price > 0);
+
+                if (newCloses.length > 0) {
+                    setLivePrices((prev) => [...prev.slice(-49), ...newCloses]);
+                }
+            }
+        });
+
+        return () => {
+            unsubscribeFromQuotes("bybit", tradingPair, timeframe);
+            removeListener();
+        };
+    }, [isReady, isCefiLocked, tradingPair, timeframe, subscribeToQuotes, unsubscribeFromQuotes, addListener]);
+
     useEffect(() => {
         if (isCefiLocked) {
             setIsCefiGateDismissed(false)
         }
     }, [isCefiLocked])
 
-    /* Переключатель счёта: CeFi (биржи) / DeFi (кошелёк).
-       DeFi временно отключён — сегмент неактивен и помечен плашкой "Soon",
-       открывается только CeFi. Последний открытый счёт запоминается
-       и восстанавливается (см. hooks/useWalletAccount).
-       Рендерится и в обычном режиме, и в заблокированном (CeFi без ключей). */
     const accountSwitcher = (
         <WalletAccountSwitcher
             account={account ?? "cefi"}
@@ -272,10 +294,12 @@ function Wallet() {
             return true
         }
 
-        BackHandler.addEventListener(
+        const subscription = BackHandler.addEventListener(
             "hardwareBackPress",
             backAction,
         )
+
+        return () => subscription.remove()
     }, [])
 
     useEffect(() => {
@@ -283,13 +307,6 @@ function Wallet() {
             setIsLoading(false)
         }
     }, [seedPhrase, isAccountLoaded])
-
-    const handleBarLongPress = (index: number, label: string, value: number, totalPrice: number) => {
-        console.log(`Длительное нажатие на ${label}`);
-        console.log(`Индекс: ${index}`);
-        console.log(`Количество: ${value}`);
-        console.log(`Общая стоимость: ${totalPrice}`);
-    };
 
     const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
         const currentOffsetY = event.nativeEvent.contentOffset.y;
@@ -309,17 +326,11 @@ function Wallet() {
             </View>
         )
     }
-
-    return(
+return(
         <View style={{backgroundColor: "#0a0c10", flex: 1}}>
             <Header />
 
-            {/* Оверлей «CREATE WALLET» (создание DeFi-кошелька) скрыт:
-                DeFi временно отключён, CeFi доступен и без сид-фразы. */}
-
             {isCefiLocked ? (
-                /* CeFi без API-ключей бирж — контент недоступен,
-                   вместо него заглушка с переходом в настройки */
                 <View style={style.cefiLockedWrap}>
                     {accountSwitcher}
                     <View style={style.cefiLocked}>
@@ -360,19 +371,19 @@ function Wallet() {
                     <View style={style.InfoGraphikTypeBar}>
                         <TouchableOpacity onPress={() => setInfoGraphikType(InfoGraphikTypeEnum.bezier)}>
                             <View style={ infoGraphikType === InfoGraphikTypeEnum.bezier ? style.infoGraphikTypeCardSelected : style.infoGraphikTypeCard }>
-                                <Image style={style.donat} source={{uri: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQOZCJTDcEduc2vr-fJnoVEEwrykDxuibXdrQ&s"}} />
+                                <Image style={style.donat} source={{uri: "https://gstatic.com"}} />
                             </View>
                             <Text style={style.indexText}>index</Text>
                         </TouchableOpacity>
                         <TouchableOpacity onPress={() => setInfoGraphikType(InfoGraphikTypeEnum.ring)}>
                             <View style={infoGraphikType === InfoGraphikTypeEnum.ring ? style.infoGraphikTypeCardSelected : style.infoGraphikTypeCard }>
-                                <Image style={style.donat} source={{uri: "https://i.etsystatic.com/21185388/r/il/d2cf47/2345419617/il_570xN.2345419617_cscj.jpg"}} />
+                                <Image style={style.donat} source={{uri: "https://etsystatic.com"}} />
                             </View>
                             <Text style={style.indexText}>donut</Text>
                         </TouchableOpacity>
                         <TouchableOpacity onPress={() => setInfoGraphikType(InfoGraphikTypeEnum.bars)}>
                             <View style={ infoGraphikType === InfoGraphikTypeEnum.bars ? style.infoGraphikTypeCardSelected : style.infoGraphikTypeCard }>
-                                <Image style={style.donat} source={{uri: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTtCSR8S__oFUf4LGsqYOrE4YL2SzvinWMLnQ&s"}} />
+                                <Image style={style.donat} source={{uri: "https://gstatic.com"}} />
                             </View>
                             <Text style={style.indexText}>Bars</Text>
                         </TouchableOpacity>
@@ -381,9 +392,9 @@ function Wallet() {
                         {
                             infoGraphikType === InfoGraphikTypeEnum.bezier ? (
                                 <View>
-                                    <Text style={style.text}>{`$${String(mockPrices.at(-1)).replace(".", ",")}`}</Text>
+                                    <Text style={style.text}>{`$${String(livePrices.at(-1) ?? 0).replace(".", ",")}`}</Text>
                                     <BezierCurve 
-                                        priceArray={mockPrices}
+                                        priceArray={livePrices}
                                         width={width} 
                                         height={height/4.2}
                                         background="#0a0c10" />
@@ -405,7 +416,6 @@ function Wallet() {
                                       prices={[6000000000, 250000, 15000, 50, 8, 0.5, 0.1, 0.05]}
                                       canvasWidth={width}
                                       canvasHeight={height/3}
-                                      onBarLongPress={handleBarLongPress}
                                     />
                                 </View>
                             ))
@@ -439,6 +449,14 @@ function Wallet() {
             />
         </View>
     )
+}
+
+function Wallet() {
+    return (
+        <WebSocketExchangeProvider>
+            <WalletContent />
+        </WebSocketExchangeProvider>
+    );
 }
 
 export default Wallet;

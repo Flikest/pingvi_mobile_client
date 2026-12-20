@@ -1,5 +1,8 @@
+import { registerGlobals } from '@livekit/react-native';
 import { Buffer } from 'buffer';
 import 'react-native-get-random-values';
+
+registerGlobals();
 
 (global as any).Buffer = Buffer;
 

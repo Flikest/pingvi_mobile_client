@@ -31,7 +31,6 @@ export function RegisterForm() {
 
         const response = await logUp(logUpRequest)
         if (response.name !== "") {
-            console.log("User created successfully");
             linkTo("/login")
         }
     }

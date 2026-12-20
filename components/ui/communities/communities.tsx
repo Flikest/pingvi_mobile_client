@@ -5,17 +5,28 @@ import { PersonalChat } from '@/dto/personalChat';
 import { useUserPresence } from '@/store/useUserPresence';
 import Feather from '@expo/vector-icons/Feather';
 
+import { Block } from '@/dto/messenger';
 import dayjs from "dayjs";
 import 'dayjs/locale/ru';
 import { useMemo, useRef, useState } from "react";
 import { Animated, Image, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ChatInfoFormation } from '../chatView/ChatInfoFormation';
 import { CreateCommunity } from "../modals/createCommunity";
 import { SearchChatsModal } from "../modals/searchChats";
+import { CommunitiesListSkeleton } from './CommunitiesListSkeleton';
 
 dayjs.locale('en');
 
-const formatMessageTime = (dateString: string) => {
-  const date = dayjs(dateString);
+const formatMessageTime = (dateString: string | number) => {
+  if (!dateString) return '';
+
+  const num = Number(dateString);
+  const date = Number.isFinite(num)
+    ? dayjs(num < 1e12 ? num * 1000 : num)
+    : dayjs(dateString);
+
+  if (!date.isValid()) return '';
+
   const now = dayjs();
 
   if (date.isSame(now, 'day')) {
@@ -26,6 +37,35 @@ const formatMessageTime = (dateString: string) => {
     return date.format('DD.MM.YYYY');
   }
 };
+
+
+const switchMessageByType = (block: Block): string => {
+  switch (block.type) {
+    case 'invest chart':
+      return 'invest chart 📈';
+    case 'math chart':
+      return 'math chart 📐';
+    case 'geo':
+      return 'geolocation 📍';
+    case 'voice':
+      return 'voice message 🎤';
+    case 'contact':
+      return 'contact 📱';
+    case 'file':
+      return 'file 📁';
+    case 'image':
+      return 'image 🖼️';
+    case 'video':
+      return 'video 📹';
+    case 'ring':
+      return 'ring message 📹';
+    case 'audio':
+      return 'audio 🔊';
+    default:
+      return block.message ?? '';
+  }
+};
+
 
 const truncateMessage = (rawMessage: unknown, maxLength = 45): string => {
   if (rawMessage == null) return 'No messages yet';
@@ -40,7 +80,6 @@ const truncateMessage = (rawMessage: unknown, maxLength = 45): string => {
       text?: unknown;
     };
 
-    // Если пришёл полный объект сообщения — берём его поле message.
     const content = messageObject.message ?? messageObject.text;
 
     if (typeof content === 'string') {
@@ -54,23 +93,31 @@ const truncateMessage = (rawMessage: unknown, maxLength = 45): string => {
     text = String(rawMessage);
   }
 
-  // Если текст — JSON-массив блоков, извлекаем текстовый блок.
   try {
     const parsed: unknown = JSON.parse(text);
 
     if (Array.isArray(parsed)) {
-      const firstTextBlock = parsed.find(
-        (block): block is { type: string; message?: string } =>
+      if (parsed.length === 0) {
+        return 'No messages yet';
+      }
+
+      const firstBlock = parsed.find(
+        (block): block is Block =>
           typeof block === 'object' &&
           block !== null &&
           'type' in block &&
-          (block as { type?: unknown }).type === 'text'
+          typeof (block as { type?: unknown }).type === 'string'
       );
 
-      if (firstTextBlock?.message) {
-        text = firstTextBlock.message;
-      } else if (parsed.length === 0) {
-        return 'No messages yet';
+      if (firstBlock) {
+        // Если тип не 'text' — выводим человекочитаемое описание типа
+        if (firstBlock.type !== 'text') {
+          return switchMessageByType(firstBlock);
+        }
+
+        if (firstBlock.message) {
+          text = firstBlock.message;
+        }
       }
     }
   } catch { }
@@ -81,7 +128,7 @@ const truncateMessage = (rawMessage: unknown, maxLength = 45): string => {
 };
 
 
-const truncateName = (name: string, maxLength: number = 20) => {
+const truncateName = (name: string, maxLength = 20) => {
   if (!name) return "Unknown";
   if (name.length <= maxLength) return name;
   return name.substring(0, maxLength) + '...';
@@ -124,7 +171,6 @@ const getCommunityId = (community: StartСommunitiesData): string => {
   }
   return String((community.communities as any)?.id || Math.random());
 };
-
 const OnlineBadge = ({ userId }: { userId: string }) => {
   const isOnline = useUserPresence((s) => (userId ? s.onlineUsers.has(userId) : false));
   if (!isOnline) return null;
@@ -148,7 +194,7 @@ const PersonalChatCard = ({ community }: { community: StartСommunitiesData }) =
   const avatarUrl =
     personalChat?.avatar && personalChat.avatar.length > 0
       ? personalChat.avatar[0]
-      : 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS_hkWMCbaE_m72r2zEd7wjFUJWDo7Iuj7-YQ&s';
+      : 'https://gstatic.com';
 
   if (!username) return null;
 
@@ -179,50 +225,12 @@ const PersonalChatCard = ({ community }: { community: StartСommunitiesData }) =
   );
 };
 
-const GroupCard = ({ community }: { community: StartСommunitiesData }) => {
-  const { last_message, sended_at, unread_messages } = community;
-  const unread = unread_messages || 0;
-  const group = community.communities as Group;
-  const groupName = group?.name ?? '';
-  const groupAvatar = group?.avatar_links ?? '';
-
-  return (
-    <View style={[styles.cardContainer, unread > 0 && styles.cardContainerUnread]}>
-      <View style={styles.cardContent}>
-        <View style={styles.avatarContainer}>
-          {groupAvatar && groupAvatar[0].startsWith('http') ? (
-            <Image source={{ uri: groupAvatar[0] }} style={styles.avatarCircle} />
-          ) : (
-            <View style={styles.avatarPlaceholderCircle}>
-              <Text style={styles.avatarPlaceholderText}>{firstLetter(groupName)}</Text>
-            </View>
-          )}
-        </View>
-
-        <View style={styles.infoContainer}>
-          <View style={styles.headerRow}>
-            <Text style={[styles.username, unread > 0 && styles.usernameUnread]} numberOfLines={1}>
-              {truncateName(groupName)}
-            </Text>
-            <Text style={styles.time}>{formatMessageTime(sended_at)}</Text>
-          </View>
-
-          <Text style={[styles.lastMessage, unread > 0 && styles.lastMessageUnread]} numberOfLines={1}>
-            {truncateMessage(last_message)}
-          </Text>
-        </View>
-
-        <UnreadBadge unread={unread} />
-      </View>
-    </View>
-  );
-};
-
-type ChannelCardData = StartСommunitiesData & {
+type CommunityCardMeta = StartСommunitiesData & {
   last_message_topic_id?: string;
   last_message_sender_id?: string;
   last_message_username?: string;
   last_message_is_system?: boolean;
+  last_message_is_my?: boolean;
 };
 
 type ChannelWithTopics = Channel & {
@@ -241,15 +249,11 @@ type MessageObject = {
   is_my?: boolean;
 };
 
-const ChannelCard = ({ community }: { community: StartСommunitiesData }) => {
-  const chat = community as ChannelCardData;
-  const channel = community.communities as ChannelWithTopics;
-  const getPresence = useUserPresence((state) => state.getPresence);
-
-  const unread = community.unread_messages || 0;
-  const channelName = channel?.name ?? '';
-  const channelIcon = channel?.icon_urls?.[0] ?? '';
-
+const parseLastMessagePreview = (
+  community: StartСommunitiesData,
+  getPresence: (userId: string) => { user_name?: string } | undefined
+) => {
+  const chat = community as CommunityCardMeta;
   const rawLastMessage: unknown = community.last_message;
 
   let messageObject: MessageObject | null = null;
@@ -272,7 +276,11 @@ const ChannelCard = ({ community }: { community: StartСommunitiesData }) => {
       ) {
         messageObject = parsed as MessageObject;
         messageText =
-          typeof messageObject.message === 'string' ? messageObject.message : '';
+          typeof messageObject.message === 'string'
+            ? messageObject.message
+            : messageObject.message != null
+              ? JSON.stringify(messageObject.message)
+              : '';
       }
     } catch {
       // Обычный текст — оставляем как есть.
@@ -280,13 +288,12 @@ const ChannelCard = ({ community }: { community: StartСommunitiesData }) => {
   } else if (rawLastMessage !== null && typeof rawLastMessage === 'object') {
     messageObject = rawLastMessage as MessageObject;
     messageText =
-      typeof messageObject.message === 'string' ? messageObject.message : '';
+      typeof messageObject.message === 'string'
+        ? messageObject.message
+        : messageObject.message != null
+          ? JSON.stringify(messageObject.message)
+          : '';
   }
-
-  const topicId = messageObject?.chat_id ?? chat.last_message_topic_id;
-
-  const topicName =
-    channel?.topics?.find((topic) => String(topic.id) === String(topicId))?.name ?? '';
 
   const senderId = messageObject?.sender_id ?? chat.last_message_sender_id;
   const sender = senderId ? getPresence(senderId) : undefined;
@@ -296,32 +303,94 @@ const ChannelCard = ({ community }: { community: StartСommunitiesData }) => {
     messageObject?.isSystem === true ||
     chat.last_message_is_system === true;
 
+  const isMyMessage =
+    messageObject?.is_my === true ||
+    String(messageObject?.is_my) === 'true' ||
+    chat.last_message_is_my === true;
+
   const authorLabel = isSystem
     ? 'system'
-    : chat.last_message_is_my === true
+    : isMyMessage
       ? 'me'
-      : messageObject?.is_my === true
-        ? 'me'
-        : sender?.user_name ?? 'unknown user';
-
-  console.log('[ChannelCard debug]', {
-    channelId: channel?.id,
-    rawLastMessage,
-    rawLastMessageType: typeof rawLastMessage,
-    messageObject,
-    isSystem,
-    senderId,
-    presenceUserName: sender?.user_name,
-    topicId,
-    topicName,
-    availableTopics: channel?.topics?.map((topic) => ({
-      id: topic.id,
-      name: topic.name,
-    })),
-  });
+      : sender?.user_name || chat.last_message_username || 'unknown user';
 
   const hasText = messageText.trim().length > 0;
-  const bodyText = hasText ? truncateMessage(messageText) : 'No messages';
+  const bodyText = hasText ? truncateMessage(messageText) : 'No messages yet';
+
+  return {
+    messageObject,
+    authorLabel,
+    hasText,
+    bodyText,
+  };
+};
+const GroupCard = ({ community }: { community: StartСommunitiesData }) => {
+  const { sended_at, unread_messages } = community;
+  const unread = unread_messages || 0;
+  const group = community.communities as Group;
+  const groupName = group?.name ?? '';
+  const groupAvatar = group?.avatar_links ?? '';
+  const getPresence = useUserPresence((state) => state.getPresence);
+
+  const { authorLabel, hasText, bodyText } = parseLastMessagePreview(
+    community,
+    getPresence
+  );
+
+  return (
+    <View style={[styles.cardContainer, unread > 0 && styles.cardContainerUnread]}>
+      <View style={styles.cardContent}>
+        <View style={styles.avatarContainer}>
+          {groupAvatar && groupAvatar[0]?.startsWith('http') ? (
+            <Image source={{ uri: groupAvatar[0] }} style={styles.avatarCircle} />
+          ) : (
+            <View style={styles.avatarPlaceholderCircle}>
+              <Text style={styles.avatarPlaceholderText}>{firstLetter(groupName)}</Text>
+            </View>
+          )}
+        </View>
+
+        <View style={styles.infoContainer}>
+          <View style={styles.headerRow}>
+            <Text style={[styles.username, unread > 0 && styles.usernameUnread]} numberOfLines={1}>
+              {truncateName(groupName)}
+            </Text>
+            <Text style={styles.time}>
+              {sended_at ? formatMessageTime(sended_at) : ''}
+            </Text>
+          </View>
+
+          <Text style={[styles.lastMessage, unread > 0 && styles.lastMessageUnread]} numberOfLines={1}>
+            {hasText ? (
+              <Text style={styles.authorName}>{authorLabel}: </Text>
+            ) : null}
+            {bodyText}
+          </Text>
+        </View>
+
+        <UnreadBadge unread={unread} />
+      </View>
+    </View>
+  );
+};
+
+const ChannelCard = ({ community }: { community: StartСommunitiesData }) => {
+  const chat = community as CommunityCardMeta;
+  const channel = community.communities as ChannelWithTopics;
+  const getPresence = useUserPresence((state) => state.getPresence);
+
+  const unread = community.unread_messages || 0;
+  const channelName = channel?.name ?? '';
+  const channelIcon = channel?.icon_urls?.[0] ?? '';
+
+  const { messageObject, authorLabel, hasText, bodyText } = parseLastMessagePreview(
+    community,
+    getPresence
+  );
+
+  const topicId = messageObject?.chat_id ?? chat.last_message_topic_id;
+  const topicName =
+    channel?.topics?.find((topic) => String(topic.id) === String(topicId))?.name ?? '';
 
   return (
     <View style={[styles.cardContainer, unread > 0 && styles.cardContainerUnread]}>
@@ -346,7 +415,6 @@ const ChannelCard = ({ community }: { community: StartСommunitiesData }) => {
             >
               {truncateName(channelName)}
             </Text>
-
             <Text style={styles.time}>
               {community.sended_at ? formatMessageTime(community.sended_at) : ''}
             </Text>
@@ -377,7 +445,6 @@ const ChannelCard = ({ community }: { community: StartСommunitiesData }) => {
   );
 };
 
-
 const CommunitiesCard = ({ community }: { community: StartСommunitiesData }) => {
   switch (community.type) {
     case 'personal_chat':
@@ -390,9 +457,9 @@ const CommunitiesCard = ({ community }: { community: StartСommunitiesData }) =>
       return null;
   }
 };
-
 export function CommunitiesList(props: {
   communities: Record<string, StartСommunitiesData>;
+  isLoading?: boolean;
   onClick: (community: StartСommunitiesData) => void;
   createChannel: (body: CreateChannelRequest) => Promise<Channel>;
   createGroup: (body: CreateGroup) => Promise<Group>;
@@ -403,6 +470,7 @@ export function CommunitiesList(props: {
   const [filterType, setFilterType] = useState<FilterType>('all');
   const [sortType, setSortType] = useState<SortType>('recent');
   const [isFilterModalVisible, setIsFilterModalVisible] = useState<boolean>(false);
+  const [searchedUserProfile, setSearchedUserProfile] = useState<PersonalChat | null>(null);
 
   const buttonAnim = useRef(new Animated.Value(1)).current;
   const searchAnim = useRef(new Animated.Value(1)).current;
@@ -417,12 +485,22 @@ export function CommunitiesList(props: {
     return community.type === filterType;
   };
 
+  const getSortTimestamp = (c: StartСommunitiesData): number => {
+    const raw =
+      c.sended_at ||
+      (c.communities as any)?.updated_at ||
+      (c.communities as any)?.created_at;
+    const ts = raw ? dayjs(raw).valueOf() : 0;
+    return Number.isFinite(ts) && ts > 0 ? ts : 0;
+  };
+
+
   const sortCommunities = (a: StartСommunitiesData, b: StartСommunitiesData) => {
     switch (sortType) {
       case 'recent':
-        return dayjs(b.sended_at).unix() - dayjs(a.sended_at).unix();
+        return getSortTimestamp(b) - getSortTimestamp(a);
       case 'oldest':
-        return dayjs(a.sended_at).unix() - dayjs(b.sended_at).unix();
+        return getSortTimestamp(a) - getSortTimestamp(b);
       case 'alphabetical': {
         const nameA = getCommunityName(a) ?? '';
         const nameB = getCommunityName(b) ?? '';
@@ -475,7 +553,6 @@ export function CommunitiesList(props: {
       const channel = community.communities as any;
       avatar = channel?.icon_urls?.[0] ?? null;
     }
-
     return {
       type: community.type,
       id,
@@ -489,12 +566,69 @@ export function CommunitiesList(props: {
   const recentChats = communitiesArray.map(communityToSearchedChat);
 
   const handleSelectSearchChat = (chat: SearchedChat) => {
-    const community = communitiesArray.find(item => getCommunityId(item) === chat.id);
+    setIsSearchModalVisible(false);
+
+    const chatType = String(chat.type);
+    if (chatType === 'personal_chat' || chatType === 'user') {
+      const existing = communitiesArray.find(
+        (item) => item.type === 'personal_chat' && getCommunityId(item) === chat.id
+      );
+
+      if (existing) {
+        const pc = existing.communities as PersonalChat;
+        const resolvedAvatar = Array.isArray(pc.avatar)
+          ? pc.avatar[0] || chat.avatar || ''
+          : pc.avatar || chat.avatar || '';
+
+        setSearchedUserProfile({
+          ...pc,
+          id: pc.id || chat.id,
+          user_id: pc.user_id || pc.id || chat.id,
+          name: pc.name || chat.name,
+          avatar: resolvedAvatar as any,
+        });
+      } else {
+        setSearchedUserProfile({
+          id: chat.id,
+          user_id: chat.id,
+          name: chat.name,
+          avatar: (chat.avatar || '') as any,
+          createdAt: chat.last_seen || undefined,
+        } as unknown as PersonalChat);
+      }
+      return;
+    }
+
+    const community = communitiesArray.find((item) => getCommunityId(item) === chat.id);
     if (community) {
       props.onClick(community);
     }
   };
 
+  const handleGoToSearchedUserChat = () => {
+    if (!searchedUserProfile) return;
+    const targetUser = searchedUserProfile;
+    setSearchedUserProfile(null);
+
+    const existing = communitiesArray.find(
+      (item) =>
+        item.type === 'personal_chat' &&
+        (getCommunityId(item) === targetUser.id ||
+          (item.communities as PersonalChat)?.user_id === targetUser.user_id)
+    );
+
+    if (existing) {
+      props.onClick(existing);
+    } else {
+      props.onClick({
+        type: 'personal_chat',
+        communities: targetUser,
+        last_message: '',
+        sended_at: '',
+        unread_messages: 0,
+      } as StartСommunitiesData);
+    }
+  };
   const getFilterLabel = (filter: FilterType) => {
     switch (filter) {
       case 'all': return 'All';
@@ -613,14 +747,15 @@ export function CommunitiesList(props: {
           </ScrollView>
         )}
       </Animated.View>
-
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.scrollContent, { paddingTop: searchWrapperHeight + 8 }]}
         onScroll={handleScroll}
         scrollEventThrottle={16}
       >
-        {filteredAndSortedCommunities.length === 0 ? (
+        {props.isLoading ? (
+          <CommunitiesListSkeleton />
+        ) : filteredAndSortedCommunities.length === 0 ? (
           <View style={styles.emptyContainer}>
             <Feather name="inbox" size={40} color="#4a4f5e" />
             <Text style={styles.emptyText}>No communities found</Text>
@@ -670,7 +805,6 @@ export function CommunitiesList(props: {
           <Text style={styles.floatingButtonText}>+</Text>
         </TouchableOpacity>
       </Animated.View>
-
       <Modal
         visible={isFilterModalVisible}
         transparent={true}
@@ -715,7 +849,6 @@ export function CommunitiesList(props: {
                 ))}
               </View>
             </View>
-
             <View style={styles.modalSection}>
               <Text style={styles.modalSectionTitle}>Sort by</Text>
               <View style={styles.filterOptions}>
@@ -764,7 +897,20 @@ export function CommunitiesList(props: {
         onClose={() => setIsSearchModalVisible(false)}
         recentChats={recentChats}
         onSelectChat={handleSelectSearchChat}
+        topOffset={90}
       />
+
+      {searchedUserProfile && (
+        <ChatInfoFormation
+          visible={!!searchedUserProfile}
+          type="personal_chat"
+          community={searchedUserProfile}
+          otherUser={searchedUserProfile}
+          isInteractUsers={false}
+          onClose={() => setSearchedUserProfile(null)}
+          onGoToChat={handleGoToSearchedUserChat}
+        />
+      )}
     </View>
   );
 }
@@ -814,7 +960,6 @@ const styles = StyleSheet.create({
   searchIcon: {
     marginRight: 10,
   },
-
   searchPlaceholder: {
     flex: 1,
     fontSize: 15,
@@ -835,7 +980,6 @@ const styles = StyleSheet.create({
   filterButtonActive: {
     backgroundColor: 'rgba(78, 205, 196, 0.1)',
   },
-
   filterBadge: {
     position: 'absolute',
     top: 2,
@@ -894,13 +1038,13 @@ const styles = StyleSheet.create({
     marginTop: 8,
     gap: 8,
   },
-  
+
   directoryBlock: {
     paddingLeft: 8,
     borderLeftWidth: 2,
     borderLeftColor: 'rgba(78, 205, 196, 0.35)',
   },
-  
+
   directoryName: {
     color: '#4ecdc4',
     fontSize: 12,
@@ -908,18 +1052,18 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginBottom: 4,
   },
-  
+
   topicRow: {
     paddingLeft: 8,
     marginTop: 3,
   },
-  
+
   topicName: {
     color: '#d1d5db',
     fontSize: 12,
     fontFamily: 'MyCustomFont',
   },
-  
+
   topicMessage: {
     color: '#8b8f9c',
     fontSize: 11,
@@ -965,7 +1109,6 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
     elevation: 2,
   },
-
   cardContainerUnread: {
     borderColor: '#4ecdc4',
   },
@@ -978,7 +1121,6 @@ const styles = StyleSheet.create({
   lastMessageUnread: {
     color: '#ffffff',
   },
-
   cardContent: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1085,7 +1227,7 @@ const styles = StyleSheet.create({
   },
 
   topicChip: {
-    alignSelf: 'flex-start',      // не растягивается на всю ширину
+    alignSelf: 'flex-start',
     maxWidth: '100%',
     marginTop: 3,
     marginBottom: 2,
@@ -1103,12 +1245,11 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
     color: '#5B8CFF',
   },
-  
+
   authorName: {
-    color: '#8A8A8F',   // тусклее основного текста
+    color: '#8A8A8F',
     fontWeight: '500',
   },
-
 
   unreadBadge: {
     alignSelf: 'center',

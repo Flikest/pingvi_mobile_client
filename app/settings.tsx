@@ -36,7 +36,7 @@ const SettingsScreen: React.FC = () => {
 
     return (
         <SafeAreaView style={styles.container}>
-            <StatusBar barStyle="light-content" backgroundColor="#0e1621" />
+            <StatusBar barStyle="light-content" backgroundColor='#0a0c10' />
             
             <SettingsHeader onBack={() => linkTo("/")} />
 
@@ -128,7 +128,7 @@ const SettingsScreen: React.FC = () => {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#0e1621',
+        backgroundColor: '#0a0c10',
     },
     scrollView: {
         flex: 1,

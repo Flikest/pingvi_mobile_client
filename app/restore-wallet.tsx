@@ -9,10 +9,9 @@ import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleShee
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context"
 import SystemNavigationBar from "react-native-system-navigation-bar"
 import { AllWalletKeys, WalletKeys, generateAllWalletKeys } from "../utils/seed/generateWalletKeys"
-import { saveWalletToKeychain } from "../utils/seed/walletStorage"
 import { saveWalletToMmkv } from "../utils/seed/walletMmkvStorage"
+import { saveWalletToKeychain } from "../utils/seed/walletStorage"
 
-// Допустимые длины BIP39 сид-фразы (в словах)
 const VALID_SEED_LENGTHS = [12, 15, 18, 21, 24]
 
 enum RestoreStep {
@@ -29,7 +28,6 @@ function RestoreWallet() {
   const [isLoading, setIsLoading] = useState<boolean>(false)
   const scrollRef = useRef<ScrollView>(null)
 
-  // Прячем системные кнопки и верхнюю панель, как на остальных экранах приложения
   useEffect(() => {
     if (Platform.OS === "android") {
       SystemNavigationBar.fullScreen(true).catch(() => {})
@@ -37,7 +35,6 @@ function RestoreWallet() {
     }
   }, [])
 
-  // При смене шага страница возвращается в начало
   useEffect(() => {
     scrollRef.current?.scrollTo({ y: 0, animated: false })
   }, [currentStep])
@@ -60,9 +57,6 @@ function RestoreWallet() {
     }
   }
 
-  /**
-   * Проверяет сид-фразу: количество слов и валидность контрольной суммы BIP39
-   */
   const validateSeedPhrase = (phrase: string): boolean => {
     const words = phrase.trim().split(/\s+/).filter(Boolean)
 
@@ -94,13 +88,10 @@ function RestoreWallet() {
 
     try {
       setIsLoading(true)
-      console.log("Restoring wallet from seed phrase...")
 
-      // Генерируем ключи всех поддерживаемых сетей из одной сид-фразы
       const keys = generateAllWalletKeys(phrase)
       setWalletKeys(keys)
 
-      // EVM — основная сеть в Keychain (обратная совместимость со старыми читателями)
       const saved = await saveWalletToKeychain(
         keys.evm.privateKey,
         keys.evm.mnemonic,
@@ -112,7 +103,6 @@ function RestoreWallet() {
         throw new Error("Failed to save wallet to Keychain")
       }
 
-      // Все данные всех сетей (EVM, Solana, Bitcoin) сохраняем в MMKV
       const mmkvSaved = saveWalletToMmkv(keys)
       if (!mmkvSaved) {
         throw new Error("Failed to save wallet to MMKV")

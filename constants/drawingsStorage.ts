@@ -19,7 +19,6 @@ export const DRAWINGS_SCHEMA_VERSION = 1;
 export const getDrawingsStorageKey = (symbol: string, timeframe: string) =>
     `drawings:${symbol}:${timeframe}`;
 
-/** Хранилище для кэша URL голосовых сообщений и видео-круков voice-and-rings */
 export const voiceAndRingsStorage = createMMKV({ id: "voice-and-rings" });
 
 /** Версия схемы хранения кэша voice-and-rings */

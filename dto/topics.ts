@@ -3,7 +3,8 @@ export type Topic = {
 	channel_id: string 
 	directory_id: string 
 	name: string 
-	topic_type: string 
+	topic_type: string
+	room_participants: VoiceUserState[]
 	position: number
 	is_private: boolean
 	created_at: string 
@@ -11,6 +12,13 @@ export type Topic = {
 	last_message?: string;
   	sended_at?: string;
 }
+
+export type VoiceUserState = {
+	UserID: string  
+	Muted: boolean
+	Deafened: boolean
+}
+
 
 export type CreateTopic = {
 	user_id   : string 

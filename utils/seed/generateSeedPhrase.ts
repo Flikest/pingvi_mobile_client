@@ -19,7 +19,6 @@ export const generateSeedPhrase = (): string => {
       throw new Error("Mnemonic object is empty or undefined");
     }
     
-    console.log("Seed phrase generated successfully");
     return mnemonicPhrase;
   } catch (error) {
     console.error("Error generating seed phrase:", error);

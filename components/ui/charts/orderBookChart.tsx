@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { OrderBookData, OrderBookEntry } from "../../../dto/dto";
 import { useSettings } from "../../../hooks/useSettings";
-import { useTradingPairStore } from "../../../store/useTradingPairStore";
+import { useTradingPairStore } from "../../../store/useInvestChartValues";
 
 // Фиксированные размеры блоков: вся разметка стакана строится от них,
 // чтобы он всегда точно вписывался в высоту, переданную со страницы

@@ -1,6 +1,5 @@
 import { uploadToFileStorage } from "@/api/fileStorage";
 import { Channel, CreateChannelRequest } from '@/dto/channels';
-import { StartСommunitiesData } from '@/dto/chats';
 import { CreateGroup, Group } from '@/dto/group';
 import { useStartMyChatsStore } from '@/store/useStartMyChatsStore';
 import { Feather } from '@expo/vector-icons';
@@ -118,91 +117,74 @@ export function CreateCommunity(props: {
     };
 
     const handleCreateChannel = async () => {
-        if (!channelName.trim()) {
-            Alert.alert("Error", "Please enter channel name");
-            return;
-        }
-        if (!channelAbout.trim()) {
-            Alert.alert("Error", "Please enter channel description");
-            return;
-        }
+    if (!channelName.trim()) {
+        Alert.alert("Error", "Please enter channel name");
+        return;
+    }
+    if (!channelAbout.trim()) {
+        Alert.alert("Error", "Please enter channel description");
+        return;
+    }
 
-        setIsCreatingChannel(true);
-        setCreateStatus('pending');
-        try {
-            const iconUrl = channelAvatar
-                ? await uploadAvatar(channelAvatar, 'channel-avatar.jpg')
-                : null;
+    setIsCreatingChannel(true);
+    setCreateStatus('pending');
+    try {
+        const iconUrl = channelAvatar
+            ? await uploadAvatar(channelAvatar, 'channel-avatar.jpg')
+            : null;
 
-            const channel = await props.createChannel({
-                name: channelName,
-                description: channelAbout,
-                icon_urls: iconUrl !== null ? [iconUrl] : [""],
-                isPublic: channelPublick,
-            });
+        await props.createChannel({
+            name: channelName,
+            description: channelAbout,
+            icon_urls: iconUrl !== null ? [iconUrl] : [""],
+            isPublic: channelPublick,
+        });
 
-            const community: StartСommunitiesData = {
-                type: "channel",
-                communities: channel,
-                last_message: "create channel",
-                sended_at: Date.now().toString(),
-                is_bot: false,
-                is_muted: false,
-                unread_messages: 1,
-            };
+        // ❌ НЕ добавляем канал в список — ждём WS `create_channel`.
+        // Канал появится в списке, когда сервер пришлёт WS-событие,
+        // а GlobalMessengerSubscriber запросит полный канал через getChannelById.
 
-            addChat(community);
-            setCreateStatus('success');
-            props.onClose();
-        } catch (error) {
-            Alert.alert("Error", `Failed to create channel: ${error instanceof Error ? error.message : String(error)}`);
-        } finally {
-            setIsCreatingChannel(false);
-            setCreateStatus('idle');
-        }
-    };
+        setCreateStatus('success');
+        props.onClose();
+    } catch (error) {
+        Alert.alert("Error", `Failed to create channel: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+        setIsCreatingChannel(false);
+        setCreateStatus('idle');
+    }
+};
 
-    const handleCreateGroup = async () => {
-        if (!groupName.trim()) {
-            Alert.alert("Error", "Please enter group name");
-            return;
-        }
+const handleCreateGroup = async () => {
+    if (!groupName.trim()) {
+        Alert.alert("Error", "Please enter group name");
+        return;
+    }
 
-        setIsCreatingGroup(true);
-        setCreateStatus('pending');
-        try {
-            const avatarUrl = groupAvatar
-                ? await uploadAvatar(groupAvatar, 'group-avatar.jpg')
-                : null;
-            
-            console.log("url аватарки в группе, url аватарки в группе, url в группе" + avatarUrl)
+    setIsCreatingGroup(true);
+    setCreateStatus('pending');
+    try {
+        const avatarUrl = groupAvatar
+            ? await uploadAvatar(groupAvatar, 'group-avatar.jpg')
+            : null;
 
-            const group = await props.createGroup({
-                name: groupName,
-                avatar_links: avatarUrl ? [avatarUrl] : [''],
-                is_public: groupPublick,
-            });
+        await props.createGroup({
+            name: groupName,
+            avatar_links: avatarUrl ? [avatarUrl] : [''],
+            is_public: groupPublick,
+        });
 
-            const community: StartСommunitiesData = {
-                type: "group",
-                communities: group,
-                last_message: "create group",
-                sended_at: Date.now().toString(),
-                is_bot: false,
-                is_muted: false,
-                unread_messages: 1,
-            };
+        // ❌ НЕ добавляем группу в список — ждём WS `create_group`.
 
-            addChat(community);
-            setCreateStatus('success');
-            props.onClose();
-        } catch (error) {
-            Alert.alert("Error", `Failed to create group: ${error instanceof Error ? error.message : String(error)}`);
-        } finally {
-            setIsCreatingGroup(false);
-            setCreateStatus('idle');
-        }
-    };
+        setCreateStatus('success');
+        props.onClose();
+    } catch (error) {
+        Alert.alert("Error", `Failed to create group: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+        setIsCreatingGroup(false);
+        setCreateStatus('idle');
+    }
+};
+
 
     // Заглушка — замените на реальный вызов API создания личного чата.
     const handleCreatePersonalChat = async () => {

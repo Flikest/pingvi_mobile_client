@@ -9,7 +9,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.anonymous.PingVi"
+      "bundleIdentifier": "com.pingvi.PingVi"
     },
     "android": {
       "icon": "./assets/images/pingv_icon.jpg",
@@ -26,23 +26,26 @@
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
-      "package": "com.anonymous.PingVi"
+      "package": "com.pingvi.PingVi",
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "output": "static",
       "favicon": "./assets/images/pingv_icon.jpg"
     },
     "plugins": [
+      ["./plugins/withFirebaseBom.js", { "bom": "34.19.0" }],
       "expo-router",
       [
         "expo-build-properties",
         {
           "android": {
-            "newArchEnabled": false,
-            "cppFlags": "-std=c++20"
+            "newArchEnabled": true,
+            "cppFlags": "-std=c++20",
+            "usesCleartextTraffic": true
           },
           "ios": {
-            "newArchEnabled": false
+            "newArchEnabled": true
           }
         }
       ],

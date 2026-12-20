@@ -4,21 +4,29 @@ import { BlurView } from '@react-native-community/blur';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
-  Animated,
   Dimensions,
-  Easing,
   Image,
   Linking,
   Modal,
-  PanResponder,
-  SafeAreaView,
+  Pressable,
   Share,
   StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
-  View
+  View,
 } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, {
+  Easing,
+  Extrapolation,
+  interpolate,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { getUserById } from '@/api/sso';
@@ -38,12 +46,6 @@ const AVATAR_RING = 128;
 const HEADER_COLLAPSE_START = 40;
 const HEADER_COLLAPSE_END = 180;
 
-const OVERSCROLL_RANGE = 260;
-const EXPANDED_CARD_MAX_WIDTH = SCREEN_WIDTH - 32;
-const EXPANDED_CARD_MAX_HEIGHT = 360;
-const EXPANDED_CARD_SIZE = Math.min(EXPANDED_CARD_MAX_WIDTH, EXPANDED_CARD_MAX_HEIGHT);
-const EXPANDED_CARD_RADIUS = 20;
-
 type TabType = 'members' | 'media' | 'files' | 'links';
 
 interface ChatInfoFormationProps {
@@ -60,6 +62,8 @@ interface ChatInfoFormationProps {
   onGoToChat?: () => void;
   onUserPress?: (userId: string) => void;
   otherUser?: PersonalChat | ChannelMember | GroupMember;
+  selectedUser?: PersonalChat | null;
+  onSelectUser?: (user: PersonalChat | null) => void;
 }
 
 interface DisplayUser {
@@ -94,46 +98,98 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
     onGoToChat,
     onUserPress,
     otherUser,
+    selectedUser,
+    onSelectUser,
   } = props;
 
   const insets = useSafeAreaInsets();
-  const scrollY = useRef(new Animated.Value(0)).current;
-  const overscrollY = useRef(new Animated.Value(0)).current;
 
+  // ---- Reanimated shared values ----
+  const scrollY = useSharedValue(0);
+  // 0 = аватарка-круг, 1 = раскрытая картинка на весь hero
+  const expandProgress = useSharedValue(0);
+
+  // Позиции в координатах окна (shared, чтобы читать в worklet)
+  const avatarLayoutSV = useSharedValue({
+    x: 0,
+    y: 0,
+    w: AVATAR_SIZE,
+    h: AVATAR_SIZE,
+  });
+  const heroLayoutSV = useSharedValue({
+    x: 0,
+    y: 0,
+    w: SCREEN_WIDTH - 32,
+    h: 240,
+  });
+
+  // ---- React state ----
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [overscrollIndex, setOverscrollIndex] = useState(0);
   const [selectedMedia, setSelectedMedia] = useState<string | null>(null);
   const [modalVisible, setModalVisible] = useState(false);
   const [activeTab, setActiveTab] = useState<TabType>(
     type === 'personal_chat' ? 'media' : 'members'
   );
   const [displayUsers, setDisplayUsers] = useState<DisplayUser[]>([]);
-  const [avatarViewerVisible, setAvatarViewerVisible] = useState(false);
-  const [avatarViewerIndex, setAvatarViewerIndex] = useState(0);
   const [user, setUser] = useState<User>();
-  const [overscrollIndex, setOverscrollIndex] = useState(0);
+  const [internalSelectedUser, setInternalSelectedUser] = useState<PersonalChat | null>(null);
+  const expandedScrollRef = useRef<any>(null);
 
-  const contentOpacity = useRef(new Animated.Value(0)).current;
-  const contentShift = useRef(new Animated.Value(20)).current;
+  const activeSelectedUser =
+    selectedUser !== undefined ? selectedUser : internalSelectedUser;
+
+  const handleSelectUser = useCallback(
+    (u: PersonalChat | null) => {
+      if (onSelectUser) {
+        onSelectUser(u);
+      } else {
+        setInternalSelectedUser(u);
+      }
+    },
+    [onSelectUser]
+  );
+
+  // Позиции в координатах окна (state, для рендера картинок)
+  const [avatarLayout, setAvatarLayout] = useState({
+    x: SCREEN_WIDTH / 2 - AVATAR_SIZE / 2,
+    y: 200,
+    width: AVATAR_SIZE,
+    height: AVATAR_SIZE,
+  });
+  const [heroLayout, setHeroLayout] = useState({
+    x: 16,
+    y: 0,
+    width: SCREEN_WIDTH - 32,
+    height: 240,
+  });
+
+  const avatarViewRef = useRef<View>(null);
+  const heroViewRef = useRef<View>(null);
+  // Сброс при закрытии
   useEffect(() => {
-    if (!visible) return;
-    contentOpacity.setValue(0);
-    contentShift.setValue(20);
-    Animated.parallel([
-      Animated.timing(contentOpacity, {
-        toValue: 1,
-        duration: 350,
-        useNativeDriver: true,
-      }),
-      Animated.spring(contentShift, {
-        toValue: 0,
-        speed: 18,
-        bounciness: 6,
-        useNativeDriver: true,
-      }),
-    ]).start();
+    if (!visible) {
+      expandProgress.value = 0;
+      setIsExpanded(false);
+      setOverscrollIndex(0);
+      scrollY.value = 0;
+      handleSelectUser(null);
+    }
+  }, [visible, expandProgress, scrollY, handleSelectUser]);
+
+  // Анимация появления контента
+  const contentOpacity = useSharedValue(0);
+  const contentShift = useSharedValue(20);
+  useEffect(() => {
+  if (!visible) return;
+    contentOpacity.value = 0;
+    contentShift.value = 20;
+    contentOpacity.value = withTiming(1, { duration: 350 });
+    contentShift.value = withSpring(0, { damping: 16, stiffness: 180 });
   }, [visible, activeTab, contentOpacity, contentShift]);
 
-  const tabIndicatorX = useRef(new Animated.Value(0)).current;
 
+  // ---- Stores ----
   const getMemberRole = useChannelMembers((s) => s.getMemberRole);
   const members = useChannelMembers((s) => s.members);
   const userPresences = useUserPresence((s) => s.presences);
@@ -149,15 +205,15 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
     if (type === 'personal_chat' && otherUser?.user_id) fetchUser();
   }, [type, otherUser?.user_id, fetchUser]);
 
+  // ---- Моковые данные ----
   const mediaItems = [
-    'https://i.pinimg.com/1200x/80/41/61/8041616e313acea5c7f75d59245d9643.jpg',
-    'https://i.pinimg.com/736x/fe/36/18/fe361875a7911fdf32e7cee297ee573f.jpg',
-    'https://i.pinimg.com/736x/9e/17/0c/9e170cf03d95a726bedb4dd7dfbb8366.jpg',
-    'https://i.pinimg.com/736x/18/79/86/187986ae105aa91dd97e8a7a59450bd7.jpg',
-    'https://i.pinimg.com/736x/fe/36/18/fe361875a7911fdf32e7cee297ee573f.jpg',
-    'https://i.pinimg.com/736x/9e/17/0c/9e170cf03d95a726bedb4dd7dfbb8366.jpg',
+    'https://picsum.photos',
+    'https://picsum.photos',
+    'https://picsum.photos',
+    'https://picsum.photos',
+    'https://picsum.photos',
+    'https://picsum.photos',
   ];
-
   const filesItems = [
     { id: '1', name: 'Document.pdf', size: '2.4 MB', icon: 'document-text' },
     { id: '2', name: 'Image_001.jpg', size: '856 KB', icon: 'image' },
@@ -165,7 +221,6 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
     { id: '4', name: 'Data.csv', size: '1.2 MB', icon: 'document' },
     { id: '5', name: 'Video.mp4', size: '156 MB', icon: 'videocam' },
   ];
-
   const linksItems = [
     { id: '1', url: 'https://example.com', title: 'Example Website', description: 'This is an example link' },
     { id: '2', url: 'https://google.com', title: 'Google', description: 'Search engine' },
@@ -201,12 +256,9 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
             last_time_entered: presences,
           },
         ]);
-      } else {
-        setDisplayUsers([]);
-      }
+      } else setDisplayUsers([]);
       return;
     }
-
     if (type === 'channel' || type === 'group') {
       const arr: DisplayUser[] = [];
       members.forEach((member) => {
@@ -214,7 +266,7 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
         const presences = userPresences.get(member.user_id)?.is_online
           ? 'online'
           : userPresences.get(member.user_id)?.last_seen;
-        const baseUser: DisplayUser = {
+        const base: DisplayUser = {
           id: member.user_id,
           name: userInfo.name,
           avatar: userInfo.avatar,
@@ -223,9 +275,9 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
         };
         if ('role_id' in member) {
           const cm = member as ChannelMember;
-          arr.push({ ...baseUser, name: cm.nickname || userInfo.name, role_id: cm.role_id });
+          arr.push({ ...base, name: cm.nickname || userInfo.name, role_id: cm.role_id ?? undefined });
         } else {
-          arr.push({ ...baseUser, is_admin: (member as GroupMember).is_admin });
+          arr.push({ ...base, is_admin: (member as GroupMember).is_admin });
         }
       });
       setDisplayUsers(arr);
@@ -239,129 +291,189 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
   const avatarUrls = useMemo<string[]>(() => {
     if (type === 'personal_chat') {
       const u = otherUser as PersonalChat | undefined;
-      return toArray(u?.avatar);
+      const fromOther = toArray(u?.avatar);
+      if (fromOther.length > 0) return fromOther;
+      const fromUser = toArray((user as any)?.avatar || (user as any)?.avatar_links);
+      if (fromUser.length > 0) return fromUser;
+      return toArray((community as any)?.avatar || (community as any)?.avatar_links);
     }
-    if (type === 'group') {
-      const g = community as Group;
-      return toArray(g.avatar_links);
-    }
-    const ch = community as Channel;
-    return toArray(ch.icon_urls);
-  }, [type, community, otherUser]);
+    if (type === 'group') return toArray((community as Group).avatar_links);
+    return toArray((community as Channel).icon_urls);
+  }, [type, community, otherUser, user]);
 
-  const getHeaderInfo = () => {
+  const headerInfo = useMemo(() => {
+    const firstAvatar = avatarUrls[0] || null;
     if (type === 'personal_chat') {
       const u = otherUser as PersonalChat;
       return {
         name: u?.name || 'User',
-        avatar: avatarUrls[0] || null,
+        avatar: firstAvatar,
         subtitle: u?.createdAt ? `Last seen ${formatMessageTime(u.createdAt)}` : 'Online',
         isOnline: true,
       };
     }
-    if (type === 'group') {
-      const group = community as Group;
-      return {
-        name: group.name || 'Group',
-        avatar: avatarUrls[0] || null,
-        subtitle: `${displayUsers.length} members • ${onlineCount} online`,
-        isOnline: onlineCount > 0,
-      };
-    }
-    const channel = community as Channel;
+    const c = community as any;
     return {
-      name: channel.name || 'Channel',
-      avatar: avatarUrls[0] || null,
+      name: c.name || (type === 'group' ? 'Group' : 'Channel'),
+      avatar: firstAvatar,
       subtitle: `${displayUsers.length} members • ${onlineCount} online`,
       isOnline: onlineCount > 0,
     };
+  }, [type, community, otherUser, avatarUrls, displayUsers.length, onlineCount]);
+
+  const effectiveAvatars = useMemo<string[]>(() => {
+    if (avatarUrls.length > 0) return avatarUrls;
+    if (headerInfo.avatar) return [headerInfo.avatar];
+    return [];
+  }, [avatarUrls, headerInfo.avatar]);
+  // ---- Замер позиций hero и аватарки ----
+  const measureLayouts = useCallback(() => {
+    requestAnimationFrame(() => {
+      avatarViewRef.current?.measureInWindow((x, y, width, height) => {
+        if (width > 0 && height > 0) {
+          setAvatarLayout({ x, y, width, height });
+          avatarLayoutSV.value = { x, y, w: width, h: height };
+        }
+      });
+      heroViewRef.current?.measureInWindow((x, y, width, height) => {
+        if (width > 0 && height > 0) {
+          setHeroLayout({ x, y, width, height });
+          heroLayoutSV.value = { x, y, w: width, h: height };
+        }
+      });
+    });
+  }, [avatarLayoutSV, heroLayoutSV]);
+
+  useEffect(() => {
+    if (visible) {
+      const t1 = setTimeout(measureLayouts, 50);
+      const t2 = setTimeout(measureLayouts, 250);
+      return () => {
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
+    }
+  }, [visible, measureLayouts]);
+
+  // ============================================================
+  // ОТКРЫТИЕ / ЗАКРЫТИЕ
+  // ============================================================
+
+  const closeExpanded = useCallback(() => {
+    setIsExpanded(false);
+    expandProgress.value = withTiming(0, {
+      duration: 280,
+      easing: Easing.out(Easing.cubic),
+    });
+  }, [expandProgress]);
+
+  const openExpanded = useCallback(() => {
+    measureLayouts();
+    setIsExpanded(true);
+    expandProgress.value = withSpring(1, { damping: 20, stiffness: 200 });
+  }, [expandProgress, measureLayouts]);
+
+  // ============================================================
+  // АНИМИРОВАННЫЕ СТИЛИ
+  // ============================================================
+
+  const heroAvatarStyle = useAnimatedStyle(() => {
+    const scaleByScroll = interpolate(
+      scrollY.value,
+      [HEADER_COLLAPSE_START, HEADER_COLLAPSE_END],
+      [1, 0.62],
+      Extrapolation.CLAMP
+    );
+    return { transform: [{ scale: scaleByScroll }] };
+  });
+
+  // Круг исчезает при раскрытии — его замещает картинка
+  const heroAvatarOpacityStyle = useAnimatedStyle(() => {
+    const op = interpolate(expandProgress.value, [0, 0.15], [1, 0], Extrapolation.CLAMP);
+    return { opacity: op };
+  });
+
+  const heroTextStyle = useAnimatedStyle(() => {
+    const op = interpolate(scrollY.value, [0, 60, 120], [1, 0.6, 0], Extrapolation.CLAMP);
+    const shift = interpolate(scrollY.value, [0, 120], [0, -20], Extrapolation.CLAMP);
+    return {
+      opacity: op,
+      transform: [{ translateY: shift }],
+    };
+  });
+
+  const topBarStyle = useAnimatedStyle(() => {
+    const bg = interpolate(scrollY.value, [0, 40], [0, 1], Extrapolation.CLAMP);
+    return {
+      backgroundColor: `rgba(20,24,31,${bg})`,
+      borderBottomColor: `rgba(255,255,255,${bg * 0.06})`,
+    };
+  });
+
+  // Картинка: из кружка (в координатах hero) → на весь hero
+  const expandedCardStyle = useAnimatedStyle(() => {
+    const p = expandProgress.value;
+    const a = avatarLayoutSV.value;
+    const hl = heroLayoutSV.value;
+
+    const startX = a.x - hl.x;
+    const startY = a.y - hl.y;
+    const startW = a.w;
+    const startH = a.h;
+
+    const x = interpolate(p, [0, 1], [startX, 0], Extrapolation.CLAMP);
+    const y = interpolate(p, [0, 1], [startY, 0], Extrapolation.CLAMP);
+    const w = interpolate(p, [0, 1], [startW, hl.w], Extrapolation.CLAMP);
+    const h = interpolate(p, [0, 1], [startH, hl.h], Extrapolation.CLAMP);
+    const radius = interpolate(p, [0, 0.6, 1], [startW / 2, 20, 16], Extrapolation.CLAMP);
+    const opacity = interpolate(p, [0, 0.02, 1], [0, 1, 1], Extrapolation.CLAMP);
+
+    return {
+      opacity,
+      position: 'absolute',
+      left: x,
+      top: y,
+      width: w,
+      height: h,
+      borderRadius: radius,
+      overflow: 'hidden',
+      backgroundColor: '#14181f',
+      zIndex: 20,
+    };
+  });
+
+  const scrollHandler = useAnimatedScrollHandler({
+    onScroll: (e) => {
+      scrollY.value = e.contentOffset.y;
+    },
+  });
+
+  const contentStyle = useAnimatedStyle(() => ({
+    opacity: contentOpacity.value,
+    transform: [{ translateY: contentShift.value }],
+  }));
+
+  // ============================================================
+  // РЕНДЕР
+  // ============================================================
+
+  const handleExpandedTap = (locationX: number) => {
+    if (effectiveAvatars.length <= 1) return;
+    const isLeft = locationX < heroLayout.width * 0.35;
+    const nextIndex = isLeft
+      ? Math.max(0, overscrollIndex - 1)
+      : Math.min(effectiveAvatars.length - 1, overscrollIndex + 1);
+    if (nextIndex !== overscrollIndex) {
+      setOverscrollIndex(nextIndex);
+      expandedScrollRef.current?.scrollTo({
+        x: nextIndex * heroLayout.width,
+        animated: true,
+      });
+    }
   };
-
-  const headerInfo = getHeaderInfo();
-
-  const avatarScale = scrollY.interpolate({
-    inputRange: [HEADER_COLLAPSE_START, HEADER_COLLAPSE_END],
-    outputRange: [1, 0.62],
-    extrapolate: 'clamp',
-  });
-
-  const avatarBorderRadius = scrollY.interpolate({
-    inputRange: [HEADER_COLLAPSE_START, HEADER_COLLAPSE_END],
-    outputRange: [AVATAR_RING / 2, 20],
-    extrapolate: 'clamp',
-  });
-
-  const avatarInnerBorderRadius = scrollY.interpolate({
-    inputRange: [HEADER_COLLAPSE_START, HEADER_COLLAPSE_END],
-    outputRange: [AVATAR_SIZE / 2, 16],
-    extrapolate: 'clamp',
-  });
-
-  const topBarBg = scrollY.interpolate({
-    inputRange: [0, 40],
-    outputRange: ['rgba(20,24,31,0)', 'rgba(20,24,31,1)'],
-    extrapolate: 'clamp',
-  });
-
-  const topBarBorder = scrollY.interpolate({
-    inputRange: [0, 40],
-    outputRange: ['rgba(255,255,255,0)', 'rgba(255,255,255,0.06)'],
-    extrapolate: 'clamp',
-  });
-
-  const heroTextOpacity = scrollY.interpolate({
-    inputRange: [0, 60, 120],
-    outputRange: [1, 0.6, 0],
-    extrapolate: 'clamp',
-  });
-
-  const heroTextShift = scrollY.interpolate({
-    inputRange: [0, 120],
-    outputRange: [0, -20],
-    extrapolate: 'clamp',
-  });
-
-  const expandedCardSize = overscrollY.interpolate({
-    inputRange: [0, OVERSCROLL_RANGE],
-    outputRange: [AVATAR_SIZE, EXPANDED_CARD_SIZE],
-    extrapolate: 'clamp',
-  });
-
-  const expandedCardRadius = overscrollY.interpolate({
-    inputRange: [0, OVERSCROLL_RANGE],
-    outputRange: [AVATAR_SIZE / 2, EXPANDED_CARD_RADIUS],
-    extrapolate: 'clamp',
-  });
-
-  const expandedCardOpacity = overscrollY.interpolate({
-    inputRange: [0, 8, OVERSCROLL_RANGE],
-    outputRange: [0, 1, 1],
-    extrapolate: 'clamp',
-  });
-
-  const pullBackdropOpacity = overscrollY.interpolate({
-    inputRange: [0, OVERSCROLL_RANGE],
-    outputRange: [0, 0.9],
-    extrapolate: 'clamp',
-  });
-
-  const heroFade = overscrollY.interpolate({
-    inputRange: [0, 30, OVERSCROLL_RANGE],
-    outputRange: [1, 0.4, 0],
-    extrapolate: 'clamp',
-  });
-
+  // Header не меняется: всегда arrow-back → onClose
   const renderTopBar = () => (
-    <Animated.View
-      style={[
-        styles.topBar,
-        {
-          paddingTop: insets.top + 8,
-          backgroundColor: topBarBg,
-          borderBottomColor: topBarBorder,
-        },
-      ]}
-    >
+    <Animated.View style={[styles.topBar, { paddingTop: insets.top + 8 }, topBarStyle]}>
       <TouchableOpacity
         onPress={onClose}
         style={styles.iconBtn}
@@ -382,178 +494,119 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
   );
 
   const renderExpandedCard = () => {
-    if (avatarUrls.length === 0) return null;
+    if (effectiveAvatars.length === 0) return null;
 
     return (
       <Animated.View
-        pointerEvents="none"
-        style={[styles.expandedCardWrap, { opacity: expandedCardOpacity }]}
+        style={[styles.expandedCard, expandedCardStyle]}
+        pointerEvents={isExpanded ? 'auto' : 'none'}
       >
-        <Animated.View
-          style={[
-            StyleSheet.absoluteFill,
-            { backgroundColor: '#0a0c10', opacity: pullBackdropOpacity },
-          ]}
-        />
-        <Animated.View
-          style={[
-            styles.expandedCard,
-            {
-              width: expandedCardSize,
-              height: expandedCardSize,
-              borderRadius: expandedCardRadius,
-            },
-          ]}
-        >
-          {avatarUrls.length === 1 ? (
-            <Image
-              source={{ uri: avatarUrls[0] }}
-              style={styles.expandedCardImage}
-              resizeMode="cover"
-            />
-          ) : (
-            <Animated.ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              scrollEventThrottle={16}
-              snapToInterval={EXPANDED_CARD_SIZE}
-              decelerationRate="fast"
-              disableIntervalMomentum
-              onMomentumScrollEnd={(e) => {
-                const i = Math.round(
-                  e.nativeEvent.contentOffset.x / EXPANDED_CARD_SIZE
-                );
-                setOverscrollIndex(Math.max(0, Math.min(i, avatarUrls.length - 1)));
-              }}
-              contentContainerStyle={{ width: EXPANDED_CARD_SIZE * avatarUrls.length }}
-            >
-              {avatarUrls.map((uri, i) => (
-                <Image
-                  key={`${uri}-${i}`}
-                  source={{ uri }}
-                  style={styles.expandedCardSlide}
-                  resizeMode="cover"
-                />
-              ))}
-            </Animated.ScrollView>
-          )}
-        </Animated.View>
-
-        {avatarUrls.length > 1 && (
-          <View style={styles.expandedDotsRow} pointerEvents="none">
-            {avatarUrls.map((_, i) => (
+        {effectiveAvatars.length > 1 && (
+          <View style={styles.tgStoriesBars} pointerEvents="none">
+            {effectiveAvatars.map((_, i) => (
               <View
                 key={i}
-                style={[
-                  styles.expandedDot,
-                  i === overscrollIndex && styles.expandedDotActive,
-                ]}
+                style={[styles.tgStoryBar, i === overscrollIndex && styles.tgStoryBarActive]}
               />
             ))}
           </View>
         )}
+
+        <TouchableOpacity
+          onPress={closeExpanded}
+          style={[
+            styles.collapseAvatarBtn,
+            effectiveAvatars.length > 1 && { top: 22 },
+          ]}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="contract-outline" size={18} color="#ffffff" />
+        </TouchableOpacity>
+
+        <Animated.ScrollView
+          ref={expandedScrollRef}
+          horizontal
+          pagingEnabled
+          showsHorizontalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onMomentumScrollEnd={(e) => {
+            const i = Math.round(e.nativeEvent.contentOffset.x / heroLayout.width);
+            setOverscrollIndex(Math.max(0, Math.min(i, effectiveAvatars.length - 1)));
+          }}
+        >
+          {effectiveAvatars.map((uri, i) => (
+            <TouchableOpacity
+              key={`${uri}-${i}`}
+              activeOpacity={1}
+              onPress={(e) => handleExpandedTap(e.nativeEvent.locationX)}
+            >
+              <Image
+                source={{ uri }}
+                style={{ width: heroLayout.width, height: heroLayout.height }}
+                resizeMode="cover"
+              />
+            </TouchableOpacity>
+          ))}
+        </Animated.ScrollView>
       </Animated.View>
     );
   };
 
-  const renderHero = () => {
-    const showChat = type === 'personal_chat' && onGoToChat;
-    return (
-      <View style={styles.hero}>
-        <Animated.View
-          style={{ opacity: Animated.multiply(heroTextOpacity, heroFade), alignItems: 'center' }}
+  const renderHero = () => (
+    <View
+      ref={heroViewRef as any}
+      style={styles.hero}
+      onLayout={measureLayouts}
+    >
+      {/* Круг — исчезает при раскрытии */}
+      <Animated.View style={[styles.heroAvatarWrap, heroAvatarOpacityStyle]}>
+        <Pressable
+          ref={avatarViewRef as any}
+          onPress={openExpanded}
+          onLayout={measureLayouts}
+          style={{ alignItems: 'center' }}
         >
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => {
-              setAvatarViewerIndex(0);
-              setAvatarViewerVisible(true);
-            }}
-          >
-            <Animated.View style={{ transform: [{ scale: avatarScale }] }}>
-              <View style={styles.avatarWrap}>
-                <Animated.View
-                  style={[
-                    styles.avatarRing,
-                    {
-                      borderRadius: avatarBorderRadius,
-                      borderColor: headerInfo.isOnline
-                        ? 'rgba(78,205,196,0.3)'
-                        : 'rgba(194,165,33,0.3)',
-                    },
-                  ]}
-                >
-                  <Animated.View
-                    style={[
-                      styles.avatarInner,
-                      { borderRadius: avatarInnerBorderRadius },
-                    ]}
-                  >
-                    {headerInfo.avatar ? (
-                      <Image source={{ uri: headerInfo.avatar }} style={styles.avatarImage} />
-                    ) : (
-                      <Text style={styles.avatarInitial}>
-                        {headerInfo.name.charAt(0).toUpperCase()}
-                      </Text>
-                    )}
-                  </Animated.View>
-                </Animated.View>
-
-                {headerInfo.isOnline && (
-                  <Animated.View
-                    style={[
-                      styles.onlineDot,
-                      {
-                        opacity: scrollY.interpolate({
-                          inputRange: [0, 80],
-                          outputRange: [1, 0],
-                          extrapolate: 'clamp',
-                        }),
-                      },
-                    ]}
-                  />
-                )}
-
-                {showChat && (
-                  <Animated.View
-                    style={{
-                      opacity: scrollY.interpolate({
-                        inputRange: [0, 80],
-                        outputRange: [1, 0],
-                        extrapolate: 'clamp',
-                      }),
-                    }}
-                  >
-                    <TouchableOpacity
-                      style={styles.heroAction}
-                      onPress={onGoToChat}
-                      activeOpacity={0.8}
-                    >
-                      <Ionicons name="chatbubble-outline" size={18} color="#ffffff" />
-                    </TouchableOpacity>
-                  </Animated.View>
-                )}
+          <Animated.View style={heroAvatarStyle}>
+            <View style={styles.avatarWrap}>
+              <View
+                style={[
+                  styles.avatarRing,
+                  {
+                    borderColor: headerInfo.isOnline
+                      ? 'rgba(78,205,196,0.3)'
+                      : 'rgba(194,165,33,0.3)',
+                  },
+                ]}
+              >
+                <View style={styles.avatarInner}>
+                  {headerInfo.avatar ? (
+                    <Image source={{ uri: headerInfo.avatar }} style={styles.avatarImage} />
+                  ) : (
+                    <Text style={styles.avatarInitial}>
+                      {headerInfo.name.charAt(0).toUpperCase()}
+                    </Text>
+                  )}
+                </View>
               </View>
-            </Animated.View>
-          </TouchableOpacity>
-
-          <Animated.View
-            style={{
-              opacity: heroTextOpacity,
-              transform: [{ translateY: heroTextShift }],
-              alignItems: 'center',
-            }}
-          >
-            <Text style={styles.heroName}>{headerInfo.name}</Text>
-            <View style={styles.heroSubRow}>
-              <View style={[styles.dot, headerInfo.isOnline && styles.dotOn]} />
-              <Text style={styles.heroSub}>{headerInfo.subtitle}</Text>
+              {headerInfo.isOnline && <View style={styles.onlineDot} />}
             </View>
           </Animated.View>
-        </Animated.View>
-      </View>
-    );
-  };
+        </Pressable>
+      </Animated.View>
+      {/* Картинка — под текстом */}
+      {renderExpandedCard()}
+
+      {/* Текст — поверх картинки, внизу hero */}
+      <Animated.View style={[styles.heroTextBlock, heroTextStyle]}>
+        <Text style={styles.heroName}>{headerInfo.name}</Text>
+        <View style={styles.heroSubRow}>
+          <View style={[styles.dot, headerInfo.isOnline && styles.dotOn]} />
+          <Text style={styles.heroSub}>{headerInfo.subtitle}</Text>
+        </View>
+      </Animated.View>
+    </View>
+  );
 
   const renderStats = () => {
     if (type === 'personal_chat') return null;
@@ -571,30 +624,53 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
       </View>
     );
   };
-
   const renderActions = () => {
+    const viewChatAction = onGoToChat
+      ? [
+          {
+            icon: 'chatbubble-ellipses-outline',
+            label: 'View Chat',
+            onPress: onGoToChat,
+            variant: 'primary' as const,
+          },
+        ]
+      : [];
     const actions =
       type === 'personal_chat'
-        ? [{ icon: 'trash-outline', label: 'Clear', onPress: onClearHistory, variant: 'danger' as const }]
+        ? [
+            ...viewChatAction,
+            {
+              icon: 'trash-outline',
+              label: 'Clear',
+              onPress: onClearHistory,
+              variant: 'danger' as const,
+            },
+          ]
         : [
+            ...viewChatAction,
             { icon: 'notifications-off-outline', label: 'Mute', onPress: onMute },
             { icon: 'create-outline', label: 'Edit', onPress: onEdit },
-            { icon: 'trash-outline', label: 'Clear', onPress: onClearHistory, variant: 'danger' as const },
+            {
+              icon: 'trash-outline',
+              label: 'Clear',
+              onPress: onClearHistory,
+              variant: 'danger' as const,
+            },
             { icon: 'exit-outline', label: 'Leave', onPress: onLeave, variant: 'danger' as const },
           ];
+    const visibleActions = actions.filter((a) => a.onPress);
+    if (visibleActions.length === 0) return null;
     return (
       <View style={styles.actionsRow}>
-        {actions
-          .filter((a) => a.onPress)
-          .map((a, i) => (
-            <ActionButton
-              key={i}
-              icon={a.icon}
-              label={a.label}
-              onPress={a.onPress}
-              variant={a.variant}
-            />
-          ))}
+        {visibleActions.map((a, i) => (
+          <ActionButton
+            key={i}
+            icon={a.icon}
+            label={a.label}
+            onPress={a.onPress}
+            variant={a.variant}
+          />
+        ))}
       </View>
     );
   };
@@ -613,13 +689,10 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
     }));
     const index = Math.max(0, tabs.indexOf(activeTab));
     const tabWidth = (SCREEN_WIDTH - 32) / tabs.length;
-
-    Animated.spring(tabIndicatorX, {
-      toValue: index * tabWidth,
-      useNativeDriver: true,
-      speed: 20,
-      bounciness: 6,
-    }).start();
+    const indicatorStyle = {
+      width: tabWidth,
+      transform: [{ translateX: index * tabWidth }],
+    };
 
     return (
       <View style={styles.tabsWrap}>
@@ -640,12 +713,7 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
           ))}
         </View>
         <View style={styles.tabsTrack}>
-          <Animated.View
-            style={[
-              styles.tabsIndicator,
-              { width: tabWidth, transform: [{ translateX: tabIndicatorX }] },
-            ]}
-          />
+          <Animated.View style={[styles.tabsIndicator, indicatorStyle]} />
         </View>
       </View>
     );
@@ -655,12 +723,27 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
     if (type === 'personal_chat') return null;
     const role = getMemberRole(userId);
     if (!role) return null;
-    return { name: role.Name || 'Member', color: role.Color || '#888' };
+    return { name: role.name || 'Member', color: role.color || '#888' };
   };
 
   const handleUserPress = (u: DisplayUser) => {
-    if (onUserPress) onUserPress(u.id);
-    else Alert.alert('User Profile', `Navigating to ${u.name || 'User'}'s profile`);
+    if (onUserPress) {
+      onUserPress(u.id);
+      return;
+    }
+
+    const personalChatObj = {
+      id: u.id,
+      user_id: u.id,
+      name: u.name,
+      avatar: u.avatar ? [u.avatar] : [],
+      createdAt:
+        u.last_time_entered && u.last_time_entered !== 'online'
+          ? u.last_time_entered
+          : undefined,
+    } as unknown as PersonalChat;
+
+    handleSelectUser(personalChatObj);
   };
 
   const renderMemberItem = (u: DisplayUser) => {
@@ -668,7 +751,6 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
     const isOnline = u.last_time_entered
       ? Date.now() - new Date(u.last_time_entered).getTime() < 5 * 60 * 1000
       : false;
-
     return (
       <TouchableOpacity
         key={u.id}
@@ -680,9 +762,7 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
           <Image source={{ uri: u.avatar }} style={styles.memberAvatar} />
         ) : (
           <View style={[styles.memberAvatar, styles.memberAvatarPlaceholder]}>
-            <Text style={styles.memberAvatarText}>
-              {u.name?.charAt(0)?.toUpperCase() || '?'}
-            </Text>
+            <Text style={styles.memberAvatarText}>{u.name?.charAt(0)?.toUpperCase() || '?'}</Text>
           </View>
         )}
         <View style={styles.memberInfo}>
@@ -714,7 +794,6 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
       </TouchableOpacity>
     );
   };
-
   const renderMembers = () => {
     if (displayUsers.length === 0) {
       return (
@@ -733,6 +812,34 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
         {displayUsers.map((u) => renderMemberItem(u))}
       </View>
     );
+  };
+
+  const getFileIcon = (icon: string) => {
+    const map: { [k: string]: any } = {
+      'document-text': 'document-text-outline',
+      image: 'image-outline',
+      document: 'document-outline',
+      videocam: 'videocam-outline',
+    };
+    return map[icon] || 'document-outline';
+  };
+
+  const handleShare = async (content: string) => {
+    try {
+      await Share.share({ message: content, title: 'Share' });
+    } catch (e) {
+      console.error('Error sharing:', e);
+    }
+  };
+
+  const handleOpenLink = async (url: string) => {
+    try {
+      const canOpen = await Linking.canOpenURL(url);
+      if (canOpen) await Linking.openURL(url);
+      else Alert.alert('Error', 'Cannot open this link');
+    } catch (e) {
+      console.error('Error opening link:', e);
+    }
   };
 
   const renderMedia = () => (
@@ -814,34 +921,6 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
     </View>
   );
 
-  const getFileIcon = (icon: string) => {
-    const map: { [k: string]: any } = {
-      'document-text': 'document-text-outline',
-      image: 'image-outline',
-      document: 'document-outline',
-      videocam: 'videocam-outline',
-    };
-    return map[icon] || 'document-outline';
-  };
-
-  const handleShare = async (content: string) => {
-    try {
-      await Share.share({ message: content, title: 'Share' });
-    } catch (e) {
-      console.error('Error sharing:', e);
-    }
-  };
-
-  const handleOpenLink = async (url: string) => {
-    try {
-      const canOpen = await Linking.canOpenURL(url);
-      if (canOpen) await Linking.openURL(url);
-      else Alert.alert('Error', 'Cannot open this link');
-    } catch (e) {
-      console.error('Error opening link:', e);
-    }
-  };
-
   const renderPersonalInfoCard = () => {
     if (type !== 'personal_chat' || !user) return null;
     return (
@@ -872,7 +951,6 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
       </View>
     );
   };
-
   const renderContent = () => {
     if (type === 'personal_chat') {
       return (
@@ -898,37 +976,6 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
     }
   };
 
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => false,
-      onMoveShouldSetPanResponder: (_, g) => {
-        return g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx) * 1.5;
-      },
-      onMoveShouldSetPanResponderCapture: (_, g) => {
-        return g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx) * 1.5;
-      },
-      onPanResponderMove: (_, g) => {
-        const dy = Math.max(0, Math.min(g.dy, OVERSCROLL_RANGE));
-        overscrollY.setValue(dy);
-      },
-      onPanResponderRelease: (_, g) => {
-        Animated.timing(overscrollY, {
-          toValue: 0,
-          duration: 240,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: false,
-        }).start();
-      },
-      onPanResponderTerminate: () => {
-        Animated.timing(overscrollY, {
-          toValue: 0,
-          duration: 240,
-          useNativeDriver: false,
-        }).start();
-      },
-    })
-  ).current;
-
   if (!visible) return null;
 
   return (
@@ -936,219 +983,94 @@ export function ChatInfoFormation(props: ChatInfoFormationProps) {
       visible={visible}
       animationType="slide"
       transparent
-      onRequestClose={onClose}
+      onRequestClose={isExpanded ? closeExpanded : onClose}
       statusBarTranslucent
     >
-      <SafeAreaView style={styles.container}>
-        <StatusBar barStyle="light-content" />
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <View style={styles.container}>
+          <StatusBar barStyle="light-content" />
 
-        {renderTopBar()}
+          {renderTopBar()}
 
-        <View style={{ flex: 1 }} {...panResponder.panHandlers}>
-          <Animated.ScrollView
-            style={styles.scrollView}
-            scrollEventThrottle={16}
-            onScroll={Animated.event(
-              [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-              { useNativeDriver: false }
-            )}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.scrollContent}
-            bounces={false}
-            overScrollMode="never"
-          >
-            {renderHero()}
-            <Animated.View
-              style={{
-                opacity: contentOpacity,
-                transform: [{ translateY: contentShift }],
-              }}
+          <View style={{ flex: 1 }}>
+            <Animated.ScrollView
+              style={styles.scrollView}
+              scrollEventThrottle={16}
+              onScroll={scrollHandler}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.scrollContent}
+              bounces={false}
+              overScrollMode="never"
             >
-              {renderStats()}
-              {renderActions()}
-              {renderTabs()}
-              {renderContent()}
-            </Animated.View>
-          </Animated.ScrollView>
+              {renderHero()}
+              <Animated.View style={contentStyle}>
+                {renderStats()}
+                {renderActions()}
+                {renderTabs()}
+                {renderContent()}
+              </Animated.View>
+            </Animated.ScrollView>
+          </View>
 
-          {renderExpandedCard()}
-        </View>
-
-        <Modal
-          visible={modalVisible}
-          transparent
-          onRequestClose={() => setModalVisible(false)}
-        >
-          <View style={StyleSheet.absoluteFill}>
-            <BlurView
-              style={StyleSheet.absoluteFill}
-              blurType="dark"
-              blurAmount={20}
-              pointerEvents="none"
-            />
-            <TouchableOpacity
-              style={StyleSheet.absoluteFill}
-              activeOpacity={1}
-              onPress={() => setModalVisible(false)}
-            />
-            {selectedMedia && (
-              <Image
-                source={{ uri: selectedMedia }}
-                style={styles.modalImage}
-                resizeMode="contain"
+          {/* Просмотр медиа */}
+          <Modal
+            visible={modalVisible}
+            transparent
+            onRequestClose={() => setModalVisible(false)}
+          >
+            <View style={StyleSheet.absoluteFill}>
+              <BlurView
+                style={StyleSheet.absoluteFill}
+                blurType="dark"
+                blurAmount={20}
                 pointerEvents="none"
               />
-            )}
-            <TouchableOpacity
-              style={styles.modalClose}
-              onPress={() => setModalVisible(false)}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-            >
-              <Ionicons name="close" size={26} color="#ffffff" />
-            </TouchableOpacity>
-          </View>
-        </Modal>
-
-        <AvatarViewer
-          visible={avatarViewerVisible}
-          avatars={avatarUrls.map((uri) => ({ uri, name: headerInfo.name }))}
-          initialIndex={avatarViewerIndex}
-          onClose={() => setAvatarViewerVisible(false)}
-        />
-      </SafeAreaView>
-    </Modal>
-  );
-}
-
-function AvatarViewer({
-  visible,
-  avatars,
-  initialIndex,
-  onClose,
-}: {
-  visible: boolean;
-  avatars: { uri: string | null; name: string }[];
-  initialIndex: number;
-  onClose: () => void;
-}) {
-  const [index, setIndex] = useState(initialIndex);
-  const translateX = useRef(new Animated.Value(0)).current;
-  const opacity = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    if (visible) {
-      setIndex(initialIndex);
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 220,
-        useNativeDriver: true,
-      }).start();
-    }
-  }, [visible, initialIndex, opacity]);
-
-  const close = () => {
-    Animated.timing(opacity, {
-      toValue: 0,
-      duration: 180,
-      useNativeDriver: true,
-    }).start(() => onClose());
-  };
-
-  const goTo = (dir: 1 | -1) => {
-    const next = index + dir;
-    if (next < 0 || next >= avatars.length) return;
-    Animated.timing(translateX, {
-      toValue: -dir * SCREEN_WIDTH,
-      duration: 200,
-      useNativeDriver: true,
-    }).start(() => {
-      setIndex(next);
-      translateX.setValue(dir * SCREEN_WIDTH);
-      Animated.spring(translateX, {
-        toValue: 0,
-        useNativeDriver: true,
-        speed: 20,
-        bounciness: 4,
-      }).start();
-    });
-  };
-
-  const pan = useRef(
-    PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) =>
-        Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy),
-      onPanResponderMove: (_, g) => translateX.setValue(g.dx),
-      onPanResponderRelease: (_, g) => {
-        if (Math.abs(g.dx) > SCREEN_WIDTH * 0.25) {
-          goTo(g.dx < 0 ? 1 : -1);
-        } else {
-          Animated.spring(translateX, {
-            toValue: 0,
-            useNativeDriver: true,
-            speed: 20,
-          }).start();
-        }
-      },
-    })
-  ).current;
-
-  if (!visible) return null;
-
-  const cur = avatars[index];
-  if (!cur) return null;
-
-  return (
-    <Animated.View style={[StyleSheet.absoluteFill, { opacity }]}>
-      <BlurView style={StyleSheet.absoluteFill} blurType="dark" blurAmount={30} />
-      <TouchableOpacity style={StyleSheet.absoluteFill} onPress={close} activeOpacity={1}>
-        <View style={styles.avatarViewerCenter}>
-          <Animated.View
-            {...pan.panHandlers}
-            style={{ transform: [{ translateX }], alignItems: 'center' }}
-          >
-            <Image
-              source={{ uri: cur.uri! }}
-              style={styles.avatarViewerImage}
-              resizeMode="contain"
-            />
-            <Text style={styles.avatarViewerName}>{cur.name}</Text>
-          </Animated.View>
-        </View>
-
-        {avatars.length > 1 && (
-          <>
-            <TouchableOpacity
-              style={[styles.avatarViewerNav, { left: 12 }]}
-              onPress={() => goTo(-1)}
-              disabled={index === 0}
-            >
-              <Ionicons name="chevron-back" size={28} color="#fff" />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.avatarViewerNav, { right: 12 }]}
-              onPress={() => goTo(1)}
-              disabled={index === avatars.length - 1}
-            >
-              <Ionicons name="chevron-forward" size={28} color="#fff" />
-            </TouchableOpacity>
-            <View style={styles.avatarViewerDots}>
-              {avatars.map((_, i) => (
-                <View
-                  key={i}
-                  style={[
-                    styles.avatarViewerDot,
-                    i === index && styles.avatarViewerDotActive,
-                  ]}
-                />
-              ))}
+              <TouchableOpacity
+                style={StyleSheet.absoluteFill}
+                activeOpacity={1}
+                onPress={() => setModalVisible(false)}
+              />
+              {selectedMedia && (
+                <View style={styles.modalImage} pointerEvents="none">
+                  <Image
+                    source={{ uri: selectedMedia }}
+                    style={{ width: '100%', height: '100%', borderRadius: 16 }}
+                    resizeMode="contain"
+                  />
+                </View>
+              )}
+              <TouchableOpacity
+                style={styles.modalClose}
+                onPress={() => setModalVisible(false)}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              >
+                <Ionicons name="close" size={26} color="#ffffff" />
+              </TouchableOpacity>
             </View>
-          </>
-        )}
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.avatarViewerClose} onPress={close}>
-        <Ionicons name="close" size={26} color="#fff" />
-      </TouchableOpacity>
-    </Animated.View>
+          </Modal>
+
+          {/* Вложенный профиль выбранного участника */}
+          {activeSelectedUser && (
+            <ChatInfoFormation
+              visible={!!activeSelectedUser}
+              type="personal_chat"
+              community={activeSelectedUser}
+              otherUser={activeSelectedUser}
+              isInteractUsers={false}
+              onClose={() => handleSelectUser(null)}
+              onGoToChat={
+                onGoToChat
+                  ? () => {
+                      handleSelectUser(null);
+                      onGoToChat();
+                    }
+                  : undefined
+              }
+            />
+          )}
+        </View>
+      </GestureHandlerRootView>
+    </Modal>
   );
 }
 
@@ -1163,7 +1085,7 @@ function ActionButton({
   onPress?: () => void;
   variant?: 'default' | 'danger' | 'primary';
 }) {
-  const scale = useRef(new Animated.Value(1)).current;
+  const scale = useSharedValue(1);
   const tone =
     variant === 'danger'
       ? { bg: 'rgba(229,72,77,0.12)', border: 'rgba(229,72,77,0.3)', fg: '#e5484d' }
@@ -1171,22 +1093,23 @@ function ActionButton({
       ? { bg: 'rgba(194,165,33,0.12)', border: 'rgba(194,165,33,0.3)', fg: '#c2a521' }
       : { bg: '#1b2029', border: 'rgba(255,255,255,0.08)', fg: '#ffffff' };
 
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.value }],
+  }));
+
   return (
     <TouchableOpacity
       activeOpacity={0.85}
-      onPressIn={() =>
-        Animated.spring(scale, { toValue: 0.92, useNativeDriver: true, speed: 50 }).start()
-      }
-      onPressOut={() =>
-        Animated.spring(scale, { toValue: 1, useNativeDriver: true, speed: 50 }).start()
-      }
+      onPressIn={() => (scale.value = withSpring(0.92, { damping: 15, stiffness: 300 }))}
+      onPressOut={() => (scale.value = withSpring(1, { damping: 15, stiffness: 300 }))}
       onPress={onPress}
       style={styles.actionItem}
     >
       <Animated.View
         style={[
           styles.actionIcon,
-          { backgroundColor: tone.bg, borderColor: tone.border, transform: [{ scale }] },
+          { backgroundColor: tone.bg, borderColor: tone.border },
+          animatedStyle,
         ]}
       >
         <Ionicons name={icon} size={20} color={tone.fg} />
@@ -1195,7 +1118,6 @@ function ActionButton({
     </TouchableOpacity>
   );
 }
-
 const CARD_PADDING = 20;
 const MEDIA_GAP = 8;
 const MEDIA_COLS = 3;
@@ -1207,50 +1129,43 @@ const styles = StyleSheet.create({
   scrollView: { flex: 1 },
   scrollContent: { paddingHorizontal: 16, paddingBottom: 40 },
 
-  expandedCardWrap: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-    paddingTop: 80,
-    zIndex: 10,
-  },
+  // Картинка, замещающая hero
   expandedCard: {
+    position: 'absolute',
     overflow: 'hidden',
     backgroundColor: '#14181f',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    zIndex: 20,
   },
-  expandedCardImage: {
-    width: '100%',
-    height: '100%',
-  },
-  expandedCardSlide: {
-    width: EXPANDED_CARD_SIZE,
-    height: EXPANDED_CARD_SIZE,
-  },
-  expandedDotsRow: {
+  collapseAvatarBtn: {
     position: 'absolute',
-    bottom: 24,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
+    top: 12,
+    right: 12,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(20, 24, 31, 0.65)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+    zIndex: 25,
   },
-  expandedDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+  tgStoriesBars: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    top: 10,
+    flexDirection: 'row',
+    gap: 4,
+    zIndex: 15,
+  },
+  tgStoryBar: {
+    flex: 1,
+    height: 2.5,
+    borderRadius: 2,
     backgroundColor: 'rgba(255,255,255,0.35)',
   },
-  expandedDotActive: {
-    backgroundColor: '#ffffff',
-    width: 18,
-  },
+  tgStoryBarActive: { backgroundColor: '#ffffff' },
 
   topBar: {
     flexDirection: 'row',
@@ -1259,7 +1174,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingBottom: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    zIndex: 2,
+    zIndex: 40,
+    position: 'relative',
   },
   topBarCenter: {
     flex: 1,
@@ -1286,7 +1202,15 @@ const styles = StyleSheet.create({
   },
   iconBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
 
-  hero: { alignItems: 'center', paddingVertical: 24 },
+  hero: {
+    alignItems: 'center',
+    paddingVertical: 24,
+    position: 'relative',
+    overflow: 'hidden',
+    borderRadius: 20,
+  },
+  heroAvatarWrap: { alignItems: 'center' },
+  heroTextBlock: { alignItems: 'center', zIndex: 30 },
   avatarWrap: {
     width: AVATAR_RING,
     height: AVATAR_RING,
@@ -1300,6 +1224,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#14181f',
+    borderRadius: AVATAR_RING / 2,
   },
   avatarInner: {
     width: AVATAR_SIZE,
@@ -1308,6 +1233,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#1b2029',
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: AVATAR_SIZE / 2,
   },
   avatarImage: { width: '100%', height: '100%', resizeMode: 'cover' },
   avatarInitial: { color: '#ffffff', fontSize: 44, fontWeight: '700' },
@@ -1321,19 +1247,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#4ecdc4',
     borderWidth: 3,
     borderColor: '#0a0c10',
-  },
-  heroAction: {
-    position: 'absolute',
-    bottom: -4,
-    right: -4,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#232936',
-    borderWidth: 1,
-    borderColor: 'rgba(194,165,33,0.3)',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   heroName: {
     fontSize: 26,
@@ -1387,12 +1300,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  actionLabel: {
-    fontSize: 11,
-    color: '#8b8f9c',
-    fontWeight: '600',
-    letterSpacing: 0.4,
-  },
+  actionLabel: { fontSize: 11, color: '#8b8f9c', fontWeight: '600', letterSpacing: 0.4 },
 
   tabsWrap: { marginBottom: 12 },
   tabsRow: { flexDirection: 'row' },
@@ -1454,7 +1362,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   memberAvatar: { width: 44, height: 44, borderRadius: 22, marginRight: 12 },
-  memberAvatarPlaceholder: { backgroundColor: '#1b2029', justifyContent: 'center', alignItems: 'center' },
+  memberAvatarPlaceholder: {
+    backgroundColor: '#1b2029',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
   memberAvatarText: { color: '#ffffff', fontSize: 18, fontWeight: '600' },
   memberInfo: { flex: 1 },
   memberNameRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
@@ -1478,10 +1390,7 @@ const styles = StyleSheet.create({
   adminBadgeText: { color: '#0a0c10', fontSize: 10, fontWeight: '700' },
   onlineIndicator: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#4ecdc4' },
 
-  mediaGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-  },
+  mediaGrid: { flexDirection: 'row', flexWrap: 'wrap' },
   mediaItem: {
     width: MEDIA_ITEM_WIDTH,
     aspectRatio: 1,
@@ -1545,12 +1454,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginRight: 12,
   },
-  infoLabel: {
-    fontSize: 11,
-    color: '#8b8f9c',
-    letterSpacing: 1,
-    textTransform: 'uppercase',
-  },
+  infoLabel: { fontSize: 11, color: '#8b8f9c', letterSpacing: 1, textTransform: 'uppercase' },
   infoValue: { fontSize: 15, color: '#ffffff', fontWeight: '500', marginTop: 2 },
   privateBox: {
     flexDirection: 'row',
@@ -1588,67 +1492,6 @@ const styles = StyleSheet.create({
     height: SCREEN_HEIGHT * 0.7,
     borderRadius: 16,
   },
-
-  avatarViewerCenter: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarViewerImage: {
-    width: SCREEN_WIDTH * 0.8,
-    height: SCREEN_WIDTH * 0.8,
-    borderRadius: 24,
-  },
-  avatarViewerName: {
-    marginTop: 16,
-    color: '#ffffff',
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  avatarViewerNav: {
-    position: 'absolute',
-    top: '50%',
-    marginTop: -24,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: 'rgba(35,41,54,0.85)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 2,
-  },
-  avatarViewerDots: {
-    position: 'absolute',
-    bottom: 80,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  avatarViewerDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: 'rgba(255,255,255,0.3)',
-  },
-  avatarViewerDotActive: { backgroundColor: '#c2a521', width: 18 },
-  avatarViewerClose: {
-    position: 'absolute',
-    top: 40,
-    right: 20,
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: '#232936',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
   emptyState: { padding: 40, alignItems: 'center', justifyContent: 'center' },
   emptyStateText: {
     color: '#8b8f9c',

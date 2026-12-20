@@ -351,7 +351,7 @@ function EmojiPicker({
                         onPress={() => {
                             setActiveTab("stickers");
                             if (userStickerPacks.length === 0) {
-                                console.log("Запрос паков стикеров с сервера");
+                                
                             }
                         }}
                         activeOpacity={0.7}

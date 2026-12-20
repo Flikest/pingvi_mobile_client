@@ -1,5 +1,6 @@
 import { baseMessengerUrl } from "@/constants/baseurls";
 import { Channel, ChannelMember, CreateChannelRequest, DeleteChannelRequest, KickChannelMemberRequest, UpdateChannelRequest } from "@/dto/channels";
+import { StartСommunitiesData } from "@/dto/chats";
 import { apiFetch } from "@/utils/seed/apiClient";
 import { formirateHeader } from "@/utils/seed/formirateHeaders";
 import { refreshTokens } from "./sso";
@@ -73,7 +74,7 @@ export async function leaveFromChannel(channelId: string) {
 export async function getChannels(user_id: string) {
     const { headers } = await formirateHeader("application/json")
 
-    const response = await apiFetch(baseMessengerUrl + `channels/${user_id}`,{
+    const response = await apiFetch(baseMessengerUrl + `all/channels/${user_id}`,{
         method: "GET",
         headers,
     })
@@ -88,24 +89,75 @@ export async function getChannels(user_id: string) {
 
 export async function GetChannelMembers(channelId: string) {
     const { headers } = await formirateHeader("application/json")
-
+    
     const response = await apiFetch(baseMessengerUrl + `channels/member/all/${channelId}`, {
+        method: "GET",
+        headers,
+    })
+    
+    if (response.status === 401) {
+        await refreshTokens()
+        return await GetChannelMembers(channelId)
+    }
+    
+    return await response.json() as ChannelMember[]
+}
+
+export async function updateChannelMember(body: ChannelMember) {
+    const { headers } = await formirateHeader("application/json")
+    
+    const response = await apiFetch(baseMessengerUrl + `channels/member`, {
+        method: "PUT",
+        headers,
+        body: JSON.stringify(body)
+    })
+
+    if (response.status === 401) {
+        await refreshTokens()
+        return await updateChannelMember(body)
+    }
+
+    return await response.json() as ChannelMember
+}
+
+export async function getChannelSnapshotById(channelId: string ) {
+    const { headers } = await formirateHeader("application/json")
+    
+    const response = await apiFetch(baseMessengerUrl + `channels/snapshot/${channelId}`, {
         method: "GET",
         headers,
     })
 
     if (response.status === 401) {
         await refreshTokens()
-        return await GetChannelMembers(channelId)
+        return await getChannelSnapshotById(channelId)
     }
 
-    return await response.json() as ChannelMember[]
+
+    return await response.json() as StartСommunitiesData
+}
+
+export async function getChannelById(channelId: string) {
+    const { headers } = await formirateHeader("application/json")
+    
+    const response = await apiFetch(baseMessengerUrl + `channels/${channelId}`, {
+        method: "GET",
+        headers,
+    })
+
+    if (response.status === 401) {
+        await refreshTokens()
+        return await getChannelById(channelId)
+    }
+
+
+    return await response.json() as Channel
 }
 
 export async function updateChannels(body: UpdateChannelRequest) {
     const { headers } = await formirateHeader("application/json")
 
-    const response = await apiFetch(baseMessengerUrl + `channels/update`, {
+    const response = await apiFetch(baseMessengerUrl + `channels/`, {
         method: "PUT",
         headers,
         body: JSON.stringify(body)

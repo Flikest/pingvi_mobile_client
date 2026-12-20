@@ -17,7 +17,6 @@ export function Trade() {
                     style={styles.operationContainer}
                     activeOpacity={0.5}
                     onPress={() => {
-                        console.log("Swap button pressed");
                         setSwapVisible(true);
                     }}
                 >

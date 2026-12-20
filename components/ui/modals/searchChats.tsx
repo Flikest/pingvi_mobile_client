@@ -1,427 +1,449 @@
-import { Ionicons } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import dayjs from 'dayjs';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-    ActivityIndicator,
-    Image,
-    Modal,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View
+  ActivityIndicator,
+  Image,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import { SearchedChat } from '../../../dto/chats';
-
-/**
- * SearchChatsModal - окно поиска чата, открывается по нажатию на input
- * поиска на главной (CommunitiesList).
- *
- * Пока в поиске пусто - показывается история: последние 5 чатов
- * (передаются через recentChats).
- * Как только пользователь начал писать и перестал (debounce) - подгружаются
- * чаты с сервера (заглушка searchChats).
- *
- * TODO: когда бэкенд будет готов, заменить заглушку searchChats на реальный
- * вызов к api. Сервер будет возвращать массив вида:
- * [{ type, id, name, avatar, last_seen, unread_count? }]
- */
+import { SearchCommunities } from '../../../api/chats'; // поправьте путь до файла с SearchCommunities
+import { SearchedChat, StartСommunitiesData } from '../../../dto/chats';
 
 interface SearchChatsModalProps {
-    visible: boolean;
-    onClose: () => void;
-    /** Последние чаты - показываются в истории, пока поиск пуст. */
-    recentChats: SearchedChat[];
-    /** Вызывается при выборе чата из истории или результатов поиска. */
-    onSelectChat?: (chat: SearchedChat) => void;
+  visible: boolean;
+  onClose: () => void;
+  /** Последние чаты — показываются в истории, пока поиск пуст. */
+  recentChats: SearchedChat[];
+  /** Вызывается при выборе чата из истории или результатов поиска. */
+  onSelectChat?: (chat: SearchedChat) => void;
+  /** Отступ сверху, чтобы инпут модалки лёг ровно поверх инпута из CommunitiesList (по умолчанию 8). */
+  topOffset?: number;
 }
 
-/** Debounce: сколько ждём, пока пользователь перестанет печатать. */
 const SEARCH_DEBOUNCE_MS = 400;
-
-/** Сколько последних чатов показывать в истории. */
+const MIN_QUERY_LENGTH = 2;
 const HISTORY_LIMIT = 5;
 
-// TODO: заменить на вызов к api. Сервер будет возвращать массив вида:
-// [{ type, id, name, avatar, last_seen, unread_count? }]
-const mockSearchChats: SearchedChat[] = [
-    {
-        type: 'personal_chat',
-        id: 'personal_1',
-        name: 'Alex Smith',
-        avatar: 'https://i.pinimg.com/564x/bc/a6/22/bca6227c346551d9cb63a33ac9297598.jpg',
-        last_seen: dayjs().subtract(10, 'minute').toISOString(),
-        unread_count: 2,
-    },
-    {
-        type: 'group',
-        id: 'group_1',
-        name: 'React Native Devs',
-        avatar: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQl6sKKgDMxhl6pf2f40lCf05Barkc8jdTFow&s',
-        last_seen: dayjs().subtract(1, 'hour').toISOString(),
-        unread_count: 15,
-    },
-    {
-        type: 'channel',
-        id: 'channel_1',
-        name: 'Crypto News',
-        avatar: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTeZ6sotuH23oMFpEPNNhywpL1Mi2v4fvS9ZQ&s',
-        last_seen: dayjs().subtract(3, 'hour').toISOString(),
-    },
-    {
-        type: 'personal_chat',
-        id: 'personal_2',
-        name: 'Maria Johnson',
-        avatar: null,
-        last_seen: dayjs().subtract(1, 'day').toISOString(),
-    },
-    {
-        type: 'group',
-        id: 'group_2',
-        name: 'Gaming Community',
-        avatar: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRyhkaLF7MZtpBppDmKWLjMuYvX39KPPJVGyw&s',
-        last_seen: dayjs().subtract(2, 'day').toISOString(),
-        unread_count: 1,
-    },
-    {
-        type: 'personal_chat',
-        id: 'personal_4',
-        name: 'Daniel Cooper',
-        avatar: null,
-        last_seen: dayjs().subtract(4, 'hour').toISOString(),
-        unread_count: 3,
-    },
-    {
-        type: 'channel',
-        id: 'channel_2',
-        name: 'Stock Market Daily',
-        avatar: 'https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS_hkWMCbaE_m72r2zEd7wjFUJWDo7Iuj7-YQ&s',
-        last_seen: dayjs().subtract(6, 'hour').toISOString(),
-    },
-];
+function resolveAvatarUri(rawAvatar: unknown): string | null {
+  if (typeof rawAvatar === 'string' && rawAvatar.startsWith('http')) {
+    return rawAvatar;
+  }
+  if (Array.isArray(rawAvatar)) {
+    const valid = rawAvatar.find(
+      (item): item is string => typeof item === 'string' && item.startsWith('http')
+    );
+    return valid ?? null;
+  }
+  return null;
+}
 
-/**
- * Заглушка запроса поиска к серверу: фильтрует mock-данные по имени чата
- * и имитирует сетевую задержку.
- */
-const searchChats = (query: string): Promise<SearchedChat[]> =>
-    new Promise((resolve) => {
-        setTimeout(() => {
-            const normalized = query.trim().toLowerCase();
-            resolve(
-                mockSearchChats.filter((chat) =>
-                    chat.name.toLowerCase().includes(normalized)
-                )
-            );
-        }, 500);
-    });
+function mapServerItemToSearchedChat(
+  item: StartСommunitiesData,
+  recentMap: Map<string, SearchedChat>
+): SearchedChat | null {
+  const raw = item.communities as any;
+  if (!raw?.id) return null;
 
-/** Относительное время последней активности: 12:30 / Monday / 01.01.2026. */
-const formatLastSeen = (dateString: string) => {
-    const date = dayjs(dateString);
-    const now = dayjs();
+  const existing = recentMap.get(raw.id);
 
-    if (date.isSame(now, 'day')) {
-        return date.format('HH:mm');
-    } else if (date.isSame(now, 'week')) {
-        return date.format('dddd');
-    }
-    return date.format('DD.MM.YYYY');
+  const avatar =
+    resolveAvatarUri(raw.avatar) ??
+    resolveAvatarUri(raw.avatar_urls) ??
+    resolveAvatarUri(existing?.avatar);
+
+  return {
+    type: item.type as SearchedChat['type'],
+    id: raw.id,
+    name: raw.name ?? 'Unknown',
+    avatar,
+    last_seen: existing?.last_seen ?? '',
+    unread_count: existing?.unread_count ?? item.unread_messages ?? 0,
+  };
+}
+
+const formatSubtitle = (chat: SearchedChat) => {
+  if (!chat.last_seen) {
+    if (chat.type === 'personal_chat' || (chat.type as string) === 'user') return 'User';
+    if (chat.type === 'channel') return 'Channel';
+    if (chat.type === 'group') return 'Group';
+    return '';
+  }
+
+  const date = dayjs(chat.last_seen);
+  if (!date.isValid()) return '';
+
+  const now = dayjs();
+  if (date.isSame(now, 'day')) {
+    return date.format('HH:mm');
+  } else if (date.isSame(now, 'week')) {
+    return date.format('dddd');
+  }
+  return date.format('DD.MM.YYYY');
 };
 
+export function SearchChatsModal({
+  visible,
+  onClose,
+  recentChats,
+  onSelectChat,
+  topOffset = 8,
+}: SearchChatsModalProps) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [results, setResults] = useState<SearchedChat[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
 
-export function SearchChatsModal({ visible, onClose, recentChats, onSelectChat }: SearchChatsModalProps) {
-    const [searchQuery, setSearchQuery] = useState('');
-    const [results, setResults] = useState<SearchedChat[]>([]);
-    const [isLoading, setIsLoading] = useState(false);
+  const recentById = useMemo(() => {
+    const map = new Map<string, SearchedChat>();
+    for (const chat of recentChats) {
+      map.set(chat.id, chat);
+    }
+    return map;
+  }, [recentChats]);
 
-    // Последние 5 чатов для истории, пока поиск пуст
-    const recent = useMemo(
-        () =>
-            [...recentChats]
-                .sort((a, b) => dayjs(b.last_seen).valueOf() - dayjs(a.last_seen).valueOf())
-                .slice(0, HISTORY_LIMIT),
-        [recentChats]
-    );
+  const recent = useMemo(
+    () =>
+      [...recentChats]
+        .sort((a, b) => dayjs(b.last_seen).valueOf() - dayjs(a.last_seen).valueOf())
+        .slice(0, HISTORY_LIMIT),
+    [recentChats]
+  );
 
-    // Сброс состояния при каждом открытии модалки
-    useEffect(() => {
-        if (visible) {
-            setSearchQuery('');
-            setResults([]);
-            setIsLoading(false);
+  useEffect(() => {
+    if (visible) {
+      setSearchQuery('');
+      setResults([]);
+      setIsLoading(false);
+    }
+  }, [visible]);
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+
+    if (trimmed.length === 0 || trimmed.length < MIN_QUERY_LENGTH) {
+      setResults([]);
+      setIsLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setIsLoading(true);
+      try {
+        const serverData = await SearchCommunities(trimmed, controller.signal);
+        if (controller.signal.aborted) return;
+
+        const mapped = serverData
+          .map((item) => mapServerItemToSearchedChat(item, recentById))
+          .filter((item): item is SearchedChat => item !== null);
+        setResults(mapped);
+      } catch (err: any) {
+        if (err?.name !== 'AbortError' && !controller.signal.aborted) {
+          setResults([]);
         }
-    }, [visible]);
-
-    // Debounce: как только пользователь начал писать и перестал - грузим чаты
-    useEffect(() => {
-        const query = searchQuery.trim();
-
-        if (query.length === 0) {
-            setResults([]);
-            setIsLoading(false);
-            return;
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
         }
+      }
+    }, SEARCH_DEBOUNCE_MS);
 
-        setIsLoading(true);
-        const timer = setTimeout(async () => {
-            const found = await searchChats(query);
-            setResults(found);
-            setIsLoading(false);
-        }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery, recentById]);
 
-        return () => clearTimeout(timer);
-    }, [searchQuery]);
+  const handleSelectChat = useCallback(
+    (chat: SearchedChat) => {
+      onSelectChat?.(chat);
+      onClose();
+    },
+    [onSelectChat, onClose]
+  );
+  const trimmedQuery = searchQuery.trim();
+  const isSearching = trimmedQuery.length > 0;
 
-    const handleSelectChat = useCallback(
-        (chat: SearchedChat) => {
-            onSelectChat?.(chat);
-            onClose();
-        },
-        [onSelectChat, onClose]
-    );
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      {/* Тап мимо карточки в любую пустую область экрана закрывает модалку */}
+      <Pressable style={styles.backdrop} onPress={onClose}>
+        <Pressable style={[styles.card, { marginTop: topOffset }]} onPress={() => {}}>
+          {/* Инпут повторяет геометрию searchInputWrapper из CommunitiesList */}
+          <View style={[styles.searchContainer, isSearching && styles.searchContainerActive]}>
+            <Feather
+              name="search"
+              size={18}
+              color={isSearching ? '#4ecdc4' : '#6b7280'}
+              style={styles.searchIcon}
+            />
+            <TextInput
+              style={styles.searchInput}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search communities..."
+              placeholderTextColor="#6b7280"
+              autoCorrect={false}
+              autoFocus
+            />
+            {searchQuery.length > 0 && (
+              <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={8}>
+                <Feather name="x" size={16} color="#6b7280" />
+              </TouchableOpacity>
+            )}
+          </View>
 
-    const isSearching = searchQuery.trim().length > 0;
+          <View style={styles.divider} />
 
-    return (
-        <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-            {/* Фон: тап вне карточки - закрывает модалку */}
-            <Pressable style={styles.backdrop} onPress={onClose}>
-                {/* Карточка: перехватывает тапы, чтобы модалка не закрывалась */}
-                <Pressable style={styles.card} onPress={() => {}}>
-                    <View style={styles.searchContainer}>
-                        <Ionicons name="search-outline" size={18} color="#9096a6" />
-                        <TextInput
-                            style={styles.searchInput}
-                            value={searchQuery}
-                            onChangeText={setSearchQuery}
-                            placeholder="search chats"
-                            placeholderTextColor="#474f66"
-                            autoCorrect={false}
-                            autoFocus
-                        />
-                        {searchQuery.length > 0 && (
-                            <TouchableOpacity onPress={() => setSearchQuery('')} hitSlop={6}>
-                                <Ionicons name="close-circle" size={18} color="#474f66" />
-                            </TouchableOpacity>
-                        )}
-                    </View>
-
-
-                    <ScrollView
-                        style={styles.listWrapper}
-                        contentContainerStyle={styles.listContent}
-                        keyboardShouldPersistTaps="handled"
-                        showsVerticalScrollIndicator={false}
-                    >
-                        {isLoading ? (
-                            <View style={styles.stateContainer}>
-                                <ActivityIndicator size="small" color="#4ecdc4" />
-                                <Text style={styles.stateText}>searching...</Text>
-                            </View>
-                        ) : isSearching ? (
-                            results.length === 0 ? (
-                                <View style={styles.stateContainer}>
-                                    <Text style={styles.stateText}>nothing found</Text>
-                                </View>
-                            ) : (
-                                <View style={styles.group}>
-                                    <Text style={styles.groupTitle}>results</Text>
-                                    {results.map((chat) => (
-                                        <ChatRow key={`${chat.type}-${chat.id}`} chat={chat} onPress={() => handleSelectChat(chat)} />
-                                    ))}
-                                </View>
-                            )
-                        ) : (
-                            <View style={styles.group}>
-                                <Text style={styles.groupTitle}>recent chats</Text>
-                                {recent.map((chat) => (
-                                    <ChatRow key={`${chat.type}-${chat.id}`} chat={chat} onPress={() => handleSelectChat(chat)} />
-                                ))}
-                            </View>
-                        )}
-                    </ScrollView>
-                </Pressable>
-            </Pressable>
-        </Modal>
-    );
+          <ScrollView
+            style={styles.listWrapper}
+            contentContainerStyle={styles.listContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {isLoading ? (
+              <View style={styles.stateContainer}>
+                <ActivityIndicator size="small" color="#4ecdc4" />
+                <Text style={styles.stateText}>Searching...</Text>
+              </View>
+            ) : isSearching ? (
+              trimmedQuery.length < MIN_QUERY_LENGTH ? (
+                <View style={styles.stateContainer}>
+                  <Text style={styles.stateText}>Type at least 2 characters</Text>
+                </View>
+              ) : results.length === 0 ? (
+                <View style={styles.stateContainer}>
+                  <Text style={styles.stateText}>Nothing found</Text>
+                </View>
+              ) : (
+                <View style={styles.group}>
+                  <Text style={styles.groupTitle}>Results</Text>
+                  {results.map((chat) => (
+                    <ChatRow
+                      key={`${chat.type}-${chat.id}`}
+                      chat={chat}
+                      onPress={() => handleSelectChat(chat)}
+                    />
+                  ))}
+                </View>
+              )
+            ) : (
+              <View style={styles.group}>
+                <Text style={styles.groupTitle}>Recent chats</Text>
+                {recent.length === 0 ? (
+                  <View style={styles.stateContainer}>
+                    <Text style={styles.stateText}>No recent chats</Text>
+                  </View>
+                ) : (
+                  recent.map((chat) => (
+                    <ChatRow
+                      key={`${chat.type}-${chat.id}`}
+                      chat={chat}
+                      onPress={() => handleSelectChat(chat)}
+                    />
+                  ))
+                )}
+              </View>
+            )}
+          </ScrollView>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
 }
 
 function ChatRow(props: { chat: SearchedChat; onPress: () => void }) {
-    const { chat, onPress } = props;
+  const { chat, onPress } = props;
+  const isChannel = chat.type === 'channel';
+  const subtitle = formatSubtitle(chat);
+  const hasUnread = chat.unread_count !== undefined && chat.unread_count > 0;
+  const avatarUrl = resolveAvatarUri(chat.avatar);
 
-    return (
-        <TouchableOpacity style={styles.chatRow} activeOpacity={0.7} onPress={onPress}>
-            {chat.avatar ? (
-                <Image source={{ uri: chat.avatar }} style={styles.avatar} />
-            ) : (
-                <View style={styles.avatarPlaceholder}>
-                    <Text style={styles.avatarPlaceholderText}>
-                        {chat.name.charAt(0).toUpperCase()}
-                    </Text>
-                </View>
-            )}
+  return (
+    <TouchableOpacity style={styles.chatRow} activeOpacity={0.7} onPress={onPress}>
+      {avatarUrl ? (
+        <Image
+          source={{ uri: avatarUrl }}
+          style={isChannel ? styles.avatarSquare : styles.avatarCircle}
+        />
+      ) : (
+        <View style={isChannel ? styles.avatarPlaceholderSquare : styles.avatarPlaceholderCircle}>
+          <Text style={styles.avatarPlaceholderText}>
+            {(chat.name || '?').charAt(0).toUpperCase()}
+          </Text>
+        </View>
+      )}
+      <View style={styles.chatInfo}>
+        <Text style={styles.chatName} numberOfLines={1}>
+          {chat.name}
+        </Text>
+        {subtitle.length > 0 && <Text style={styles.chatSubtitle}>{subtitle}</Text>}
+      </View>
 
-            <View style={styles.chatInfo}>
-                <Text style={styles.chatName} numberOfLines={1}>
-                    {chat.name}
-                </Text>
-                <Text style={styles.chatLastSeen}>{formatLastSeen(chat.last_seen)}</Text>
-            </View>
-
-            {chat.unread_count !== undefined && chat.unread_count > 0 && (
-                <View style={styles.unreadBadge}>
-                    <Text style={styles.unreadBadgeText}>
-                        {chat.unread_count > 99 ? '99+' : chat.unread_count}
-                    </Text>
-                </View>
-            )}
-        </TouchableOpacity>
-    );
+      {hasUnread && (
+        <View style={styles.unreadBadge}>
+          <Text style={styles.unreadBadgeText}>
+            {chat.unread_count! > 99 ? '99+' : chat.unread_count}
+          </Text>
+        </View>
+      )}
+    </TouchableOpacity>
+  );
 }
-
-
 const styles = StyleSheet.create({
-    backdrop: {
-        flex: 1,
-        backgroundColor: 'rgba(0, 0, 0, 0.6)',
-        justifyContent: 'flex-start',
-    },
-
-    card: {
-        marginTop: 60,
-        marginHorizontal: 12,
-        maxHeight: '80%',
-        borderRadius: 20,
-        backgroundColor: '#14181f',
-        borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.08)',
-        paddingBottom: 8,
-    },
-
-    searchContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        margin: 12,
-        paddingHorizontal: 14,
-        paddingVertical: 10,
-        borderRadius: 14,
-        backgroundColor: 'rgba(255, 255, 255, 0.06)',
-        borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.08)',
-    },
-
-    searchInput: {
-        flex: 1,
-        marginHorizontal: 8,
-        color: '#ffffff',
-        fontFamily: 'MyCustomFont',
-        fontSize: 14,
-        padding: 0,
-    },
-
-    listWrapper: {
-        paddingHorizontal: 12,
-    },
-
-    listContent: {
-        paddingBottom: 12,
-    },
-
-    stateContainer: {
-        alignItems: 'center',
-        paddingTop: 40,
-        gap: 10,
-    },
-
-    stateText: {
-        color: '#8b8f9c',
-        fontFamily: 'MyCustomFont',
-        fontSize: 14,
-    },
-
-    group: {
-        marginBottom: 8,
-    },
-
-    groupTitle: {
-        color: '#8b8f9c',
-        fontFamily: 'MyCustomFont',
-        fontSize: 12,
-        textTransform: 'uppercase',
-        letterSpacing: 0.5,
-        marginBottom: 8,
-        paddingHorizontal: 4,
-    },
-
-    chatRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingVertical: 10,
-        paddingHorizontal: 4,
-        borderRadius: 14,
-    },
-
-    avatar: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        marginRight: 12,
-    },
-
-    avatarPlaceholder: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        backgroundColor: 'rgba(255, 255, 255, 0.06)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        marginRight: 12,
-        borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.08)',
-    },
-
-    avatarPlaceholderText: {
-        color: '#8b8f9c',
-        fontFamily: 'MyCustomFont',
-        fontSize: 18,
-    },
-
-    chatInfo: {
-        flex: 1,
-    },
-
-    chatName: {
-        color: '#ffffff',
-        fontFamily: 'MyCustomFont',
-        fontSize: 16,
-        letterSpacing: 0.3,
-    },
-
-    chatLastSeen: {
-        color: '#8b8f9c',
-        fontFamily: 'MyCustomFont',
-        fontSize: 12,
-        marginTop: 2,
-    },
-
-    unreadBadge: {
-        minWidth: 22,
-        height: 22,
-        borderRadius: 11,
-        backgroundColor: '#4ecdc4',
-        justifyContent: 'center',
-        alignItems: 'center',
-        paddingHorizontal: 6,
-    },
-
-    unreadBadgeText: {
-        color: '#0a0c10',
-        fontFamily: 'MyCustomFont',
-        fontSize: 11,
-        fontWeight: '700',
-    },
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    justifyContent: 'flex-start',
+  },
+  card: {
+    marginHorizontal: 16,
+    maxHeight: '55%',
+    borderRadius: 14,
+    backgroundColor: '#14181f',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    elevation: 8,
+  },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    height: 44,
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 14,
+  },
+  searchContainerActive: {
+    borderBottomColor: 'rgba(78, 205, 196, 0.3)',
+  },
+  searchIcon: {
+    marginRight: 10,
+  },
+  searchInput: {
+    flex: 1,
+    color: '#ffffff',
+    fontFamily: 'MyCustomFont',
+    fontSize: 15,
+    padding: 0,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+  },
+  listWrapper: {
+    paddingHorizontal: 12,
+  },
+  listContent: {
+    paddingTop: 10,
+    paddingBottom: 12,
+  },
+  stateContainer: {
+    alignItems: 'center',
+    paddingVertical: 28,
+    gap: 8,
+  },
+  stateText: {
+    color: '#6b7280',
+    fontFamily: 'MyCustomFont',
+    fontSize: 14,
+  },
+  group: {
+    marginBottom: 4,
+  },
+  groupTitle: {
+    color: '#6b7280',
+    fontFamily: 'MyCustomFont',
+    fontSize: 11,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 6,
+    paddingHorizontal: 4,
+  },
+  chatRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRadius: 12,
+  },
+  avatarCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    marginRight: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+  },
+  avatarPlaceholderCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#4ecdc4',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  avatarSquare: {
+    width: 42,
+    height: 42,
+    borderRadius: 10,
+    marginRight: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+  },
+  avatarPlaceholderSquare: {
+    width: 42,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: '#4ecdc4',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  avatarPlaceholderText: {
+    color: '#0a0c10',
+    fontFamily: 'MyCustomFont',
+    fontSize: 17,
+    fontWeight: '600',
+  },
+  chatInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  chatName: {
+    color: '#ffffff',
+    fontFamily: 'MyCustomFont',
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  chatSubtitle: {
+    color: '#8b8f9c',
+    fontFamily: 'MyCustomFont',
+    fontSize: 12,
+    marginTop: 2,
+  },
+  unreadBadge: {
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#4ecdc4',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 6,
+    marginLeft: 8,
+  },
+  unreadBadgeText: {
+    color: '#0a0c10',
+    fontFamily: 'MyCustomFont',
+    fontSize: 11,
+    fontWeight: '700',
+  },
 });
-

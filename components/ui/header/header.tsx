@@ -1,11 +1,15 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Link, usePathname } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { NavigationModal } from "../modals/NavigationModal";
 
-export function Header() {
+interface HeaderProps {
+    isSyncing?: boolean;
+}
+
+export function Header({ isSyncing = false }: HeaderProps) {
     const pathname = usePathname();
     const [modalVisible, setModalVisible] = useState(false);
     const insets = useSafeAreaInsets();
@@ -30,7 +34,16 @@ export function Header() {
                         </TouchableOpacity>
                     </Link>
 
-                    <View style={headerStyles.placeholder} />
+                    <View style={headerStyles.rightContainer}>
+                        {isSyncing && (
+                            <View style={headerStyles.syncBadge}>
+                                <ActivityIndicator size="small" color="#8e8e93" />
+                                <Text style={headerStyles.syncText}>
+                                    Synchronization...
+                                </Text>
+                            </View>
+                        )}
+                    </View>
                 </View>
             </View>
 
@@ -74,7 +87,22 @@ const headerStyles = StyleSheet.create({
         letterSpacing: 0.6,
     },
 
-    placeholder: {
+    rightContainer: {
         flex: 1,
+        flexDirection: 'row',
+        justifyContent: 'flex-end',
+        alignItems: 'center',
+    },
+
+    syncBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+    },
+
+    syncText: {
+        fontSize: 13,
+        fontFamily: 'MyCustomFont',
+        color: '#8e8e93',
     },
 });

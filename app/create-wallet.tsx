@@ -37,13 +37,10 @@ function CreateWallet() {
   const generateSeed = async () => {
     try {
       setIsLoading(true)
-      console.log("Generating seed phrase...")
       const seed = await generateSeedPhrase()
-      console.log("Seed phrase generated successfully")
       setMnemonic(seed)
       setCurrentStep(WalletStep.SEED_PHRASE)
     } catch (error) {
-      console.error("Error in generateSeed:", error)
       Alert.alert(
         "Error", 
         "Failed to generate seed phrase. Please try again.",
@@ -57,7 +54,6 @@ function CreateWallet() {
   const createWallet = async () => {
     try {
       setIsLoading(true)
-      console.log("Creating wallet from mnemonic...")
       
       const btcKeys = generateWalletBtcKeys(mnemonic)
       const envKeys = generateWalletEvmBnbKeys(mnemonic)
@@ -75,7 +71,6 @@ function CreateWallet() {
         throw new Error("Failed to save wallet to Keychain")
       }
       
-      console.log("Wallet created successfully:", keys.address)
       setCurrentStep(WalletStep.CREATE_WALLET)
     } catch (error) {
       console.error("Error in createWallet:", error)

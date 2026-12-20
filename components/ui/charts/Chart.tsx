@@ -258,7 +258,6 @@ const ChartComponent = (props: ChartProps) => {
         .onBegin(({ x, y }) => {
             if (toolBarInstrument === Tools.brush) {
                 const worldPos = screenToWorld(x, y);
-                console.log('🖌️ Start drawing at:', worldPos.x, worldPos.y);
                 startDrawing(worldPos.x, worldPos.y, toolBarInstrument);
             }
         })
@@ -271,7 +270,6 @@ const ChartComponent = (props: ChartProps) => {
         })
         .onEnd(() => {
             if (toolBarInstrument === Tools.brush) {
-                console.log('🖌️ End drawing');
                 const drawing = endDrawing(toolBarInstrument);
                 if (drawing) {
                     console.log('✅ Drawing completed:', drawing.coordinates.length, 'points');

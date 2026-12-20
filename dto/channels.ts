@@ -27,15 +27,15 @@ export type ChannelMember = {
     user_id: string
     is_bot: boolean
     is_muted: boolean
-    role_id: string
+    role_id: string | null
     nickname: string
     avatar: string
     joined_at: string
 }
 
 export type KickChannelMemberRequest = {
-    kickedMemberID: string 
-    channelID: string 
+    kicked_member_id: string 
+    channel_id: string 
 }
 
 export type DeleteChannelRequest = {

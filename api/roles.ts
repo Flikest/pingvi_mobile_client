@@ -1,8 +1,7 @@
 import { baseMessengerUrl } from "@/constants/baseurls";
-import { CreateRole, DeleteRole, UpdateRole } from "@/dto/roles";
+import { CreateRole, DeleteRole, Role, UpdateRole } from "@/dto/roles";
 import { apiFetch } from "@/utils/seed/apiClient";
 import { formirateHeader } from "@/utils/seed/formirateHeaders";
-import { Role } from "react-native";
 import { refreshTokens } from "./sso";
 
 export async function getPermissions(channel_id: string) {

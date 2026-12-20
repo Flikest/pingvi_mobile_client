@@ -1,24 +1,26 @@
+import { useChartIndicators } from "@/components/ui/state/chartIndicators";
+import { useTradingPairStore } from "@/store/useInvestChartValues";
 import { Entypo } from "@expo/vector-icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SvgUri } from "react-native-svg";
-import { DropdownIndicators } from "../components/ui/dropdown/DropdownIndicators";
-
+import { Indikators } from "../assets/svg/indicators";
 import { Settings } from "../assets/svg/settings";
 import { Chart } from "../components/ui/charts/Chart";
 import { OrderBookChart } from "../components/ui/charts/orderBookChart";
 import { ChartType, DropdownChartType } from "../components/ui/dropdown/DropdownChartType";
+import { DropdownIndicators } from "../components/ui/dropdown/DropdownIndicators";
 import { DropDownTimeFrame } from "../components/ui/dropdown/DropdownTimeFrame";
-import { ShareChartModal } from "../components/ui/modals/ShareChartModal";
+import { useAnchoredDropdown } from "../components/ui/dropdown/useAnchoredDropdown";
 import { ModalChartSettings } from "../components/ui/modals/chartSettings";
+import { ShareChartModal } from "../components/ui/modals/ShareChartModal";
+import { useExchangeWebSocket, WebSocketExchangeProvider } from "../context/WebScoketExchangeContext";
 import { CandleDataset } from "../dto/dto";
 import { useSettings } from "../hooks/useSettings";
 import { SharedChartPayload, useSharedChartStore } from "../store/useSharedChartStore";
-import { useTradingPairStore } from "../store/useTradingPairStore";
 import { useVisitbeChartSettingsModal } from "../store/useVisibleChartSettingsModal";
-import { generateMockData } from "../utils/mockData";
-
+import { generateHistoricalMockData, generateMockData } from "../utils/mockData";
 
 // Таймфрейм графика по умолчанию (совпадает с Chart: timeframe="1d").
 const CHART_TIMEFRAME = "1d";
@@ -31,6 +33,48 @@ const pluralizeChats = (count: number): string => {
     if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} чата`;
     return `${count} чатов`;
 };
+
+const IndicatorsButton = () => {
+    const indicators = useChartIndicators((state) => state.indicators);
+    const { anchorRef, handleFocus } = useAnchoredDropdown(200);
+
+    const activeCount = Object.values(indicators).filter(Boolean).length;
+
+    return (
+        <View
+            ref={anchorRef}
+            style={[styles.indicatorsButton, { width: 44 }]}
+            onLayout={handleFocus}
+        >
+            <Pressable
+                style={({ pressed }) => [
+                    styles.indicatorsButton,
+                    activeCount > 0 && styles.indicatorsButtonActive,
+                    pressed && styles.indicatorsButtonActive,
+                ]}
+                onPress={handleFocus}
+            >
+                <Indikators />
+                {activeCount > 0 && (
+                    <View
+                        style={{
+                            position: "absolute",
+                            right: -2,
+                            top: -2,
+                            width: 7,
+                            height: 7,
+                            borderRadius: 3.5,
+                            backgroundColor: "#2962FF",
+                        }}
+                    />
+                )}
+            </Pressable>
+
+            <DropdownIndicators />
+        </View>
+    );
+};
+
 
 const styles = StyleSheet.create({
     traidingPair: {
@@ -47,7 +91,7 @@ const styles = StyleSheet.create({
         backgroundColor: "#14181f",
         borderBottomStartRadius: 20,
         borderBottomEndRadius: 20,
-        paddingTop: 40
+        paddingTop: 20
     },
     settingsBar: {
         display: "flex",
@@ -90,7 +134,7 @@ const styles = StyleSheet.create({
     },
     tabsContainer: {
         flexDirection: "row",
-        alignItems: "center", 
+        alignItems: "center",
         paddingHorizontal: 16,
         paddingVertical: 4,
         backgroundColor: "#0a0c10",
@@ -162,19 +206,19 @@ const styles = StyleSheet.create({
         fontSize: 18
     },
     shareButton: {
+        backgroundColor: "#1e252f",
+        paddingHorizontal: 12,
         paddingVertical: 8,
         borderRadius: 10,
-        alignItems: "flex-start",
+        alignItems: "center",
         justifyContent: "center",
     },
-
     shareButtonText: {
         fontFamily: "MyCustomFont",
         fontSize: 13,
         fontWeight: "600",
         color: "#fff",
     },
-
     controls: {
         flexDirection: "row",
         alignItems: "center",
@@ -185,61 +229,66 @@ const styles = StyleSheet.create({
     },
 });
 
-const CoinPage = () => {
+const CoinPageContent = () => {
     const { width, height } = useWindowDimensions();
     const exchange = "Binance";
     const coinParagraph = "Bitcoin (BTC) is the first decentralized digital currency (cryptocurrency), created in 2009 by Satoshi Nakamoto, operating without a central bank or administrator. It uses blockchain technology to securely store transactions on an open ledger, enabling peer-to-peer payments without intermediaries, with a limited supply of 21 million coins.";
-    
-    const traidingPair = useTradingPairStore().tradingPair;
-    const base_quotes_currency = useTradingPairStore().traidingPairSvgUrls;
-    const setVisibleChartSettingsModal = useVisitbeChartSettingsModal().setModalVisible;
+
+    const traidingPair = useTradingPairStore((s) => s.tradingPair);
+    const base_quotes_currency = useTradingPairStore((s) => s.tradingPairSvgUrls);
+    const setVisibleChartSettingsModal = useVisitbeChartSettingsModal((s) => s.setModalVisible);
 
     const { settings } = useSettings();
+    const { subscribeToQuotes, unsubscribeFromQuotes, addListener } = useExchangeWebSocket();
 
     const [chartProvider, setChartProvider] = useState<string>("Chart");
     const [currentChartType, setCurrentChartType] = useState<ChartType>(ChartType.JAPANESE_CANDLES);
 
-    // Инициализируем данные один раз через useRef, чтобы избежать пересоздания
     const initialDataRef = useRef(generateMockData(60, 100));
     const [chartData, setChartData] = useState(initialDataRef.current);
-
-    // Фактические размеры области контента (вкладок). Order book строит свою
-    // высоту от этого замера, чтобы занимать весь экран, а не фиксированную 1/3.
     const [contentSize, setContentSize] = useState({ width: 0, height: 0 });
 
-    // Состояние модалки выбора чатов
     const [shareModalVisible, setShareModalVisible] = useState(false);
     const [sharePayload, setSharePayload] = useState<SharedChartPayload | null>(null);
-
-    // Уведомление об отправке без Alert
     const [shareNotice, setShareNotice] = useState<string | null>(null);
 
-    // Глобальный стор шеринга графиков (общий с ChatView).
     const shareToChats = useSharedChartStore((state) => state.shareToChats);
 
-    // Мемоизируем обработчики
+    // Подписка на живые котировки выбранной пары при открытии экрана
+    useEffect(() => {
+        if (!traidingPair) return;
+
+        const normalizedExchange = exchange.toLowerCase();
+        const normalizedSymbol = traidingPair.replace("/", "").toUpperCase();
+
+        subscribeToQuotes(normalizedExchange, normalizedSymbol, CHART_TIMEFRAME);
+
+        const removeListener = addListener((quotes) => {
+            if (quotes.instrument !== normalizedSymbol) return;
+            // TODO: здесь можно обновлять chartData свечами из quotes.data
+        });
+
+        return () => {
+            removeListener();
+            unsubscribeFromQuotes(normalizedExchange, normalizedSymbol, CHART_TIMEFRAME);
+        };
+    }, [traidingPair, exchange, subscribeToQuotes, unsubscribeFromQuotes, addListener]);
+
     const handleChartTypeChange = useCallback((type: ChartType) => {
         setCurrentChartType(type);
     }, []);
 
-    // Пользователь нажал «поделиться»: фиксируем график и открываем выбор чатов
     const handleShareChart = useCallback(() => {
-        const data = chartData;
-
-        if (data.length === 0) {
-            return;
-        }
+        if (chartData.length === 0) return;
 
         setSharePayload({
-            data,
+            data: chartData,
             chartType: currentChartType,
             symbol: traidingPair,
             timeframe: CHART_TIMEFRAME,
         });
         setShareModalVisible(true);
     }, [chartData, currentChartType, traidingPair]);
-
-    // Пользователь выбрал чаты — отправляем график только в них
     const handleShareConfirm = useCallback((chatIds: string[]) => {
         if (!sharePayload) return;
 
@@ -259,98 +308,84 @@ const CoinPage = () => {
         setSharePayload(null);
     }, []);
 
-    // Мемоизируем функцию обновления данных
-    // ОТЛИЧИЕ: не затираем текущую цепочку, а прикрепляем новую
-    // историю СЛЕВА (с абсолютно новыми временными метками) и
-    // удаляем старые свечи, которые перекрываются новым набором.
-    // Без этого вторым нажатием `uponReachingLeftEdge` мы просто
-    // затираем левую часть, и следующий запрос "сдвигается вперёд".
-    const handleDataUpdate = useCallback((newData: CandleDataset[]) => {
-        console.log(`🔄 Parent: Updating data, total: ${newData.length} candles`);
-        if (newData.length === 0) {
-            return;
+    const loadMoreData = useCallback(() => {
+        if (chartData.length === 0) return [];
+
+        const firstCandle = chartData[0];
+        let interval = 60;
+        if (chartData.length > 1) {
+            const diff = chartData[1].time - chartData[0].time;
+            if (diff > 0) {
+                interval = diff;
+            }
         }
 
-        // График теперь сам мокирует историю. Данный колбэк просто передаёт
-        // актуальный набор свечей в Chart; мерж левой истории не нужно,
-        // иначе внутренний мок чаще всего перекрывался внешними данными.
+        return generateHistoricalMockData(
+            firstCandle.time,
+            interval,
+            50,
+            firstCandle.open,
+        );
+    }, [chartData]);
+
+    const handleDataUpdate = useCallback((newData: CandleDataset[]) => {
         setChartData(newData);
     }, []);
 
-
-    // Мемоизируем вычисления цены
     const priceInfo = useMemo(() => {
         if (chartData.length === 0) {
             return { price: "0.00", color: "#FFF" };
         }
-        
+
         const lastCandle = chartData[chartData.length - 1];
         const price = lastCandle.close.toFixed(2);
-        const color = lastCandle.close > lastCandle.open 
-            ? settings.bullishBarColor 
+        const color = lastCandle.close > lastCandle.open
+            ? settings.bullishBarColor
             : settings.bearishBarColor;
-        
+
         return { price, color };
     }, [chartData, settings.bullishBarColor, settings.bearishBarColor]);
 
-    // Мемоизируем данные для Chart
-    const memoizedChartData = useMemo(() => chartData, [chartData]);
-
-    // Мемоизируем пропсы для Chart. `data` — стартовый набор свечей (график
-    // читает его только при первом рендере), `onDataUpdate` — синхронизация
-    // обратно: когда график догружает историю слева, родитель запоминает
-    // актуальный набор для кнопки «поделиться» и цены в хедере.
     const chartProps = useMemo(() => ({
-        timeframe: CHART_TIMEFRAME,
+        data: chartData,
+        timeframe: "1d" as const,
         chartType: currentChartType,
-        data: memoizedChartData,
+        uponReachingLeftEdge: loadMoreData,
         onDataUpdate: handleDataUpdate,
-    }), [memoizedChartData, currentChartType, handleDataUpdate]);
+    }), [chartData, currentChartType, loadMoreData, handleDataUpdate]);
 
-    // Мемоизируем компонент Chart (содержимое вкладки "Chart")
-    const chartComponent = useMemo(() => {
-        return (
-            <View style={{ flex: 1, backgroundColor: "#0a0c10" }}>
-                <View style={styles.settingsBar}>
-                    <View style={styles.settingsBarInfo}>
-                        <Text style={styles.settingsBarText}>{exchange} </Text>  
-                        <DropDownTimeFrame canvasHeight={300} exchangeName={exchange}/>
-                    </View>
-
-                    <View style={styles.settingsBarInfo}>
-                        <DropdownChartType onTypeChange={handleChartTypeChange}/>
-                    </View>
-
-                    <View style={styles.settingsBarInfo}>
-                        <DropdownIndicators/>
-                    </View>
-
-                    <View style={styles.settingsBarInfo}>
-                        <Pressable 
-                            onPress={() => setVisibleChartSettingsModal(true)} 
-                            style={({ pressed }) => [
-                                { borderRadius: 5 },
-                                { padding: 10 },
-                            ]}
-                        >
-                            <Settings/>
-                        </Pressable>
-                    </View>
+    const chartComponent = useMemo(() => (
+        <View style={{ flex: 1, backgroundColor: "#0a0c10" }}>
+            <View style={styles.settingsBar}>
+                <View style={styles.settingsBarInfo}>
+                    <Text style={styles.settingsBarText}>{exchange} </Text>
+                    <DropDownTimeFrame canvasHeight={300} exchangeName={exchange} />
                 </View>
 
-                <View style={{ flex: 1 }}>
-                    <Chart {...chartProps} />
+                <View style={styles.settingsBarInfo}>
+                    <DropdownChartType onTypeChange={handleChartTypeChange} />
+                </View>
+
+                <View style={styles.settingsBarInfo}>
+                    <IndicatorsButton />
+                </View>
+
+                <View style={styles.settingsBarInfo}>
+                    <Pressable
+                        onPress={() => setVisibleChartSettingsModal(true)}
+                        style={{ borderRadius: 5, padding: 10 }}
+                    >
+                        <Settings />
+                    </Pressable>
                 </View>
             </View>
-        );
-    }, [
-        exchange, 
-        handleChartTypeChange, 
-        setVisibleChartSettingsModal, 
-        chartProps
-    ]);
 
-    // Мемоизируем OrderBookChart
+            <View style={{ flex: 1 }}>
+                <Chart {...chartProps} />
+            </View>
+        </View>
+    ), [exchange, handleChartTypeChange, setVisibleChartSettingsModal, chartProps]);
+
     const orderBookData = useMemo(() => ({
         bids: [
             { price: 45250.75, quantity: 12.5, total: 565634.38 },
@@ -378,14 +413,6 @@ const CoinPage = () => {
         midPrice: 45250.875
     }), []);
 
-    // Добавляем логирование для отслеживания рендеров
-    useEffect(() => {
-        console.log('🔄 CoinPage rendered');
-        console.log('📊 Chart data length:', chartData.length);
-        console.log('📈 Chart type:', currentChartType);
-        console.log('📱 Chart provider:', chartProvider);
-    });
-
     return (
         <GestureHandlerRootView style={{ flex: 1 }}>
             <View style={{ backgroundColor: "#0a0c10", flex: 1, position: "relative" }}>
@@ -406,14 +433,13 @@ const CoinPage = () => {
                             onPress={handleShareChart}
                             hitSlop={8}
                             accessibilityRole="button"
-                            accessibilityLabel="Поделиться графиком"
+                            accessibilityLabel="Share chart"
                         >
-                            <Entypo name="share" size={30} color="white" />
+                            <Entypo name="share" size={24} color="black" />
                         </Pressable>
                     </View>
                 </View>
-
-                {/* Вкладки: Chart / Order book / Info */}
+                
                 <View style={styles.controls}>
                     <View style={styles.tabsContainer}>
                         <Pressable
@@ -496,6 +522,14 @@ const CoinPage = () => {
                 />
             </View>
         </GestureHandlerRootView>
+    );
+};
+
+const CoinPage = () => {
+    return (
+        <WebSocketExchangeProvider>
+            <CoinPageContent />
+        </WebSocketExchangeProvider>
     );
 };
 

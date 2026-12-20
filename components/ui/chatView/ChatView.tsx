@@ -1,9 +1,11 @@
-import { GetChannelMembers } from '@/api/channels';
-import { getAllGroupMembers } from '@/api/groups';
-import { getAllTopics } from '@/api/topics';
+import { GetChannelMembers, joinChannel, leaveFromChannel } from '@/api/channels';
+import { getAllDirectories } from '@/api/directory';
+import { getAllGroupMembers, joinGroup, leaveGroup } from '@/api/groups';
+import { getAllReactionsFromChat } from '@/api/reactions';
+import { getAllRoles } from '@/api/roles';
 import { useMessengerWebSocket } from '@/context/WebSocketMessengerContext';
 import { Channel, ChannelMember } from '@/dto/channels';
-import { Directory } from "@/dto/directory";
+import { Directory } from "@/dto/directories";
 import { Group, GroupMember } from '@/dto/group';
 import { Message } from '@/dto/messages';
 import { PersonalChat } from '@/dto/personalChat';
@@ -12,9 +14,10 @@ import { Topic } from '@/dto/topics';
 import { useChatDatabase } from '@/hooks/useChatDatabase';
 import { useMessengerSubscription } from '@/hooks/useMessengerSubscription';
 import { usePendingAck } from '@/hooks/usePendingAck';
-import { useUserPresence } from '@/store/useUserPresence';
+import { useMediaStore } from '@/store/useMediaStore';
 import { Ionicons } from '@expo/vector-icons';
 import Clipboard from '@react-native-clipboard/clipboard';
+import { useFocusEffect } from '@react-navigation/native';
 import dayjs from "dayjs";
 import React, {
     useCallback,
@@ -30,6 +33,8 @@ import {
     Easing,
     FlatList,
     KeyboardAvoidingView,
+    NativeScrollEvent,
+    NativeSyntheticEvent,
     Platform,
     StyleSheet,
     Text,
@@ -37,7 +42,9 @@ import {
     useWindowDimensions,
     View
 } from "react-native";
-import { Swipeable } from 'react-native-gesture-handler';
+import ReanimatedSwipeable, {
+    SwipeableMethods,
+} from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useChannelMembers } from "../../../store/useChannelMembers";
@@ -49,6 +56,7 @@ import { ChannelSettings } from '../modals/ChannelSettings';
 import { GroupSettings } from "../modals/groupSettings";
 import { MessageInfoPopup } from "../modals/MessageInfo";
 import { ChatInfoFormation } from "./ChatInfoFormation";
+import { ChatMessagesSkeleton } from './ChatMessagesSkeleton';
 import { DateSeparator } from "./DateSeparator";
 import { HeaderFormation } from "./HeaderFormation";
 import { Block, InputFormation } from "./InputFormation";
@@ -76,18 +84,27 @@ type PopupAnchor = { x: number; y: number; width: number; height: number };
 
 type PendingMeta = { sentAt: number; chatId: string };
 
-/**
- * Приводит created_at к миллисекундам.
- * Сервер шлёт RFC3339 (`"2026-11-23T17:26:55.596+06:00"`),
- * optimistic — ms-string (`"1795433214061"`).
- * Без нормализации fallback-матч всегда проваливается.
- */
 const toMs = (v: string | number | undefined | null): number => {
     if (v === undefined || v === null || v === '') return NaN;
     const n = Number(v);
     if (Number.isFinite(n)) return n < 1e12 ? n * 1000 : n;
     const d = dayjs(v as string);
     return d.isValid() ? d.valueOf() : NaN;
+};
+
+/**
+ * Дефолтный топик канала: сначала "general" (text), иначе первый попавшийся.
+ * Для не-каналов возвращает null.
+ */
+const resolveDefaultTopicId = (
+    community: PersonalChat | Channel | Group | undefined,
+    type: 'personal_chat' | 'group' | 'channel',
+): string | null => {
+    if (type !== 'channel' || !community) return null;
+    const list: Topic[] = (community as Channel).topics ?? [];
+    if (list.length === 0) return null;
+    const general = list.find(t => t.topic_type === 'text' && t.name === 'general');
+    return general?.id ?? list[0]?.id ?? null;
 };
 
 export function ChatView(props: {
@@ -102,7 +119,18 @@ export function ChatView(props: {
     const { isReady, sendData } = useMessengerWebSocket();
     const { track, ack } = usePendingAck(10000);
 
-    const [topics, setTopics] = useState<Topic[]>([]);
+    // ---- Топики и директории канала берём из props.community (приходят из GetStartMyChats) ----
+    const channelCommunity = props.type === 'channel'
+        ? (props.community as Channel & { directorys?: Directory[] })
+        : null;
+
+    const [topics, setTopics] = useState<Topic[]>(
+        props.type === 'channel' ? ((props.community as Channel).topics ?? []) : [],
+    );
+    const [directorys, setDirectorys] = useState<Directory[]>(
+        channelCommunity?.directorys ?? [],
+    );
+
     const [isPopupVisible, setIsPopupVisible] = useState<boolean>(false);
     const opacity = useSharedValue(0);
 
@@ -115,7 +143,11 @@ export function ChatView(props: {
     const [isAtBottom, setIsAtBottom] = useState(true);
     const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
 
-    const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null);
+    // ВАЖНО: selectedTopicId инициализируется синхронно дефолтным топиком,
+    // чтобы activeChatId был стабилен с первого рендера и не было двойной загрузки.
+    const [selectedTopicId, setSelectedTopicId] = useState<string | null>(() =>
+        resolveDefaultTopicId(props.community, props.type)
+    );
     const [isDrawerVisible, setIsDrawerVisible] = useState<boolean>(false);
     const [currentTopic, setCurrentTopic] = useState<Topic | null>(null);
 
@@ -128,11 +160,12 @@ export function ChatView(props: {
     } | null>(null);
 
     const [chatInfoVisable, setChatInfoVisable] = useState<boolean>(false);
+    const [selectedUser, setSelectedUser] = useState<PersonalChat | null>(null);
     const [channelSettingsVisible, setChannelSettingsVisible] = useState<boolean>(false);
     const [groupSettingsVisible, setGroupSettingsVisible] = useState<boolean>(false);
     const [onlineCountFromChat] = useState<number>(1);
 
-    const swipeableRefs = useRef<Map<string, Swipeable>>(new Map());
+    const swipeableRefs = useRef<Map<string, SwipeableMethods>>(new Map());
     const messageViewRefs = useRef<Map<string, View>>(new Map());
 
     const initUsers = useUsersInChat((state) => state.initMembers);
@@ -159,20 +192,184 @@ export function ChatView(props: {
         lastMessageId: string | null;
     } | null>(null);
 
+    // Guard: не даём onEndReached/onStartReached срабатывать до первого измерения списка.
+    const listReadyRef = useRef(false);
+
     const reactionsRef = useRef(reactions);
 
-    /**
-     * Карта «в полёте» optimistic-сообщений: tempId → meta.
-     * Поддерживает несколько одновременных отправок подряд.
-     */
     const pendingMessagesRef = useRef<Map<string, PendingMeta>>(new Map());
+
+    const activeChatId = selectedTopicId ||
+        (props.community as { chat_id?: string }).chat_id ||
+        props.community.id;
+    const communityId = props.community.id;
+
+    const lastReadMessageIdRef = useRef<string | null>(null);
+    const lastReadTimestampRef = useRef<number>(0);
+
+    const setChatFocused = useMediaStore((s) => s.setChatFocused);
+
+    useFocusEffect(
+        useCallback(() => {
+            setChatFocused(true);
+            return () => {
+                setChatFocused(false);
+            };
+        }, [])
+    );
+
+    const rawChannelTopics = props.type === 'channel'
+        ? (props.community as Channel).topics
+        : undefined;
+    const rawChannelDirectories = props.type === 'channel'
+        ? (props.community as Channel & { directorys?: Directory[] }).directorys
+        : undefined;
+
+    useEffect(() => {
+        if (props.type === 'channel') {
+            setTopics(rawChannelTopics ?? []);
+            setDirectorys(rawChannelDirectories ?? []);
+        } else {
+            setTopics((prev) => (prev.length === 0 ? prev : []));
+            setDirectorys((prev) => (prev.length === 0 ? prev : []));
+        }
+    }, [props.type, props.community.id, rawChannelTopics, rawChannelDirectories]);
+
+    useEffect(() => {
+        if (props.type !== 'channel') return;
+
+        let cancelled = false;
+
+        const loadDirectories = async () => {
+            if ((rawChannelDirectories?.length ?? 0) > 0) return;
+
+            try {
+                const dirs = await getAllDirectories(props.community.id);
+                if (cancelled) return;
+                if (Array.isArray(dirs) && dirs.length > 0) {
+                    setDirectorys(dirs);
+                }
+            } catch (e) {
+                console.error('[ChatView] getAllDirectories failed', e);
+            }
+        };
+
+        void loadDirectories();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [props.type, props.community.id, rawChannelDirectories?.length]);
+
+
+
+    // ---- Сброс selectedTopicId при смене канала ----
+    const prevCommunityIdRef = useRef(props.community.id);
+    useEffect(() => {
+        if (prevCommunityIdRef.current === props.community.id) return;
+        prevCommunityIdRef.current = props.community.id;
+        setSelectedTopicId(resolveDefaultTopicId(props.community, props.type));
+    }, [props.community.id, props.type, props.community]);
+
+    // ---- Fallback: если topics пришли позже, а выбор ещё не сделан ----
+    useEffect(() => {
+        if (props.type !== 'channel') return;
+        if (selectedTopicId !== null) return;
+        if (topics.length === 0) return;
+        const def = resolveDefaultTopicId(props.community, props.type);
+        if (def) setSelectedTopicId(def);
+    }, [props.type, topics, selectedTopicId, props.community]);
 
     useEffect(() => { reactionsRef.current = reactions; }, [reactions]);
 
-    const activeChatId = selectedTopicId || props.community.id;
-    const communityId = props.community.id;
+    useEffect(() => {
+        lastReadMessageIdRef.current = null;
+        lastReadTimestampRef.current = 0;
+    }, [activeChatId]);
 
-    const { messages, setMessages, dbReady, loadMessages, appendMessage, updateMessage, deleteMessage, savePosition, loadPosition, clearChat, hasMore, isLoading, loadOlder, loadNewer } = useChatDatabase(activeChatId);
+    const sendReadReceipt = useCallback((messageId: string, createdAt: string) => {
+        if (!isReady || !activeChatId || !messageId) return;
+        if (lastReadMessageIdRef.current === messageId) return;
+
+        const msgTs = toMs(createdAt);
+        if (Number.isFinite(msgTs) && msgTs < lastReadTimestampRef.current) return;
+
+        lastReadMessageIdRef.current = messageId;
+        if (Number.isFinite(msgTs)) {
+            lastReadTimestampRef.current = msgTs;
+        }
+
+        sendData({
+            operation: 'read',
+            message: {
+                id: messageId,
+                chat_id: activeChatId,
+                sender_id: '',
+                message: '',
+                is_my: true,
+                is_system: false,
+                reply_to_id: '',
+                created_at: '',
+                updated_at: '',
+            },
+            reaction: {
+                id: '',
+                chat_id: '',
+                user_id: '',
+                message_id: '',
+                reaction: '',
+                sended_at: '',
+            },
+            status: '',
+            statuses: [],
+        });
+    }, [isReady, activeChatId, sendData]);
+
+    const viewabilityConfig = useRef({
+        itemVisiblePercentThreshold: 30,
+        minimumViewTime: 200,
+    }).current;
+
+    const sendReadRef = useRef(sendReadReceipt);
+    sendReadRef.current = sendReadReceipt;
+
+    const onViewableItemsChanged = useRef(
+        ({ viewableItems }: { viewableItems: { item: ListItem; isViewable: boolean }[] }) => {
+            const visibleMessages = viewableItems
+                .filter(({ item, isViewable }) => {
+                    if (!isViewable || item.type !== 'message') return false;
+                    const msg = item.msg;
+                    return Boolean(msg.id) && !msg._pending && !msg._failed;
+                })
+                .map(({ item }) => (item as { type: 'message'; msg: LocalMessage }).msg);
+
+            if (visibleMessages.length === 0) return;
+
+            const latestMsg = visibleMessages.reduce((latest, current) =>
+                toMs(current.created_at) > toMs(latest.created_at) ? current : latest
+            );
+
+            sendReadRef.current(latestMsg.id, latestMsg.created_at);
+        }
+    ).current;
+
+    const {
+        messages,
+        setMessages,
+        dbReady,
+        loadMessages,
+        appendMessage,
+        updateMessage,
+        deleteMessage,
+        savePosition,
+        loadPosition,
+        clearChat,
+        hasMore,
+        isLoading,
+        isInitialLoading,
+        loadOlder,
+        loadNewer,
+    } = useChatDatabase(activeChatId);
 
     const messagesRef = useRef<LocalMessage[]>(messages);
     useEffect(() => { messagesRef.current = messages; }, [messages]);
@@ -249,17 +446,23 @@ export function ChatView(props: {
         setSelectedMessage(null);
     }, [opacity]);
 
+    // Back: сбрасываем на дефолтный топик и выходим
+    const handleBack = useCallback(() => {
+        setSelectedTopicId(resolveDefaultTopicId(props.community, props.type));
+        props.onBack();
+    }, [props.community, props.type, props.onBack]);
+
     useEffect(() => {
         const backAction = (): boolean => {
             if (isDrawerVisible) { closeDrawer(); return true; }
             if (isPopupVisible) { closePopup(); return true; }
             if (replyMessage) { cancelReply(); return true; }
-            props.onBack();
+            handleBack();
             return true;
         };
         const backHandler = BackHandler.addEventListener("hardwareBackPress", backAction);
         return () => { backHandler.remove(); };
-    }, [isDrawerVisible, isPopupVisible, replyMessage, closeDrawer, closePopup, cancelReply, props]);
+    }, [isDrawerVisible, isPopupVisible, replyMessage, closeDrawer, closePopup, cancelReply, handleBack]);
 
     useEffect(() => {
         return () => {
@@ -267,13 +470,38 @@ export function ChatView(props: {
         };
     }, []);
 
-    const getRoleColor = (user_id: string): string => {
+    const getRoleColor = useCallback((user_id: string): string => {
         const member = membersInChat.get(user_id);
         if (!member) return "#FFFFFF";
         const role_id = 'role_id' in member ? member.role_id : null;
         if (!role_id) return "#FFFFFF";
-        return rolesInChat.get(role_id)?.Color ?? "#FFFFFF";
-    };
+        return rolesInChat.get(role_id)?.color ?? "#FFFFFF";
+    }, [membersInChat, rolesInChat]);
+
+    const joinChat = async () => {
+        if (props.type === "channel") {
+            const response = await joinChannel(props.community.id)
+            console.log(response)
+        }
+        if (props.type === "group") {
+            const response = await joinGroup(props.community.id)
+            console.log(response)
+        }
+        else {
+            console.error("нельзя войти в это сообщество")
+        }
+    }
+
+    const leaveChat = async () => {
+        if (props.type === "channel") {
+            await leaveFromChannel(props.community.id)
+        }
+        if (props.type === "group") {
+            await leaveGroup(props.community.id)
+        }
+        else {
+        }
+    }
 
     const getUserNameByMessageId = (message_id: string): string => {
         const message = messagesById.get(message_id);
@@ -291,7 +519,7 @@ export function ChatView(props: {
         if (!message) return null;
         const member = membersInChat.get(message.sender_id) as ChannelMember | undefined;
         if (!member || !member.role_id) return null;
-        return rolesInChat.get(member.role_id)?.Color ?? null;
+        return rolesInChat.get(member.role_id)?.color ?? null;
     };
 
     const loadParticipants = useCallback(async () => {
@@ -310,84 +538,85 @@ export function ChatView(props: {
         }
     }, [props.type, props.community.id, initUsers]);
 
-    const loadChannelTopics = useCallback(async () => {
-        try {
-            const result = await getAllTopics(props.community.id);
-            setTopics(result);
-        } catch (error) {
-            console.error("loadChannelTopics failed:", error);
-        }
-    }, [props.community.id]);
-
-    const loadChannelMembersAndRoles = useCallback(() => {
+    const loadChannelMembersAndRoles = useCallback(async () => {
         const chatId = selectedTopicId || props.community.id;
-        initRoles([
-            { id: "role_admin", ChannelID: chatId, Name: "admin", Color: "#FF6B6B", Permissions: "1111111111", IsMentionable: true, IsDefault: false, CreatedAt: Date.now().toString(), UpdatedAt: "" },
-            { id: "role_moderator", ChannelID: chatId, Name: "moder", Color: "#4CAF50", Permissions: "1101110111", IsMentionable: true, IsDefault: false, CreatedAt: Date.now().toString(), UpdatedAt: "" },
-            { id: "role_member", ChannelID: chatId, Name: "member", Color: "#2196F3", Permissions: "1001100111", IsMentionable: false, IsDefault: true, CreatedAt: Date.now().toString(), UpdatedAt: "" },
-        ]);
+
+        try {
+            const rolesFromApi = await getAllRoles(props.community.id);
+
+            const storeRoles = (rolesFromApi ?? []).map((r) => {
+                const a = r as unknown as Record<string, unknown>;
+                return {
+                    id: String(a.id ?? a.ID ?? ''),
+                    channel_id: String(a.channel_id ?? a.ChannelID ?? props.community.id),
+                    name: String(a.name ?? a.Name ?? ''),
+                    color: String(a.color ?? a.Color ?? '#4ecdc4'),
+                    permissions: String(a.permissions ?? a.Permissions ?? ''),
+                    is_mentionable: Boolean(a.is_mentionable ?? a.IsMentionable ?? false),
+                    is_default: Boolean(a.is_default ?? a.IsDefault ?? false),
+                    created_at: String(a.created_at ?? a.CreatedAt ?? ''),
+                    updated_at: String(a.updated_at ?? a.UpdatedAt ?? ''),
+                };
+            });
+            initRoles(storeRoles);
+        } catch (e) {
+            console.error('[loadChannelMembersAndRoles] getAllRoles failed', e);
+        }
 
         if (props.type === "channel") {
-            initChannelMembers([
-                { channel_id: chatId, user_id: "", is_bot: false, is_muted: false, role_id: "role_admin", nickname: "total moron", joined_at: Date.now().toString() },
-                { channel_id: chatId, user_id: "" + "1", is_bot: false, is_muted: false, role_id: "role_moderator", nickname: "The sexiest man in the world", joined_at: Date.now().toString() },
-                { channel_id: chatId, user_id: "1245230941273", is_bot: false, is_muted: false, role_id: "role_member", nickname: "Hot chick", joined_at: Date.now().toString() },
-                { channel_id: chatId, user_id: "29421099821349827", is_bot: false, is_muted: false, role_id: "role_member", nickname: "British villain", joined_at: Date.now().toString() },
-                { channel_id: chatId, user_id: "4982134929412970", is_bot: false, is_muted: false, role_id: "role_member", nickname: "pubertal ulcer", joined_at: Date.now().toString() },
-            ]);
+            try {
+                const membersFromApi = await GetChannelMembers(props.community.id);
+                const storeMembers = (membersFromApi ?? []).map((m) => ({
+                    ...m,
+                    channel_id: m.channel_id || chatId,
+                }));
+                initChannelMembers(storeMembers);
+            } catch (e) {
+                console.error('[loadChannelMembersAndRoles] GetChannelMembers failed', e);
+            }
         }
     }, [props.type, props.community.id, selectedTopicId, initRoles, initChannelMembers]);
 
-    const loadReaction = useCallback(() => {
+    const loadReaction = useCallback(async () => {
         const chatId = selectedTopicId || props.community.id;
-        initReactions([
-            { id: "01", chat_id: chatId, user_id: "", message_id: "000124412444124412", reaction: "🦄", sended_at: Date.now().toString() },
-            { id: "02", chat_id: chatId, user_id: "" + "1", message_id: "000124412444124412", reaction: "🤠", sended_at: Date.now().toString() },
-            { id: "03", chat_id: chatId, user_id: "", message_id: "000124412444124412", reaction: "💩", sended_at: Date.now().toString() },
-            { id: "04", chat_id: chatId, user_id: "" + "1", message_id: "000124412444124412", reaction: "👻", sended_at: Date.now().toString() },
-            { id: "05", chat_id: chatId, user_id: "", message_id: "000124412444124412", reaction: "🔥", sended_at: Date.now().toString() },
-            { id: "06", chat_id: chatId, user_id: "" + "1", message_id: "000124412444124412", reaction: "🤑", sended_at: Date.now().toString() },
-            { id: "07", chat_id: chatId, user_id: "", message_id: "000124412444124412", reaction: "👅", sended_at: Date.now().toString() },
-            { id: "08", chat_id: chatId, user_id: "" + "1", message_id: "000124412444124412", reaction: "🦄", sended_at: Date.now().toString() },
-        ]);
+        const reactions = await getAllReactionsFromChat(chatId);
+        initReactions(reactions ?? []);
     }, [selectedTopicId, props.community.id, initReactions]);
+
 
     const topicsRef = useRef(topics);
     topicsRef.current = topics;
 
-    useEffect(() => {
-        if (props.type === "channel") {
-            void loadChannelTopics();
-        }
-    }, [props.type, props.community.id, loadChannelTopics]);
-
-    useEffect(() => {
-        if (props.type === "channel" && !selectedTopicId && topics.length > 0) {
-            const generalTopic = topics.find(
-                topic => topic.topic_type === "text" && topic.name === "general"
-            );
-            if (generalTopic) {
-                setSelectedTopicId(generalTopic.id);
-            }
-        }
-    }, [props.type, topics, selectedTopicId]);
-
+    // ---- Эффект 1: сообщения (только по activeChatId) ----
     useEffect(() => {
         setIsAtBottom(true);
-        if (props.type === "channel") {
+        listReadyRef.current = false; // сбрасываем при смене чата
+        void loadMessages();
+    }, [activeChatId, loadMessages]);
+
+    // ---- Эффект 2: участники (только по сообществу) ----
+    useEffect(() => {
+        void loadParticipants();
+    }, [props.type, props.community.id, loadParticipants]);
+
+    // ---- Эффект 3: роли/мемберы канала/реакции (только для канала, по activeChatId) ----
+    useEffect(() => {
+        if (props.type !== 'channel') return;
+        loadChannelMembersAndRoles();
+        loadReaction();
+    }, [props.type, props.community.id, selectedTopicId, loadChannelMembersAndRoles, loadReaction]);
+
+    // ---- currentTopic ----
+    useEffect(() => {
+        if (props.type === 'channel') {
             const topic = selectedTopicId
                 ? topicsRef.current.find((t) => t.id === selectedTopicId) ?? null
                 : null;
             setCurrentTopic(topic);
-            void loadMessages();
-            void loadParticipants();
-            loadChannelMembersAndRoles();
-            loadReaction();
         } else {
-            void loadMessages();
-            void loadParticipants();
+            setCurrentTopic(null);
         }
-    }, [props.type, props.community.id, selectedTopicId, loadMessages, loadParticipants, loadChannelMembersAndRoles, loadReaction]);
+    }, [props.type, selectedTopicId, topics]);
 
     useEffect(() => {
         const chatId = activeChatId;
@@ -458,13 +687,16 @@ export function ChatView(props: {
     }, [isReady, sendData, activeChatId]);
 
     const isMessageForCurrentChat = useCallback((incoming: Message): boolean => {
-        const channelId = incoming.channel_id;
-        if (channelId) {
-            return channelId === props.community.id;
+        if (props.type === 'channel') {
+            const isSameChannel = String(incoming.channel_id || '') === String(props.community.id);
+            if (!isSameChannel) return false;
+            return selectedTopicId ? String(incoming.chat_id) === String(selectedTopicId) : true;
         }
-        const chatId = selectedTopicId || props.community.id;
-        return incoming.chat_id === chatId;
-    }, [selectedTopicId, props.community.id, props.type]);
+        return (
+            String(incoming.chat_id) === String(activeChatId) ||
+            String(incoming.chat_id) === String(props.community.id)
+        );
+    }, [props.type, props.community.id, selectedTopicId, activeChatId]);
 
     useMessengerSubscription((_raw, parsed) => {
         if (!parsed) return;
@@ -480,7 +712,6 @@ export function ChatView(props: {
                 let matchedTempId: string | undefined;
 
                 setMessages((prev) => {
-                    // 1a. Матч по client_id — заменяем на месте
                     if (incomingClientId) {
                         const idx = prev.findIndex((m) => m._pending && m._tempId === incomingClientId);
                         if (idx !== -1) {
@@ -491,7 +722,6 @@ export function ChatView(props: {
                         }
                     }
 
-                    // 1b. Fallback: message + окно времени (с toMs)
                     const tempIdx = prev.findIndex((m) => {
                         if (!m._pending || !m.is_my) return false;
                         if (m.message !== incoming.message) return false;
@@ -506,10 +736,8 @@ export function ChatView(props: {
                         return next;
                     }
 
-                    // 1c. Дубль по id — игнор
                     if (prev.some((m) => m.id === incoming.id)) return prev;
 
-                    // 1d. Нет optimistic — добавляем
                     pendingScrollToTopRef.current = true;
                     return [incoming, ...prev];
                 });
@@ -518,9 +746,6 @@ export function ChatView(props: {
                     pendingMessagesRef.current.delete(matchedTempId);
                     ack(matchedTempId);
                 }
-
-                // В БД сохраняем ТОЛЬКО реальное сообщение
-                void appendMessage(incoming);
 
                 if (incoming.is_my !== true && incoming.sender_id !== SYSTEM_SENDER_ID) {
                     sendData({
@@ -556,27 +781,22 @@ export function ChatView(props: {
                 setMessages((prev) =>
                     prev.map((m) => (m.id === incoming.id ? { ...m, ...incoming } : m))
                 );
-                void updateMessage(incoming.id, {
-                    message: incoming.message,
-                    isMy: incoming.is_my,
-                    isSystem: incoming.is_system,
-                });
                 break;
             }
             case 'delete': {
                 const incoming = parsed.message;
                 if (!incoming || !isMessageForCurrentChat(incoming)) return;
                 setMessages((prev) => prev.filter((m) => m.id !== incoming.id));
-                void deleteMessage(incoming.id);
                 break;
             }
             case 'send_reaction': {
                 if (!parsed.reaction) return;
                 const r = parsed.reaction;
-                const reactionChatId = parsed.channel_id ?? r.chat_id;
-                const isForCurrent = parsed.channel_id
-                    ? reactionChatId === props.community.id
-                    : r.chat_id === chatId;
+                const isForCurrent =
+                    props.type === 'channel'
+                        ? String(parsed.channel_id) === String(props.community.id)
+                        : String(r.chat_id) === String(chatId);
+
                 if (!isForCurrent) return;
                 const store = useReactionsInChat.getState();
                 const pending = Array.from(store.reactions.values())
@@ -600,63 +820,11 @@ export function ChatView(props: {
                 useReactionsInChat.getState().removeReactionOnMessage(parsed.reaction);
                 break;
             }
-            case 'user_status_update': {
-                const senderId = parsed.message?.sender_id;
-                const updateChatId = parsed.message?.chat_id;
-                const updateChannelId = parsed.channel_id ?? parsed.message?.channel_id;
-                const targetId = updateChannelId ?? updateChatId;
-                if (!senderId || !targetId) return;
-                const isForCurrent = parsed.channel_id
-                    ? targetId === props.community.id
-                    : targetId === chatId;
-                if (!isForCurrent) return;
-                const presence = useUserPresence.getState();
-                const next = new Map(presence.presences);
-                const cur = next.get(senderId) ?? {
-                    user_id: senderId,
-                    user_name: '',
-                    active_chat: '',
-                    typing_chat: '',
-                    is_online: '',
-                    last_seen: '',
-                };
-                if (parsed.status === 'typing_start') {
-                    next.set(senderId, { ...cur, typing_chat: targetId });
-                } else if (parsed.status === 'active_chat_changed') {
-                    next.set(senderId, { ...cur, active_chat: targetId });
-                } else {
-                    return;
-                }
-                presence.setPresenties(next);
-                break;
-            }
-            case 'user_status': {
-                if (Array.isArray(parsed.statuses) && parsed.statuses.length > 0) {
-                    const presence = useUserPresence.getState();
-                    const next = new Map(presence.presences);
-                    for (const s of parsed.statuses) {
-                        next.set(s.user_id, {
-                            user_id: s.user_id,
-                            user_name: s.user_name,
-                            active_chat: s.active_chat,
-                            typing_chat: s.typing_chat,
-                            is_online: s.is_online,
-                            last_seen: s.last_seen,
-                        } as any);
-                    }
-                    presence.setPresenties(next);
-                    presence.setOnlineUsers(
-                        parsed.statuses
-                            .filter((s) => String(s.is_online) === 'true')
-                            .map((s) => s.user_id)
-                    );
-                }
-                break;
-            }
             default:
                 break;
         }
     });
+
 
     const selectTopic = useCallback((topicId: string) => {
         setSelectedTopicId(topicId);
@@ -694,7 +862,7 @@ export function ChatView(props: {
         swipeableRefs.current.forEach((ref) => { if (ref) ref.close(); });
         setReplyMessage(message);
         setReplyRoleColor(props.type === "channel" ? getRoleColor(message.sender_id) : null);
-    }, [props.type, membersInChat, rolesInChat]);
+    }, [props.type, getRoleColor]);
 
     const startEditing = useCallback((message: Message) => {
         const blocks = parseMessageBlocks<Block>(message.message);
@@ -877,10 +1045,6 @@ export function ChatView(props: {
         setMessages((prev) => [optimistic, ...prev]);
         pendingScrollToTopRef.current = true;
 
-        // Optimistic НЕ пишем в БД — только в стейт, пока сервер не подтвердит.
-        // Это гарантирует, что _tempId не будет потерян из-за перезагрузки стейта из БД.
-
-        // По таймауту — помечаем как failed (не удаляем!)
         track(tempId, () => {
             pendingMessagesRef.current.delete(tempId);
             setMessages((prev) =>
@@ -905,7 +1069,7 @@ export function ChatView(props: {
                     reply_to_id: replyMessage?.id || '',
                     created_at: now,
                     updated_at: '',
-                    // @ts-expect-error client_id not in DTO yet, сервер его эхом вернёт
+                    // @ts-expect-error
                     client_id: tempId,
                 },
                 reaction: {
@@ -1030,7 +1194,7 @@ export function ChatView(props: {
 
         try {
             flatListRef.current?.scrollToIndex({ index: targetIndex, viewPosition: 0.5, animated: true });
-        } catch { /* handled by onScrollToIndexFailed */ }
+        } catch {}
 
         if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
         setHighlightedMessageId(null);
@@ -1109,7 +1273,8 @@ export function ChatView(props: {
                 operation: 'delete',
                 message: {
                     id: deleted.id,
-                    chat_id: activeChatId,
+                    channel_id: props.community.id,
+                    chat_id: deleted.chat_id,
                     sender_id: '',
                     message: '',
                     is_my: true,
@@ -1197,10 +1362,9 @@ export function ChatView(props: {
         }
     }, [sendData, activeChatId]);
 
-    const checkIfAtBottom = useCallback((event: any) => {
-        const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-        const bottom = contentSize.height - layoutMeasurement.height;
-        const isBottom = contentOffset.y >= bottom - 10;
+    const checkIfAtBottom = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+        const { contentOffset } = event.nativeEvent;
+        const isBottom = contentOffset.y <= 20;
         setIsAtBottom((prev) => (prev === isBottom ? prev : isBottom));
     }, []);
 
@@ -1209,7 +1373,7 @@ export function ChatView(props: {
 
         const user = usersInChat.get(msg.sender_id);
         const replyMsg = msg.reply_to_id
-            ? messagesRef.current.find((m) => m.id === msg.reply_to_id) ?? null
+            ? messagesById.get(msg.reply_to_id) ?? null
             : null;
         const replyUserName = msg.reply_to_id && replyMsg
             ? getUserNameByMessageId(msg.reply_to_id)
@@ -1275,9 +1439,9 @@ export function ChatView(props: {
         }
 
         return (
-            <Swipeable
+            <ReanimatedSwipeable
                 key={msg.id}
-                ref={(ref) => {
+                ref={(ref: React.ComponentRef<typeof ReanimatedSwipeable> | null) => {
                     if (ref) swipeableRefs.current.set(msg.id, ref);
                     else swipeableRefs.current.delete(msg.id);
                 }}
@@ -1289,7 +1453,7 @@ export function ChatView(props: {
                 rightThreshold={30}
                 overshootRight={false}
                 friction={1}
-                onSwipeableOpen={() => {
+                onSwipeableWillOpen={() => {
                     swipeableRefs.current.forEach((ref, id) => {
                         if (id !== msg.id && ref) ref.close();
                     });
@@ -1299,8 +1463,9 @@ export function ChatView(props: {
                 containerStyle={styles.swipeableContainer}
             >
                 {messageContent}
-            </Swipeable>
+            </ReanimatedSwipeable>
         );
+
     }, [
         handleMessagePress,
         usersInChat,
@@ -1312,6 +1477,7 @@ export function ChatView(props: {
         handleReplyToMessage,
         props.type,
         retryFailedMessage,
+        getRoleColor,
     ]);
 
     const renderListItem = useCallback(({ item }: { item: ListItem }) => {
@@ -1330,12 +1496,12 @@ export function ChatView(props: {
                     <HeaderFormation
                         type={props.type}
                         community={props.community}
+                        isSyncing={isLoading}
                         CURRENT_USER_ID={""}
                         openChatInfo={() => setChatInfoVisable(true)}
                         topic={currentTopic}
-                        onBack={props.onBack}
+                        onBack={handleBack}
                         onOpenTopics={props.type === "channel" ? openDrawer : undefined}
-                        onSearch={() => console.log('Search')}
                         onSettings={() => {
                             if (props.type === "group") {
                                 setGroupSettingsVisible(true);
@@ -1344,7 +1510,6 @@ export function ChatView(props: {
                             }
                         }}
                         onClearChat={() => { void clearChat(); }}
-                        onDeleteChannel={() => console.log('Delete Channel')}
                     />
                 </View>
 
@@ -1363,40 +1528,77 @@ export function ChatView(props: {
                 ) : (
                     <>
                         <View style={styles.listWrapper}>
-                            <FlatList<ListItem>
-                                ref={flatListRef}
-                                data={listItems}
-                                renderItem={renderListItem}
-                                keyExtractor={(item) => item.key}
-                                contentContainerStyle={styles.listContent}
-                                keyboardDismissMode="none"
-                                showsVerticalScrollIndicator={false}
-                                style={styles.listStyle}
-                                maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-                                onScrollToIndexFailed={onScrollToIndexFailed}
-                                onScrollBeginDrag={() => { if (isPopupVisible) closePopup(); }}
-                                onScroll={(event) => {
-                                    checkIfAtBottom(event);
-                                    if (isPopupVisible) closePopup();
-                                    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-                                    scrollPositionRef.current = {
-                                        scrollY: contentOffset.y,
-                                        contentHeight: contentSize.height,
-                                        contentOffsetHeight: layoutMeasurement.height,
-                                        lastMessageId: null,
-                                    };
-                                    if (contentOffset.y <= 50 && hasMore && !isLoading) {
-                                        void loadOlder();
-                                    }
-                                    if (isAtBottom && hasMore && !isLoading) {
-                                        void loadNewer();
-                                    }
-                                }}
-                                initialNumToRender={20}
-                                maxToRenderPerBatch={10}
-                                windowSize={10}
-                                inverted
-                            />
+                            {listItems.length === 0 && (isInitialLoading || isLoading) ? (
+                                <ChatMessagesSkeleton isGroupOrChannel={props.type !== 'personal_chat'} />
+                            ) : (
+                                <FlatList<ListItem>
+                                    ref={flatListRef}
+                                    data={listItems}
+                                    extraData={{
+                                        messagesById,
+                                        usersInChat,
+                                        membersInChat,
+                                        rolesInChat,
+                                        highlightedMessageId,
+                                        reactions,
+                                    }}
+                                    renderItem={renderListItem}
+                                    keyExtractor={(item) => item.key}
+                                    contentContainerStyle={styles.listContent}
+                                    style={styles.listStyle}
+                                    inverted
+                                    keyboardDismissMode="none"
+                                    showsVerticalScrollIndicator={false}
+                                    bounces={false}
+                                    overScrollMode="never"
+                                    onContentSizeChange={() => {
+                                        // Список впервые измерен — разрешаем loadOlder/loadNewer.
+                                        requestAnimationFrame(() => {
+                                            listReadyRef.current = true;
+                                        });
+                                    }}
+                                    onEndReached={() => {
+                                        if (!listReadyRef.current) return;
+                                        if (hasMore && !isLoading) {
+                                            void loadOlder();
+                                        }
+                                    }}
+                                    onEndReachedThreshold={0.2}
+                                    onStartReached={() => {
+                                        if (!listReadyRef.current) return;
+                                        if (hasMore && !isLoading) {
+                                            void loadNewer();
+                                        }
+                                    }}
+                                    onStartReachedThreshold={0.2}
+                                    onScrollBeginDrag={() => {
+                                        if (isPopupVisible) closePopup();
+                                    }}
+                                    onScroll={(event) => {
+                                        checkIfAtBottom(event);
+                                        if (isPopupVisible) closePopup();
+
+                                        const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+                                        scrollPositionRef.current = {
+                                            scrollY: contentOffset.y,
+                                            contentHeight: contentSize.height,
+                                            contentOffsetHeight: layoutMeasurement.height,
+                                            lastMessageId: null,
+                                        };
+                                    }}
+                                    scrollEventThrottle={16}
+                                    onScrollToIndexFailed={onScrollToIndexFailed}
+                                    maintainVisibleContentPosition={{
+                                        minIndexForVisible: 0,
+                                        autoscrollToTopThreshold: 50,
+                                    }}
+                                    initialNumToRender={20}
+                                    maxToRenderPerBatch={10}
+                                    windowSize={10}
+                                    viewabilityConfig={viewabilityConfig}
+                                    onViewableItemsChanged={onViewableItemsChanged}
+                                />
+                            )}
                         </View>
 
                         <View style={styles.inputWrapper}>
@@ -1415,6 +1617,7 @@ export function ChatView(props: {
                                             ? (usersInChat.get(replyMessage.sender_id) as ChannelMember | undefined)?.nickname
                                             : (usersInChat.get(replyMessage.sender_id) as GroupMember | undefined)?.name,
                                     } : null}
+                                    onJoinChat={() => joinChat()}
                                     replyRoleColor={replyRoleColor}
                                     onSend={onSendMessage}
                                     onEditMessage={handleEditMessage}
@@ -1450,11 +1653,21 @@ export function ChatView(props: {
                     visible={chatInfoVisable}
                     type={props.type}
                     community={props.community}
-                    onClose={() => setChatInfoVisable(false)}
-                    onEdit={() => console.log('Edit chat')}
-                    onLeave={() => console.log('Leave chat')}
-                    onMute={() => console.log('Mute chat')}
-                    onClearHistory={() => console.log('Clear history')}
+                    otherUser={props.type === 'personal_chat' ? (props.community as PersonalChat) : undefined}
+                    selectedUser={selectedUser}
+                    onSelectUser={setSelectedUser}
+                    onClose={() => {
+                        setSelectedUser(null);
+                        setChatInfoVisable(false);
+                    }}
+                    onEdit={() => {
+                        if (props.type === "channel") {
+                            setChannelSettingsVisible(true);
+                        } else if (props.type === "group") {
+                            setGroupSettingsVisible(true);
+                        }
+                    }}
+                    onLeave={() => { void leaveChat(); }}
                     onlineCount={onlineCountFromChat}
                     isInteractUsers={true}
                 />
@@ -1475,12 +1688,17 @@ export function ChatView(props: {
                             onClose={() => setChannelSettingsVisible(false)}
                             avatars={(props.community as Channel).icon_urls}
                             topics={topics}
-                            directorys={[] as Directory[]}
+                            directorys={directorys}
                             members={Array.from(membersInChat.values()) as ChannelMember[]}
                             roles={Array.from(rolesInChat.values()) as unknown as Role[]}
                             permissions="111111"
                             channelName={(props.community as Channel).name}
                             channelDescription={(props.community as Channel).description}
+                            channelId={props.community.id}
+                            onChannelDeleted={() => props.onBack()}
+                            onChannelLeft={() => props.onBack()}
+                            onTopicsChanged={(list) => setTopics(list)}
+                            onDirectoriesChanged={(list) => setDirectorys(list)}
                         />
                         <TopicsDrawer
                             isVisible={isDrawerVisible}
@@ -1522,7 +1740,7 @@ const styles = StyleSheet.create({
         fontSize: 20,
         fontFamily: 'MyCustomFont',
         color: 'rgba(255, 255, 255, 0.7)',
-        fontWeight: '600',
+        fontWeight: '600',      
         marginTop: 20,
         textAlign: 'center',
     },

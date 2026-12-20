@@ -13,15 +13,10 @@ export class AuthError extends Error {
     }
 }
 
-/**
- * Токен обновляется не более одного раза параллельно.
- * Все остальные запросы с 401 ждут завершения текущего обновления.
- */
 let isRefreshing = false;
 let refreshPromise: Promise<string | null> | null = null;
 
 async function refreshAccessToken(): Promise<string | null> {
-    // Уже идёт обновление — ждём его результат (защита от «шторма» рефрешей)
     if (refreshPromise) {
         return refreshPromise;
     }
@@ -29,13 +24,21 @@ async function refreshAccessToken(): Promise<string | null> {
     const run = async (): Promise<string | null> => {
         try {
             isRefreshing = true;
-            const data = (await refreshTokens()) as {
-                access_token?: string;
-                refresh_tokens?: string;
-            };
+            const data = (await refreshTokens()) as
+                | {
+                      access_token?: string;
+                      refresh_token?: string;
+                      refresh_tokens?: string;
+                  }
+                | undefined;
 
-            const accessToken = data.access_token ?? "";
-            const refreshToken = data.refresh_tokens ?? "";
+            const accessToken =
+                data?.access_token ?? (await getToken("access_token")) ?? "";
+            const refreshToken =
+                data?.refresh_token ??
+                data?.refresh_tokens ??
+                (await getToken("refresh_token")) ??
+                "";
 
             if (accessToken) {
                 await saveToken("access_token", accessToken);
@@ -75,16 +78,6 @@ async function clearAuth(): Promise<void> {
     }
 }
 
-/**
- * Замена обычного `fetch` для всех запросов к API.
- *
- * - подставляет текущий `access_token` в заголовок `Authorization`
- *   (то же соглашение, что и у `formirateHeader`);
- * - при ответе 401 пытается обновить токены через `POST /refresh`
- *   и повторяет исходный запрос один раз с новым токеном;
- * - если обновление не удалось — очищает токены и выбрасывает `AuthError`
- *   (redirectTo = "/login"), чтобы приложение направило пользователя на логин.
- */
 export async function apiFetch(
     input: RequestInfo | URL,
     init: RequestInit = {}
@@ -103,20 +96,16 @@ export async function apiFetch(
             headers,
         });
     } catch (error) {
-        // Запрос отменён на стороне клиента (закрытие модалки, уход в фон,
-        // размонтирование компонента на Android и т.п.) — сервер увидит
-        // отмену контекста. Пробрасываем как есть, чтобы вызывающий код
-        // мог обработать это как сетевую отмену, а не как AuthError.
-        if (error instanceof Error && (
-            error.name === "AbortError" ||
-            /abort|cancel|closed|network|failed to fetch/i.test(error.message)
-        )) {
+        if (
+            error instanceof Error &&
+            (error.name === "AbortError" ||
+                /abort|cancel|closed|network|failed to fetch/i.test(error.message))
+        ) {
             throw error;
         }
         throw error;
     }
 
-    //_ACCESS_TOKEN истёк — пробуем обновить пару токенов и повторить запрос
     if (response.status === 401) {
         const newToken = await refreshAccessToken();
 
@@ -129,10 +118,11 @@ export async function apiFetch(
                     headers: retryHeaders,
                 });
             } catch (error) {
-                if (error instanceof Error && (
-                    error.name === "AbortError" ||
-                    /abort|cancel|closed|network|failed to fetch/i.test(error.message)
-                )) {
+                if (
+                    error instanceof Error &&
+                    (error.name === "AbortError" ||
+                        /abort|cancel|closed|network|failed to fetch/i.test(error.message))
+                ) {
                     throw error;
                 }
                 throw error;

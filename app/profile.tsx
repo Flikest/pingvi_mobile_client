@@ -1,4 +1,5 @@
 // ProfileScreen.tsx
+import { AppAlertProvider, useAppAlert } from '@/alert/Alert';
 import { deleteSession, getMeProfile, getUserSessions, updatePassword, updateUser } from '@/api/sso';
 import { Header } from '@/components/ui/header/header';
 import { EditProfileModal } from '@/components/ui/modals/EditProfile';
@@ -10,7 +11,9 @@ import { useUserPresence } from '@/store/useUserPresence';
 import { useEffect, useState } from 'react';
 import { ScrollView } from 'react-native';
 
-function ProfileScreen() {
+function ProfileScreenInner() {
+  const appAlert = useAppAlert();
+
   const [modalVisible, setModalVisible] = useState(false);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [user, setUser] = useState<UserProfile>();
@@ -23,7 +26,6 @@ function ProfileScreen() {
       setSessions(sessionResponse);
 
       const userResponse: UserProfile = await getMeProfile();
-      console.log(userResponse)
       setUser(userResponse);
     })();
   }, []);
@@ -43,10 +45,18 @@ function ProfileScreen() {
       } as UpdateUserRequest);
 
       setUser(result);
-      alert('Профиль успешно обновлён.');
+      appAlert.show({
+        type: 'success',
+        title: 'Profile updated',
+        message: 'Your changes have been saved.',
+      });
     } catch (error) {
       console.error('Failed to update profile:', error);
-      alert('Не удалось обновить профиль: ' + (error as Error).message);
+      appAlert.show({
+        type: 'error',
+        title: 'Could not update profile',
+        message: (error as Error).message,
+      });
     } finally {
       setModalVisible(false);
     }
@@ -59,10 +69,18 @@ function ProfileScreen() {
         old_password: oldPassword,
         new_password: newPassword,
       } as UpdatePasswordRequest);
-      alert('Пароль успешно изменён.');
+      appAlert.show({
+        type: 'success',
+        title: 'Password changed',
+        message: 'Use your new password next time you sign in.',
+      });
     } catch (error) {
       console.error('Failed to change password:', error);
-      alert('Не удалось изменить пароль.');
+      appAlert.show({
+        type: 'error',
+        title: 'Could not change password',
+        message: 'Please try again.',
+      });
     }
   };
 
@@ -72,7 +90,11 @@ function ProfileScreen() {
       setSessions((prev) => prev.filter((s) => s.id !== sessionId));
     } catch (error) {
       console.error('Failed to delete session:', error);
-      alert('Не удалось завершить сессию.');
+      appAlert.show({
+        type: 'error',
+        title: 'Could not revoke session',
+        message: 'Please try again.',
+      });
     }
   };
 
@@ -115,6 +137,14 @@ function ProfileScreen() {
         }))}
       />
     </ScrollView>
+  );
+}
+
+function ProfileScreen() {
+  return (
+    <AppAlertProvider>
+      <ProfileScreenInner />
+    </AppAlertProvider>
   );
 }
 

@@ -27,6 +27,7 @@ export type LogInRequest = {
 	device: string
 	lat: string
 	long: string
+	notify_token: string
 }
 
 export type LogInResponse = {
@@ -43,7 +44,7 @@ export type TwoFaRequest = {
 
 export type RefreshTokens = {
 	access_token: string
-	refresh_tokens: string
+	refresh_token: string
 }
 
 export type LogoutRequest = {

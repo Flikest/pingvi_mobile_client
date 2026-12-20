@@ -1,5 +1,7 @@
+import { ChannelMember } from '@/dto/channels';
+import { GroupMember } from '@/dto/group';
+import { Role } from '@/dto/roles';
 import { create } from 'zustand';
-import { ChannelMember, GroupMember, Role } from '../dto/messenger';
 
 type membersState = {
     members: Map<string, ChannelMember | GroupMember>;

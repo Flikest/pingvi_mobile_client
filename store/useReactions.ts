@@ -17,14 +17,16 @@ export const useReactionsInChat = create<ReactionsState>((set) => ({
 
     initReactions: (reactionsArray: Reaction[]) =>
         set(() => {
+            const safe = Array.isArray(reactionsArray) ? reactionsArray : [];
             const newMap = new Map<string, LocalReaction[]>();
-            reactionsArray.forEach((reaction) => {
+            safe.forEach((reaction) => {
                 const msgId = reaction.message_id;
                 if (!newMap.has(msgId)) newMap.set(msgId, []);
                 newMap.get(msgId)!.push(reaction);
             });
             return { reactions: newMap };
         }),
+
 
     setReactionOnMessage: (reaction: LocalReaction) =>
         set((state) => {

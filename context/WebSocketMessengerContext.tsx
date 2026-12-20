@@ -1,5 +1,5 @@
 import { ServerMessage } from "@/dto/messages";
-import { getToken } from "@/tokens/tokenStorage";
+import { getToken, subscribeTokenChange } from "@/tokens/tokenStorage";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 export type MessengerMessageHandler = (raw: string, parsed: ServerMessage | null) => void;
@@ -49,12 +49,30 @@ export const WebSocketMessengerProvider = ({ children }: WebSocketProviderProps)
     };
   }, []);
 
+  // Загружаем текущий session_id при старте и подписываемся на его запись/удаление
   useEffect(() => {
+    let isMounted = true;
+
     const loadSessionId = async () => {
       const id = await getToken("session_id");
-      setSessionId(id || '');
+      if (isMounted) {
+        setSessionId(id || '');
+      }
     };
+
     loadSessionId();
+
+    const unsubscribe = subscribeTokenChange((key, value) => {
+      if (key === "session_id" && isMounted) {
+        reconnectAttempts.current = 0;
+        setSessionId(value || '');
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      unsubscribe();
+    };
   }, []);
 
   const connectWebSocket = useCallback((): WebSocket | null => {
@@ -72,7 +90,6 @@ export const WebSocketMessengerProvider = ({ children }: WebSocketProviderProps)
     }
 
     const url = `ws://192.168.0.110:8082/v1/ws/${sessionId}`;
-    console.log('Connecting to WebSocket:', url);
 
     const socket = new WebSocket(url);
     ws.current = socket;
@@ -81,13 +98,11 @@ export const WebSocketMessengerProvider = ({ children }: WebSocketProviderProps)
       connectingRef.current = false;
       setIsReady(true);
       reconnectAttempts.current = 0;
-      console.log('WS global open');
     };
 
     socket.onmessage = (event) => {
       const raw = event.data;
       if (typeof raw !== 'string') {
-        console.log('[WS] non-string frame:', typeof raw);
         return;
       }
 
@@ -102,7 +117,6 @@ export const WebSocketMessengerProvider = ({ children }: WebSocketProviderProps)
         console.warn('[WS] parse failed, raw =', raw.slice(0, 300), error);
       }
 
-      // Запоминаем последний снимок presence, чтобы отдать его поздно подписавшимся
       if (
         parsed &&
         parsed.operation === 'user_status' &&
@@ -125,13 +139,13 @@ export const WebSocketMessengerProvider = ({ children }: WebSocketProviderProps)
       connectingRef.current = false;
       setIsReady(false);
       const isCurrent = ws.current === socket;
-      console.log('WS close', { isCurrent, code: e.code, reason: e.reason, wasClean: e.wasClean });
+
       if (!isCurrent) return;
 
       if (reconnectAttempts.current < 10) {
         const delay = Math.min(1000 * Math.pow(2, reconnectAttempts.current), 30000);
         reconnectAttempts.current += 1;
-        console.log(`WS reconnecting in ${delay}ms (attempt ${reconnectAttempts.current})`);
+
         reconnectTimeout.current = setTimeout(() => {
           connectWebSocket();
         }, delay);
@@ -162,6 +176,7 @@ export const WebSocketMessengerProvider = ({ children }: WebSocketProviderProps)
       }
       if (ws.current === created) ws.current = null;
       connectingRef.current = false;
+      setIsReady(false);
     };
   }, [connectWebSocket]);
 

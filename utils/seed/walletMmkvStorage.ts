@@ -54,7 +54,6 @@ export const saveWalletToMmkv = (keys: AllWalletKeys): boolean => {
       walletMmkvStorage.set(addressOf(network), networkKeys.address);
     }
 
-    console.log("Wallet data saved to MMKV successfully");
     return true;
   } catch (error) {
     console.error("Error saving wallet to MMKV:", error);
@@ -143,7 +142,6 @@ export const clearWalletFromMmkv = (): boolean => {
       walletMmkvStorage.remove(addressOf(network));
     }
 
-    console.log("Wallet data cleared from MMKV");
     return true;
   } catch (error) {
     console.error("Error clearing wallet from MMKV:", error);

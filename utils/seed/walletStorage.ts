@@ -1,7 +1,5 @@
 import * as Keychain from 'react-native-keychain';
 
-// Для каждого элемента — свой сервис,
-// т.к. Keychain хранит только одну запись (username/password) на service.
 const SERVICE_BASE = 'com.yourwallet.app';
 
 const SERVICES = {
@@ -18,7 +16,6 @@ const KEYS = {
   PUBLIC_KEY: 'wallet_public_key',
 } as const;
 
-// Универсальные операции записи/чтения по сервису
 const setItem = async (service: string, username: string, value: string): Promise<void> => {
   await Keychain.setGenericPassword(username, value, { service });
 };
@@ -54,7 +51,6 @@ export const saveWalletToKeychain = async (
       await setItem(SERVICES.PUBLIC_KEY, KEYS.PUBLIC_KEY, publicKey);
     }
 
-    console.log('Wallet data saved to Keychain successfully');
     return true;
   } catch (error) {
     console.error('Error saving wallet to Keychain:', error);
@@ -114,7 +110,7 @@ export const clearWalletFromKeychain = async (): Promise<boolean> => {
     for (const service of Object.values(SERVICES)) {
       await Keychain.resetGenericPassword({ service });
     }
-    console.log('Wallet data cleared from Keychain');
+
     return true;
   } catch (error) {
     console.error('Error clearing wallet from Keychain:', error);

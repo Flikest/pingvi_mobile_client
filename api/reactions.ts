@@ -4,10 +4,10 @@ import { apiFetch } from "@/utils/seed/apiClient";
 import { formirateHeader } from "@/utils/seed/formirateHeaders";
 import { refreshTokens } from "./sso";
 
-export async function getAllReactionsFromChat(chat_id: string) {
+export async function getAllReactionsFromChat(chat_id: string): Promise<Reaction[]> {
     const { headers } = await formirateHeader("application/json");
 
-    const response = await apiFetch(baseMessengerUrl + `${chat_id}`, {
+    const response = await apiFetch(baseMessengerUrl + `reactions/${chat_id}`, {
         method: "GET",
         headers,
     });
@@ -17,5 +17,10 @@ export async function getAllReactionsFromChat(chat_id: string) {
         return await getAllReactionsFromChat(chat_id);
     }
 
-    return await response.json() as Reaction[];
+    if (!response.ok) {
+        return [];
+    }
+
+    const data = await response.json();
+    return Array.isArray(data) ? data : [];
 }

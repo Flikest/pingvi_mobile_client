@@ -1,69 +1,103 @@
+import { useMediaStore } from '@/store/useMediaStore';
 import { Ionicons } from '@expo/vector-icons';
 import { useEvent } from 'expo';
 import { VideoView, useVideoPlayer } from 'expo-video';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Dimensions, LayoutAnimation, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const RING_SIZE = 180; 
+const RING_SIZE = 180;
 
 interface VideoRingPlayerProps {
   uri: string;
   messageId?: string;
+  chatId?: string;
 }
 
-export default function VideoRingPlayer({ uri }: VideoRingPlayerProps) {
-  const [isVoiceActive, setIsVoiceActive] = useState<boolean>(false);
+export default function VideoRingPlayer({ uri, messageId = uri, chatId = 'default' }: VideoRingPlayerProps) {
+  const {
+    activeMedia,
+    isPlaying: globalIsPlaying,
+    position,
+    duration: globalDuration,
+    videoPlayerInstance,
+    playMedia,
+    togglePlayPause,
+  } = useMediaStore();
 
-  const player = useVideoPlayer(uri, (playerInstance) => {
-    playerInstance.loop = true;
-    playerInstance.muted = true;
-    playerInstance.play();
+  // Проверяем, играет ли сейчас именно этот кружочек в глобальном плеере (со звуком)
+  const isThisActive =
+    activeMedia?.type === 'videoRing' && activeMedia?.id === messageId && activeMedia?.uri === uri;
+
+  // 1. Локальный плеер — ВСЕГДА беззвучный, нужен только для авто-превью в чате
+  const previewPlayer = useVideoPlayer(uri, (instance) => {
+    instance.loop = true;
+    instance.muted = true;
+    instance.play();
   });
 
-  const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
-  const { status } = useEvent(player, 'statusChange', { status: player.status });
+  const { status } = useEvent(previewPlayer, 'statusChange', { status: previewPlayer.status });
   const isVideoLoading = status === 'loading' || status === 'idle';
 
-  const { currentTime } = useEvent(player, 'timeUpdate', { currentTime: player.currentTime });
-  const duration = player.duration || 1;
+  // Если этот кружочек стал активным в глобальном плеере — ставим локальное превью на паузу,
+  // чтобы не тратить ресурсы телефона на декодирование двух видео одновременно.
+  useEffect(() => {
+    if (isThisActive) {
+      previewPlayer.pause();
+    } else {
+      previewPlayer.muted = true;
+      previewPlayer.play();
+    }
+  }, [isThisActive, previewPlayer]);
 
   const [transcription, setTranscription] = useState<string | null>(null);
   const [isTranscribing, setIsTranscribing] = useState<boolean>(false);
   const [showText, setShowText] = useState<boolean>(false);
   const [isFullView, setIsFullView] = useState<boolean>(false);
 
-  const progressPercent = (currentTime / duration) * 100;
+  // Прогресс-рамка: если кружочек активен — берем время из глобального стора, иначе 0
+  const progressPercent = isThisActive && globalDuration > 0 ? (position / globalDuration) * 100 : 0;
+
+  // Выбираем, какой плеер показывать в VideoView: глобальный (со звуком) или превью (без звука)
+  const activePlayerToRender = isThisActive && videoPlayerInstance ? videoPlayerInstance : previewPlayer;
 
   const tapGesture = Gesture.Tap()
     .runOnJS(true)
     .onEnd(() => {
-      if (isVideoLoading) return;
+      if (isVideoLoading && !isThisActive) return;
 
-      if (player.muted) {
-        player.muted = false;
-        player.volume = 1;
-        setIsVoiceActive(true);
+      if (!isThisActive) {
+        // Первый тап — запускаем кружочек в глобальном плеере со звуком
+        playMedia({
+          id: messageId,
+          uri,
+          type: 'videoRing',
+          title: 'Видеосообщение',
+          chatId,
+        });
       } else {
-        if (player.playing) {
-          player.pause();
-        } else {
-          player.play();
-        }
+        // Повторный тап — пауза / продолжить
+        togglePlayPause();
       }
-  });
+    });
 
   const longPressGesture = Gesture.LongPress()
     .minDuration(400)
     .runOnJS(true)
     .onEnd(() => {
-      if (isVideoLoading) return;
-      
-      player.muted = false; 
-      player.volume = 1;
-      setIsVoiceActive(true);
-      
+      if (isVideoLoading && !isThisActive) return;
+
+      if (!isThisActive) {
+        playMedia({
+          id: messageId,
+          uri,
+          type: 'videoRing',
+          title: 'Видеосообщение',
+          chatId,
+        });
+      }
+
       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
       setIsFullView(true);
     });
@@ -85,7 +119,7 @@ export default function VideoRingPlayer({ uri }: VideoRingPlayerProps) {
       });
       const data = await response.json();
       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-      setTranscription(data.text || "Речь не распознана");
+      setTranscription(data.text || 'Речь не распознана');
       setShowText(true);
     } catch (error) {
       console.error('Ошибка транскрибации видео:', error);
@@ -107,21 +141,28 @@ export default function VideoRingPlayer({ uri }: VideoRingPlayerProps) {
         <GestureDetector gesture={combinedGestures}>
           <View style={[styles.ringContainer, borderProgressStyle]}>
             <View style={styles.videoWrapper}>
-              <VideoView style={styles.video} player={player} nativeControls={false} contentFit="cover" />
+              <VideoView
+                style={styles.video}
+                player={activePlayerToRender}
+                nativeControls={false}
+                contentFit="cover"
+              />
 
-              {isVideoLoading && (
+              {isVideoLoading && !isThisActive && (
                 <View style={styles.loadingOverlay}>
                   <ActivityIndicator color="#007AFF" size="small" />
                 </View>
               )}
-              
-              {!isPlaying && !isVideoLoading && (
+
+              {/* Иконка паузы показывается, если кружочек активен, но поставлен на паузу */}
+              {isThisActive && !globalIsPlaying && (
                 <View style={styles.pauseOverlay}>
                   <Ionicons name="play" size={28} color="#FFFFFF" style={{ marginLeft: 2 }} />
                 </View>
               )}
 
-              {isPlaying && player.muted && (
+              {/* Иконка перечеркнутого динамика показывается, пока кружочек играет в режиме беззвучного превью */}
+              {!isThisActive && !isVideoLoading && (
                 <View style={styles.mutedBadge}>
                   <Ionicons name="volume-mute" size={16} color="#FFFFFF" />
                 </View>
@@ -134,7 +175,7 @@ export default function VideoRingPlayer({ uri }: VideoRingPlayerProps) {
           {isTranscribing ? (
             <ActivityIndicator color="#007AFF" size="small" />
           ) : (
-            <Ionicons name={showText ? "chevron-up-circle-outline" : "text"} size={22} color="#007AFF" />
+            <Ionicons name={showText ? 'chevron-up-circle-outline' : 'text'} size={22} color="#007AFF" />
           )}
         </TouchableOpacity>
       </View>
@@ -160,7 +201,7 @@ export default function VideoRingPlayer({ uri }: VideoRingPlayerProps) {
             <View style={styles.bigVideoWrapper}>
               <VideoView
                 style={styles.video}
-                player={player}
+                player={activePlayerToRender}
                 nativeControls={false}
                 allowsFullscreen={false}
                 contentFit="cover"
@@ -232,8 +273,7 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   transcribeButton: {
-    paddingBottom:6,
-    
+    paddingBottom: 6,
   },
   transcriptionContainer: {
     marginTop: 6,

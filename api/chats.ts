@@ -1,12 +1,11 @@
 import { baseMessengerUrl } from "@/constants/baseurls";
 import { StartСommunitiesData } from "@/dto/chats";
+import { getChatId } from "@/store/useStartMyChatsStore";
 import { getToken } from "@/tokens/tokenStorage";
 import { apiFetch } from "@/utils/seed/apiClient";
 import { formirateHeader } from "@/utils/seed/formirateHeaders";
-import { getChatId } from "@/store/useStartMyChatsStore";
-import { refreshTokens } from "./sso";
-
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { refreshTokens } from "./sso";
 
 const CACHE_KEY = "pingvi_start_communities_snapshot";
 
@@ -24,11 +23,13 @@ export async function getCachedStartСommunitiesSnapshot(): Promise<StartСommun
   }
 }
 
-export async function setCachedStartСommunitiesSnapshot(data: StartСommunitiesData[]): Promise<void> {
+export async function setCachedStartСommunitiesSnapshot(
+  data: StartСommunitiesData[]
+): Promise<void> {
   try {
     await AsyncStorage.setItem(CACHE_KEY, JSON.stringify(data));
   } catch {
-    // кеш не критичен — если не записался, приложение продолжит работу
+    // не критично
   }
 }
 
@@ -71,7 +72,7 @@ export function isLocalSnapshotFresh(
   return true;
 }
 
-export async function GetStartMyChats() {
+export async function GetStartMyChats(isRetry = false): Promise<StartСommunitiesData[]> {
   try {
     const local = await getCachedStartСommunitiesSnapshot();
     const { headers } = await formirateHeader("application/json");
@@ -100,22 +101,21 @@ export async function GetStartMyChats() {
         body: errorBody,
       });
 
-      if (response.status === 403) {
-        const authError = new Error(
-          `GET v1/chats/me failed with status ${response.status} ${response.statusText}`
-        ) as Error & { status?: number; redirectTo?: string };
-
-        authError.status = response.status;
-        authError.redirectTo = "/login";
-        throw authError;
+      // Если 401 — пробуем обновить токен ровно один раз
+      if (response.status === 401 && !isRetry) {
+        const refreshToken = await getToken("refresh_token"); // Добавлен await
+        if (refreshToken) {
+          try {
+            await refreshTokens();
+            return await GetStartMyChats(true);
+          } catch {
+            // Если рефреш не удался — проваливаемся ниже в редирект на /login
+          }
+        }
       }
 
-      if (response.status === 401 && getToken("refresh_token") !== undefined) {
-        await refreshTokens();
-        return await GetStartMyChats();
-      }
-
-      if (response.status === 400) {
+      // Редиректим на /login только при 401/403 (а не при 400!)
+      if (response.status === 401 || response.status === 403) {
         const authError = new Error(
           `GET v1/chats/me failed with status ${response.status} ${response.statusText}`
         ) as Error & { status?: number; redirectTo?: string };
@@ -148,13 +148,104 @@ export async function GetStartMyChats() {
       console.error("[GetStartMyChats] ✖ Error:", {
         name: error.name,
         message: error.message,
-        stack: error.stack,
         status: (error as any).status,
         redirectTo: (error as any).redirectTo,
-        cause: (error as any).cause,
       });
     } else {
       console.error("[GetStartMyChats] ✖ Unknown error:", error);
+    }
+    throw error;
+  }
+}
+
+export async function SearchCommunities(
+  query: string,
+  signal?: AbortSignal,
+  isRetry = false
+): Promise<StartСommunitiesData[]> {
+  try {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) {
+      return [];
+    }
+
+    const { headers } = await formirateHeader("application/json");
+    const params = new URLSearchParams({ q: trimmed });
+    const url = `${baseMessengerUrl}chats/search?${params.toString()}`;
+
+    const response = await apiFetch(url, {
+      method: "GET",
+      headers,
+      signal,
+    });
+
+    if (!response.ok) {
+      let errorBody: unknown = null;
+      try {
+        errorBody = await response.json();
+      } catch {
+        try {
+          errorBody = await response.text();
+        } catch {
+          errorBody = "<failed to read response body>";
+        }
+      }
+
+      console.error("[SearchCommunities] ✖ Non-OK response:", {
+        url,
+        status: response.status,
+        statusText: response.statusText,
+        body: errorBody,
+      });
+
+      // Если 401 — пробуем обновить токен ровно один раз
+      if (response.status === 401 && !isRetry) {
+        const refreshToken = await getToken("refresh_token");
+        if (refreshToken) {
+          try {
+            await refreshTokens();
+            return await SearchCommunities(query, signal, true);
+          } catch {
+            // Если рефреш не удался — проваливаемся ниже в редирект на /login
+          }
+        }
+      }
+
+      // Редиректим на /login только при 401/403
+      if (response.status === 401 || response.status === 403) {
+        const authError = new Error(
+          `GET v1/chats/search failed with status ${response.status} ${response.statusText}`
+        ) as Error & { status?: number; redirectTo?: string };
+
+        authError.status = response.status;
+        authError.redirectTo = "/login";
+        throw authError;
+      }
+
+      const err = new Error(
+        `GET v1/chats/search failed with status ${response.status} ${response.statusText}`
+      ) as Error & { status?: number };
+
+      err.status = response.status;
+      throw err;
+    }
+
+    const data = (await response.json()) as StartСommunitiesData[];
+    return data ?? [];
+  } catch (error) {
+    if (error instanceof Error) {
+      if (error.name === "AbortError") {
+        return [];
+      }
+
+      console.error("[SearchCommunities] ✖ Error:", {
+        name: error.name,
+        message: error.message,
+        status: (error as any).status,
+        redirectTo: (error as any).redirectTo,
+      });
+    } else {
+      console.error("[SearchCommunities] ✖ Unknown error:", error);
     }
     throw error;
   }

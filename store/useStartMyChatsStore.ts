@@ -1,160 +1,178 @@
+// store/useStartMyChatsStore.ts
 import { StartСommunitiesData } from "@/dto/chats";
 import { create } from "zustand";
 
-type IncomingMessagePatch = {
-    last_message: string | null;
-    sended_at: string;
-    incrementUnread: boolean;
-    channelId?: string | null; // ID канала с сервера (для каналов)
-    topicId?: string;          // ID топика (для каналов; = msg.chat_id)
-    isSystem?: boolean;        // Системное ли сообщение
-    senderId?: string;         // ID отправителя
-    isMy?: boolean;            // Моё ли сообщение
+export const getChatId = (chat: StartСommunitiesData): string => {
+  const c = chat.communities as any;
+  return String(c?.id ?? c?.chat_id ?? c?.user_id ?? "");
+};
+
+type CreateChatOperation =
+  | "create_channel"
+  | "create_group"
+  | "create_personal_chat";
+
+type IncomingMessageLike = {
+  chat_id?: string;
+  channel_id?: string;
+  sender_id?: string;
+  message?: string;
+  is_my?: boolean;
+  is_system?: boolean;
+  created_at?: string;
+  updated_at?: string;
+  name?: string;
+  description?: string;
+  icon_urls?: string[];
+  topics?: any[];
+  [key: string]: any;
 };
 
 type StartMyChatsState = {
-    chats: StartСommunitiesData[];
-    loading: boolean;
-    error: string | null;
-    activeChatId: string | null; // ID активного чата (channel.id для канала, иначе getChatId)
+  chats: StartСommunitiesData[];
+  loading: boolean;
+  error: string | null;
+  activeChatId: string | null;
 
-    setChats: (chats: StartСommunitiesData[]) => void;
-    setLoading: (loading: boolean) => void;
-    setError: (error: string | null) => void;
-    addChat: (chat: StartСommunitiesData) => void;
-    updateChat: (id: string, partial: Partial<StartСommunitiesData>) => void;
-    removeChat: (id: string) => void;
-    clearChats: () => void;
-    setActiveChatId: (id: string | null) => void;
-    applyIncomingMessage: (searchKey: string, patch: IncomingMessagePatch) => void;
-};
+  setChats: (chats: StartСommunitiesData[]) => void;
+  setLoading: (loading: boolean) => void;
+  setError: (error: string | null) => void;
+  setActiveChatId: (id: string | null) => void;
 
-export const useStartMyChatsStore = create<StartMyChatsState>((set) => ({
-    chats: [],
-    loading: false,
-    error: null,
-    activeChatId: null,
+  addChat: (chat: StartСommunitiesData) => void;
+  upsertChat: (chat: StartСommunitiesData) => void;
 
-    setChats: (chats) => set({ chats, loading: false, error: null }),
-    setLoading: (loading) => set({ loading }),
-    setError: (error) => set({ error, loading: false }),
+  updateChat: (
+    chatId: string,
+    patch: Partial<StartСommunitiesData> & { unread_messages?: number }
+  ) => void;
 
-    addChat: (chat) =>
-        set((state) => ({ chats: [...state.chats, chat] })),
-
-    updateChat: (id, partial) =>
-        set((state) => ({
-            chats: state.chats.map((c) =>
-                isSameEntity(c, id) ? { ...c, ...partial } : c
-            ),
-        })),
-
-    removeChat: (id) =>
-        set((state) => ({
-            chats: state.chats.filter((c) => !isSameEntity(c, id)),
-        })),
-
-    clearChats: () =>
-        set({
-            chats: [],
-            loading: false,
-            error: null,
-            activeChatId: null,
-        }),
-
-    setActiveChatId: (id) => set({ activeChatId: id }),
-
-    applyIncomingMessage: (searchKey, patch) => {
-        const {
-            last_message,
-            sended_at,
-            incrementUnread,
-            channelId,
-            topicId,
-            isSystem,
-            senderId,
-            isMy,
-        } = patch;
-
-        set((state) => {
-            const isActive = state.activeChatId === searchKey;
-
-            return {
-                chats: state.chats.map((c) => {
-                    // Канал ищем по channel_id (или getChatId, который для канала = channel_id).
-                    // Группу/ЛС — по getChatId (коммьюнити.id).
-                    let isTarget: boolean;
-                    if (channelId) {
-                        isTarget =
-                            getChannelId(c) === channelId ||
-                            getChatId(c) === channelId;
-                    } else {
-                        isTarget = getChatId(c) === searchKey;
-                    }
-
-                    if (!isTarget) return c;
-
-                    return {
-                        ...c,
-                        last_message,
-                        sended_at,
-                        last_message_sender_id: senderId ?? c.last_message_sender_id,
-                        last_message_is_my: isMy ?? c.last_message_is_my,
-                        // Обновляем актуальный topic_id канала
-                        ...(channelId && topicId ? {
-                            last_message_topic_id: topicId,
-                            chat_id: topicId,
-                        } : {}),
-                        last_message_is_system: isSystem ?? c.last_message_is_system,
-                        unread_messages:
-                            incrementUnread && !isActive && !isSystem
-                                ? (c.unread_messages || 0) + 1
-                                : c.unread_messages,
-                    };
-                }),
-            };
-        });
-    },
-}));
-
-// --- ВСПОМОГАТЕЛЬНЫЕ ХЕЛПЕРЫ ---
-
-// 1. Получить channel_id (вернет string, если это канал, иначе null)
-export const getChannelId = (chat: StartСommunitiesData): string | null => {
-    const c = chat as { channel_id?: string; communities?: { channel_id?: string } };
-    const id = c.channel_id || c.communities?.channel_id;
-    return id ? String(id) : null;
-};
-
-// 2. Получить topic_id (вернет string только если это канал, иначе null)
-export const getTopicId = (chat: StartСommunitiesData): string | null => {
-    const channelId = getChannelId(chat);
-    if (!channelId) return null;
-
-    const c = chat as { chat_id?: string; communities?: { id?: string; chat_id?: string } };
-    const id = c.chat_id || c.communities?.chat_id || c.communities?.id;
-    return id ? String(id) : null;
-};
-
-// 3. Универсальный ID для рендера списков (key в React) и идентификации
-export const getChatId = (chat: StartСommunitiesData): string => {
-    const channelId = getChannelId(chat);
-    if (channelId) return channelId;
-
-    if (chat.type === "personal_chat") {
-        const pc = chat.communities as { id?: string; user_id?: string };
-        return String(pc.id || pc.user_id);
+  applyIncomingMessage: (
+    chatId: string,
+    patch: {
+      last_message: any;
+      sended_at: string;
+      incrementUnread: boolean;
+      channelId?: string | null;
+      topicId?: string;
+      isSystem?: boolean;
+      senderId?: string;
+      isMy?: boolean;
     }
+  ) => void;
 
-    const c = chat as { chat_id?: string; communities?: { id?: string } };
-    return String(c.chat_id || c.communities?.id || Math.random());
+  applyCreateChat: (
+    operation: CreateChatOperation,
+    message: IncomingMessageLike
+  ) => void;
 };
 
-// 4. Внутренняя проверка: относится ли переданный ID к этому элементу списка
-const isSameEntity = (chat: StartСommunitiesData, targetId: string): boolean => {
-    return (
-        getChatId(chat) === targetId ||
-        getChannelId(chat) === targetId ||
-        getTopicId(chat) === targetId
-    );
+const buildChatFromCreate = (
+  operation: CreateChatOperation,
+  message: IncomingMessageLike
+): StartСommunitiesData | null => {
+  // Для канала: channel_id — ID канала, chat_id — ID дефолтного топика.
+  // Для группы/личного чата: chat_id — ID чата (channel_id может отсутствовать).
+  const channelId = message.channel_id ?? message.chat_id;
+  if (!channelId) return null;
+
+  const type: StartСommunitiesData["type"] =
+    operation === "create_channel"
+      ? "channel"
+      : operation === "create_group"
+      ? "group"
+      : "personal_chat";
+
+  const communities: any = {
+    id: channelId,
+    name: message.name ?? "New chat",
+    description: message.description ?? "",
+    icon_urls: message.icon_urls ?? [],
+    topics: message.topics ?? [],
+  };
+
+  if (type === "personal_chat") {
+    communities.user_id = message.sender_id ?? channelId;
+    communities.avatar = message.icon_urls ?? [];
+  }
+  if (type === "group") {
+    communities.avatar_links = message.icon_urls ?? [];
+  }
+
+  return {
+    type,
+    communities,
+    last_message: message.message ?? null,
+    sended_at: message.created_at ?? new Date().toISOString(),
+    unread_messages: 0,
+  } as StartСommunitiesData;
 };
+
+export const useStartMyChatsStore = create<StartMyChatsState>((set, get) => ({
+  chats: [],
+  loading: false,
+  error: null,
+  activeChatId: null,
+
+  setChats: (chats) => set({ chats }),
+  setLoading: (loading) => set({ loading }),
+  setError: (error) => set({ error }),
+  setActiveChatId: (id) => set({ activeChatId: id }),
+
+  addChat: (chat) => {
+    const id = getChatId(chat);
+    if (!id) return;
+    const exists = get().chats.some((c) => getChatId(c) === id);
+    if (exists) return;
+    set({ chats: [...get().chats, chat] });
+  },
+
+  upsertChat: (chat) => {
+    const id = getChatId(chat);
+    if (!id) return;
+    const current = get().chats;
+    const idx = current.findIndex((c) => getChatId(c) === id);
+    if (idx === -1) {
+      set({ chats: [...current, chat] });
+    } else {
+      const next = current.slice();
+      next[idx] = { ...next[idx], ...chat };
+      set({ chats: next });
+    }
+  },
+
+  updateChat: (chatId, patch) => {
+    if (!chatId) return;
+    set({
+      chats: get().chats.map((c) =>
+        getChatId(c) === chatId ? { ...c, ...patch } : c
+      ),
+    });
+  },
+
+  applyIncomingMessage: (chatId, patch) => {
+    if (!chatId) return;
+    const current = get().chats;
+    const idx = current.findIndex((c) => getChatId(c) === chatId);
+    if (idx === -1) return;
+
+    const prev = current[idx];
+    const prevUnread = prev.unread_messages ?? 0;
+    const nextUnread = patch.incrementUnread ? prevUnread + 1 : prevUnread;
+
+    const next = current.slice();
+    next[idx] = {
+      ...prev,
+      last_message: patch.last_message,
+      sended_at: patch.sended_at,
+      unread_messages: nextUnread,
+    };
+    set({ chats: next });
+  },
+
+  applyCreateChat: (operation, message) => {
+    const chat = buildChatFromCreate(operation, message);
+    if (!chat) return;
+    get().upsertChat(chat);
+  },
+}));

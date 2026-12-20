@@ -31,6 +31,9 @@ export interface LocalMessage extends Message {
     _tempId?: string
 }
 
+// Кэш сообщений в оперативной памяти для мгновенного открытия повторных чатов/топиков
+const memoryMessagesCache = new Map<string, LocalMessage[]>()
+
 /**
  * Проверка, что БД готова к использованию.
  */
@@ -44,10 +47,15 @@ function ensureDb(): Database | null {
 }
 
 export function useChatDatabase(chatId: string) {
-    const [messages, setMessages] = useState<LocalMessage[]>([])
+    const [messages, setMessages] = useState<LocalMessage[]>(
+        () => memoryMessagesCache.get(chatId) ?? []
+    )
     const [dbReady, setDbReady] = useState(false)
     const [hasMore, setHasMore] = useState(true)
     const [isLoading, setIsLoading] = useState(false)
+    const [isInitialLoading, setIsInitialLoading] = useState(
+        () => !memoryMessagesCache.has(chatId)
+    )
     const cursorRef = useRef<MessageCursor>({ direction: 'older', cursor: null, limit: 50 })
     const loadedFromServerRef = useRef<boolean>(false)
 
@@ -61,12 +69,25 @@ export function useChatDatabase(chatId: string) {
         }
     }, [])
 
-    /** Загрузить сообщения из локальной WatermelonDB (мгновенно) */
+    // Сброс состояния при смене chatId (мгновенная подстановка из кэша памяти, если есть)
+    useEffect(() => {
+        const cached = memoryMessagesCache.get(chatId)
+        setMessages(cached ?? [])
+        setIsInitialLoading(!cached)
+        loadedFromServerRef.current = false
+        cursorRef.current = { direction: 'older', cursor: null, limit: 50 }
+        setHasMore(true)
+    }, [chatId])
+
+    /** Загрузить сообщения из локальной WatermelonDB */
     const loadMessagesFromDB = useCallback(async () => {
         const db = ensureDb()
-        if (!db) return
+        if (!db) {
+            setIsInitialLoading(false)
+            return
+        }
         try {
-            const records = await MessageModel.fetchMessagesForChat(db, chatId)
+            const records = await MessageModel.fetchMessagesForChat(db, chatId, 50)
             const mapped: LocalMessage[] = records.map((rec) => ({
                 id: rec.id,
                 chat_id: rec.chatId,
@@ -78,13 +99,16 @@ export function useChatDatabase(chatId: string) {
                 created_at: String(parseTimestampSafe(rec.createdAt.getTime())),
                 updated_at: rec.updatedAt != null ? String(rec.updatedAt.getTime()) : undefined,
             }))
+            memoryMessagesCache.set(chatId, mapped)
             setMessages(mapped)
         } catch (error) {
             console.error('[useChatDatabase] loadMessagesFromDB failed:', error)
+        } finally {
+            setIsInitialLoading(false)
         }
     }, [chatId])
 
-    /** Загрузить сообщения с сервера (по батчам) и сохранить в БД */
+    /** Загрузить сообщения с сервера и сохранить в БД только при наличии изменений */
     const loadMessagesFromServer = useCallback(
         async (direction: 'older' | 'newer' = 'older'): Promise<boolean> => {
             const db = ensureDb()
@@ -97,34 +121,66 @@ export function useChatDatabase(chatId: string) {
                     limit: cursorRef.current.limit,
                 }
                 const page: MessagesPage = await getMessages(chatId, cursor)
+                const incoming = page.messages ?? []
 
-                if (page.messages && page.messages.length > 0) {
-                    // createMessage уже @writer — внешний db.write не нужен
-                    for (const m of page.messages) {
-                        await MessageModel.createMessage(db, {
-                            id: m.id,
-                            chatId: m.chat_id,
-                            senderId: m.sender_id,
-                            message: m.message,
-                            isMy: m.is_my,
-                            isSystem: m.is_system,
-                            replyToId: m.reply_to_id || null,
-                            createdAt: m.created_at,
-                            updatedAt: m.updated_at,
-                        })
-                    }
+                if (incoming.length === 0) {
+                    setHasMore(false)
+                    loadedFromServerRef.current = true
+                    return false
+                }
 
-                    // Обновить курсор для следующей загрузки
-                    const lastMsg = page.messages[page.messages.length - 1]
+                // Сверяем с тем, что уже есть в локальной БД
+                const existingRecords = await MessageModel.fetchMessagesForChat(db, chatId, 200)
+                const existingMap = new Map(existingRecords.map((rec) => [rec.id, rec]))
+
+                const changedMessages = incoming.filter((m) => {
+                    const local = existingMap.get(m.id)
+                    if (!local) return true
+                    const localUpdated = local.updatedAt ? local.updatedAt.getTime() : 0
+                    const serverUpdated = m.updated_at ? parseTimestampSafe(m.updated_at, 0) : 0
+                    return local.message !== m.message || serverUpdated > localUpdated
+                })
+
+                // Если все пришедшие сообщения идентичны локальным — изменений нет
+                if (changedMessages.length === 0) {
+                    const lastMsg = incoming[incoming.length - 1]
                     cursorRef.current = {
                         direction,
                         cursor: lastMsg.id,
                         limit: cursorRef.current.limit,
                     }
                     setHasMore(page.has_more)
+                    loadedFromServerRef.current = true
+                    return page.has_more
                 }
 
+                // Пакетная запись только новых или изменённых сообщений
+                await MessageModel.upsertMessagesBatch(
+                    db,
+                    changedMessages.map((m) => ({
+                        id: m.id,
+                        chatId: m.chat_id,
+                        senderId: m.sender_id,
+                        message: m.message,
+                        isMy: m.is_my,
+                        isSystem: m.is_system,
+                        replyToId: m.reply_to_id || null,
+                        createdAt: m.created_at,
+                        updatedAt: m.updated_at,
+                    }))
+                )
+                const lastMsg = incoming[incoming.length - 1]
+                cursorRef.current = {
+                    direction,
+                    cursor: lastMsg.id,
+                    limit: cursorRef.current.limit,
+                }
+                setHasMore(page.has_more)
                 loadedFromServerRef.current = true
+
+                // Обновляем стейт и кэш памяти сразу после записи изменений
+                await loadMessagesFromDB()
+
                 return page.has_more
             } catch (error) {
                 console.error('[useChatDatabase] loadMessagesFromServer failed:', error)
@@ -138,14 +194,11 @@ export function useChatDatabase(chatId: string) {
 
     /** Загрузить сначала из БД, затем дозагрузить с сервера то, чего не хватает */
     const loadMessages = useCallback(async () => {
-        // 1. Сначала из локальной БД (мгновенно)
+        // 1. Сначала из локальной БД
         await loadMessagesFromDB()
-        // 2. Затем с сервера, если ещё не загружали
+        // 2. Затем сверка с сервером
         if (!loadedFromServerRef.current) {
             await loadMessagesFromServer('older')
-            // After server load, reload from DB to get updated messages
-            // so that createMessage saving to DB is reflected in state
-            await loadMessagesFromDB()
         }
     }, [loadMessagesFromDB, loadMessagesFromServer])
 
@@ -165,7 +218,6 @@ export function useChatDatabase(chatId: string) {
         const db = ensureDb()
         if (!db) return
         try {
-            // createMessage уже @writer — внешний db.write не нужен
             await MessageModel.createMessage(db, {
                 id: message.id,
                 chatId: message.chat_id,
@@ -179,12 +231,14 @@ export function useChatDatabase(chatId: string) {
             })
             setMessages((prev) => {
                 if (prev.some((m) => m.id === message.id)) return prev
-                return [...prev, message as LocalMessage]
+                const next = [...prev, message as LocalMessage]
+                memoryMessagesCache.set(chatId, next)
+                return next
             })
         } catch (error) {
             console.error('[useChatDatabase] appendMessage failed:', error)
         }
-    }, [])
+    }, [chatId])
 
     const updateMessage = useCallback(
         async (id: string, fields: { message?: string; isMy?: boolean; isSystem?: boolean }) => {
@@ -205,11 +259,15 @@ export function useChatDatabase(chatId: string) {
         if (!db) return
         try {
             await MessageModel.deleteMessage(db, id)
-            setMessages((prev) => prev.filter((m) => m.id !== id))
+            setMessages((prev) => {
+                const next = prev.filter((m) => m.id !== id)
+                memoryMessagesCache.set(chatId, next)
+                return next
+            })
         } catch (error) {
             console.error('[useChatDatabase] deleteMessage failed:', error)
         }
-    }, [])
+    }, [chatId])
 
     const savePosition = useCallback(
         async (position: {
@@ -270,14 +328,14 @@ export function useChatDatabase(chatId: string) {
         const db = ensureDb()
         if (!db) return
         try {
-            const records = await MessageModel.fetchMessagesForChat(db, chatId)
-            // Массовое удаление через batch — идиоматично для WatermelonDB
+            const records = await MessageModel.fetchMessagesForChat(db, chatId, 10000)
             await db.write(async () => {
                 await db.batch(
                     ...records.map((rec) => rec.prepareDestroyPermanently())
                 )
             })
             await deletePosition()
+            memoryMessagesCache.delete(chatId)
             setMessages([])
             cursorRef.current = { direction: 'older', cursor: null, limit: 50 }
             loadedFromServerRef.current = false
@@ -293,6 +351,7 @@ export function useChatDatabase(chatId: string) {
         dbReady,
         hasMore,
         isLoading,
+        isInitialLoading,
         loadMessages,
         loadOlder,
         loadNewer,

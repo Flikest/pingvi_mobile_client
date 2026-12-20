@@ -44,7 +44,6 @@ export const saveExchangeApiKeys = (
     exchangeApiMmkvStorage.set(apiKeyOf(exchange), apiKey.trim());
     exchangeApiMmkvStorage.set(secretKeyOf(exchange), secretKey.trim());
 
-    console.log(`${EXCHANGE_NAMES[exchange]} API keys saved to MMKV`);
     return true;
   } catch (error) {
     console.error(`Error saving ${exchange} API keys to MMKV:`, error);
@@ -94,7 +93,6 @@ export const removeExchangeApiKeys = (exchange: ExchangeId): boolean => {
     exchangeApiMmkvStorage.remove(apiKeyOf(exchange));
     exchangeApiMmkvStorage.remove(secretKeyOf(exchange));
 
-    console.log(`${EXCHANGE_NAMES[exchange]} API keys removed from MMKV`);
     return true;
   } catch (error) {
     console.error(`Error removing ${exchange} API keys from MMKV:`, error);

@@ -1,6 +1,7 @@
 import { logIn, verify2FA } from "@/api/sso";
 import { LogInRequest, LogInResponse } from "@/dto/sso";
 import { saveToken } from "@/tokens/tokenStorage";
+import { AuthorizationStatus, getMessaging, getToken } from '@react-native-firebase/messaging';
 import * as Location from 'expo-location';
 import { Link, useRouter } from "expo-router";
 import { useState } from "react";
@@ -31,34 +32,53 @@ export function LoginForm() {
     const [device, setDevice] = useState<string>()
     const [lat, setLat] = useState<string>("")
     const [long, setLong] = useState<string>("")
+    const [pushToken, setPushToken] = useState<string>("")
 
     const getCurrentLocation = async (): Promise<{ lat: string; long: string }> => {
         try {
             let { status } = await Location.requestForegroundPermissionsAsync();
             if (status !== 'granted') {
-                console.log('No access to geolocation');
                 setLat("0");
                 setLong("0");
                 return { lat: "0", long: "0" };
             }
-          
+
             let location = await Location.getCurrentPositionAsync({});
             const newLat = location.coords.latitude.toString();
             const newLong = location.coords.longitude.toString();
-            
+
             setLat(newLat);
             setLong(newLong);
-            
-            console.log('Location obtained:', newLat, newLong);
+
             return { lat: newLat, long: newLong };
         } catch (error) {
-            console.error('Error getting location:', error);
             setLat("0");
             setLong("0");
             return { lat: "0", long: "0" };
         }
     };
 
+    const getPushToken = async (): Promise<string> => {
+        try {
+            const messagingInstance = getMessaging();
+
+            const authStatus = await messagingInstance.requestPermission();
+            const enabled =
+                authStatus === AuthorizationStatus.AUTHORIZED ||
+                authStatus === AuthorizationStatus.PROVISIONAL;
+
+            if (!enabled) {
+                return "";
+            }
+
+            const fcmToken = await getToken(messagingInstance);
+            setPushToken(fcmToken);
+            return fcmToken;
+        } catch (error) {
+            console.warn('Failed to get push token:', error);
+            return "";
+        }
+    };
 
     const handleLogin = async () => {
         if (!loginIdentifier.trim() || !password) return;
@@ -67,37 +87,22 @@ export function LoginForm() {
         setError(null);
 
         try {
-            // Сначала запрашиваем разрешение на геолокацию и получаем данные устройства
             const deviceName = await DeviceInfo.getModel();
             setDevice(deviceName);
 
-            // Получаем координаты — используем возвращаемое значение напрямую,
-            // а не состояние React, которое обновляется асинхронно
             const { lat: locationLat, long: locationLong } = await getCurrentLocation();
+            const notifyToken = await getPushToken();
 
             const logInRequest: LogInRequest = {
                 email: loginIdentifier.trim(),
                 password,
                 device: deviceName,
                 lat: locationLat,
-                long: locationLong
+                long: locationLong,
+                notify_token: notifyToken,
             };
 
-            console.log('Login request:', {
-                email: loginIdentifier.trim(),
-                device: deviceName,
-                lat: locationLat,
-                long: locationLong
-            });
-
             const response: LogInResponse = await logIn(logInRequest);
-
-            console.log('Login response from server:', response);
-            console.log('Response keys:', Object.keys(response || {}));
-            console.log('accessToken:', response.accessToken);
-            console.log('refreshToken:', response.refreshToken);
-            console.log('sessionID:', response.sessionID);
-            console.log('jwt_2fa_token:', response.jwt_2fa_token);
 
             // Поддерживаем оба варианта имён полей (camelCase и snake_case)
             const accessToken = response.accessToken || (response as any).access_token || "";
@@ -113,7 +118,6 @@ export function LoginForm() {
                 await saveToken("access_token", accessToken);
                 await saveToken("refresh_token", refreshToken);
 
-                console.log('Tokens saved successfully');
                 router.replace("/");
             } else {
                 setError("Incorrect login or password");
@@ -124,7 +128,7 @@ export function LoginForm() {
         } finally {
             setLoginLoading(false);
         }
-    };   
+    };
 
     const handleVerify2FA = async () => {
         if (!code.trim()) return;
@@ -138,8 +142,6 @@ export function LoginForm() {
                 code: code.trim()
             });
 
-            console.log('2FA response from server:', response);
-
             const accessToken = response.accessToken || (response as any).access_token || "";
             const refreshToken = response.refreshToken || (response as any).refresh_token || "";
             const sessionID = response.sessionID || (response as any).session_id || "";
@@ -149,7 +151,6 @@ export function LoginForm() {
                 await saveToken("access_token", accessToken);
                 await saveToken("refresh_token", refreshToken);
 
-                console.log('2FA tokens saved successfully');
                 router.replace("/");
             } else {
                 setError("Incorrect code");
@@ -221,20 +222,20 @@ export function LoginForm() {
     }
 
     return (
-        <KeyboardAvoidingView 
+        <KeyboardAvoidingView
             behavior={Platform.OS === "ios" ? "padding" : "height"}
             style={styles.container}
         >
             <View style={styles.loginContainer}>
                 <Text style={styles.title}>Welcome Back</Text>
                 <Text style={styles.subtitle}>Sign in to continue</Text>
-                
+
                 <View style={styles.formContainer}>
                     <View style={styles.inputWrapper}>
                         <Text style={styles.label}>Email</Text>
-                        <TextInput 
-                            style={styles.inputs} 
-                            placeholder="Enter your email or phone number"
+                        <TextInput
+                            style={styles.inputs}
+                            placeholder="Enter your email"
                             placeholderTextColor="#999"
                             value={loginIdentifier}
                             onChangeText={setLoginIdentifier}
@@ -246,11 +247,11 @@ export function LoginForm() {
                             autoCorrect={false}
                         />
                     </View>
-                    
+
                     <View style={styles.inputWrapper}>
                         <Text style={styles.label}>Password</Text>
                         <View style={styles.passwordContainer}>
-                            <TextInput 
+                            <TextInput
                                 style={styles.passwordInput}
                                 placeholder="Enter your password"
                                 placeholderTextColor="#999"
@@ -258,7 +259,7 @@ export function LoginForm() {
                                 value={password}
                                 onChangeText={setPassword}
                             />
-                            <TouchableOpacity 
+                            <TouchableOpacity
                                 onPress={() => setShowPassword(!showPassword)}
                                 style={styles.eyeIcon}
                             >

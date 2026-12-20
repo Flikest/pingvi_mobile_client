@@ -140,17 +140,18 @@ export class MessageModel extends Model {
     static async fetchMessagesForChat(
         database: Database,
         chatId: string,
-        limit?: number
+        limit: number = 50
     ): Promise<MessageModel[]> {
         const messages = database.get<MessageModel>(MESSAGES_TABLE)
         return messages
             .query(
                 Q.where('chat_id', chatId),
-                Q.sortBy('created_at', Q.asc),
-                Q.take(limit ?? 1000)
+                Q.sortBy('created_at', Q.desc),
+                Q.take(limit)
             )
             .fetch()
     }
+
 
     static async fetchMessagesBefore(
         database: Database,

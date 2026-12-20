@@ -7,7 +7,6 @@ import { EmptyCandle } from "../../../assets/svg/emptyСandles";
 import { JapaneseCandles } from "../../../assets/svg/japaneseCandles";
 import { useAnchoredDropdown } from "./useAnchoredDropdown";
 
-/** minWidth выпадающей панели — по нему же хук считает её фактическую ширину. */
 const PANEL_MIN_WIDTH = 150;
 
 export enum ChartType {
